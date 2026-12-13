@@ -4,9 +4,9 @@
 
 ## Make a link without an API call
 
-Insert `sharing.sh/` after `https://` in the original URL. For example, `https://x.com/jack/status/20` becomes `https://sharing.sh/x.com/jack/status/20`.
+For X, Instagram and Bluesky, insert `sharing.sh/` after `https://` in the original URL. For example, `https://x.com/jack/status/20` becomes `https://sharing.sh/x.com/jack/status/20`.
 
-For a shorter link, paste the original URL into the [link builder](https://sharing.sh/) or call the API.
+For a shorter link, paste the original URL into the [link builder](https://sharing.sh/) or call the API. For YouTube, the builder copies a direct `youtu.be` link so Discord can show its video player. You can paste an existing link from this site into the same form.
 
 ## Make a short link with the API
 
@@ -18,7 +18,7 @@ curl -fsS https://sharing.sh/link \
   --data-binary 'https://youtu.be/jNQXAC9IVRw?si=discard&t=1m5s'
 ```
 
-The response body is `/jNQXAC9IVRw?t=65`. Prepend `https://sharing.sh` and share the complete link as plain text. In this example the result is `https://sharing.sh/jNQXAC9IVRw?t=65`.
+The response body is `/jNQXAC9IVRw?t=65`. For YouTube, prepend `https://youtu.be` and share `https://youtu.be/jNQXAC9IVRw?t=65` as plain text. For X, Instagram and Bluesky, prepend `https://sharing.sh`.
 
 | Original URL | Response path |
 | --- | --- |
@@ -33,6 +33,6 @@ The API accepts a UTF-8 text body up to 4,096 bytes. It returns HTTP 200 with a 
 
 Shortening a link checks its format. It does not fetch the post or verify access. The path identifies the post, so anyone with the link can see which post you shared. Only send public URLs.
 
-Browsers get an HTTP 307 redirect to the original post. For YouTube, Discord gets the same watch URL and start time as a browser. Discord and YouTube control whether the video plays inline. Other chat crawlers get a YouTube player URL and thumbnail. For X, Instagram and Bluesky, Discord can show a gallery and play direct video files. Private, deleted or rate-limited posts may have no preview.
+Browsers get an HTTP 307 redirect to the original post. YouTube delivers the video directly. Discord can show a static image if you prefix a YouTube URL with `sharing.sh/`. Some videos restrict embedding even with a direct link. For X, Instagram and Bluesky, Discord can show a gallery and play direct video files. Private, deleted or rate-limited posts may have no preview.
 
 See the [OpenAPI description](/openapi.json) or [run your own copy](https://github.com/notes-supply/sharing-is-caring).

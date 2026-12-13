@@ -4,7 +4,7 @@
 
 [Sharing is Caring](https://sharing.sh/) makes short links that show previews of public posts in Discord, Slack and Telegram. It supports X, Instagram, YouTube and Bluesky. Anyone who clicks a link goes to the original post.
 
-Insert `sharing.sh/` after `https://` in a post URL. You can leave the rest of the URL alone.
+For X, Instagram and Bluesky, insert `sharing.sh/` after `https://` in a post URL. You can leave the rest of the URL alone.
 
 ```text
 https://x.com/jack/status/20?s=19
@@ -13,13 +13,15 @@ https://sharing.sh/x.com/jack/status/20?s=19
 
 For a shorter link, paste the URL into [sharing.sh](https://sharing.sh/) and choose **Copy link**. The example above becomes `https://sharing.sh/x/20`.
 
+For YouTube, use **Copy link**. The builder turns watch links, Shorts and old `sharing.sh` links into a direct URL like `https://youtu.be/jNQXAC9IVRw?t=5`. Discord can use its YouTube player when the message contains that URL. YouTube handles video delivery.
+
 ## Supported links
 
-| Source | Short path | What the preview shows |
+| Source | API response path | What the preview shows |
 | --- | --- | --- |
 | X / Twitter | `/x/20` | Author, text, photos and direct video files |
 | Instagram | `/p/CmUv48DLvxd` or `/r/Da0nIK8pENz` | Captions, photos, carousels and Reels |
-| YouTube | `/jNQXAC9IVRw?t=5` | YouTube watch link with the requested start time |
+| YouTube | `/jNQXAC9IVRw?t=5` | YouTube player for eligible videos shared through `youtu.be` |
 | Bluesky | `/b/bsky.app/3n4dna47nzk2g` | Author, text, photos and video posters |
 
 The parser removes tracking parameters. It keeps YouTube timestamps and selected media. For example, `?img_index=2` becomes `?i=2` on Instagram. An X link to a specific video keeps the account name, as in `/x/elonmusk/1585341984679469056/v1`.
@@ -36,7 +38,7 @@ curl -fsS https://sharing.sh/link \
   --data-binary 'https://youtu.be/jNQXAC9IVRw?t=1m5s'
 ```
 
-The response is `/jNQXAC9IVRw?t=65`. Prepend `https://sharing.sh` to get the complete share link. The API checks the URL format without fetching the post. It returns HTTP 400 for an unsupported URL and HTTP 413 for a body larger than 4,096 bytes.
+The response is `/jNQXAC9IVRw?t=65`. For YouTube, prepend `https://youtu.be` to get `https://youtu.be/jNQXAC9IVRw?t=65`. For the other platforms, prepend `https://sharing.sh`. The API checks the URL format without fetching the post. It returns HTTP 400 for an unsupported URL and HTTP 413 for a body larger than 4,096 bytes.
 
 [Agent instructions](https://sharing.sh/llms.txt), [examples](assets/index.md) and the [OpenAPI description](https://sharing.sh/openapi.json) cover the same endpoint. Browsers with WebMCP can call `create_share_link` with a `url` field. The tool returns the full link without touching the clipboard.
 
@@ -44,7 +46,7 @@ The response is `/jNQXAC9IVRw?t=65`. Prepend `https://sharing.sh` to get the com
 
 The path contains the post ID. The server can reconstruct the destination without a database. Browsers get an HTTP 307 redirect. The server builds [Discord component embeds](https://docs.discord.com/developers/link-previews/component-embeds) for X, Instagram and Bluesky. Other chat apps can read [Open Graph tags](https://docs.discord.com/developers/link-previews/overview). Private, deleted or rate-limited posts can fall back to the original URL.
 
-For YouTube, Discord gets the same redirect as a browser. This lets Discord handle the video with its own YouTube integration. A custom gallery would show a static thumbnail. Discord and YouTube control playback, and some videos restrict embedding. Other crawlers get the YouTube player URL with the start time and a thumbnail.
+Existing `sharing.sh` links to YouTube still redirect to the watch page. Discord can show a static image for those links. Paste one into the builder and share the resulting `youtu.be` URL for inline playback. Some videos restrict embedding.
 
 In a custom preview, the author links to the post. Discord can play direct video files. Instagram sometimes supplies only a poster. The gallery includes alt text when the source provides it and space permits.
 
@@ -52,7 +54,7 @@ Discord abbreviates large counts in the footer. The Open Graph description keeps
 
 - X syndication usually provides likes and replies. Set `FXTWITTER_COUNTS=true` to request missing repost, quote, bookmark and view counts from FxTwitter. This sends the post ID to `api.fxtwitter.com` on a cache miss. The optional lookup times out after two seconds.
 - Instagram's public embed can include likes, comments and Reel views. The service also checks page metadata if the embed fails.
-- For YouTube previews outside Discord, the service requests the public watch page alongside oEmbed and waits up to 1.2 seconds for likes and views.
+- For older YouTube links on `sharing.sh` in other chat apps, the service requests the public watch page alongside oEmbed and waits up to 1.2 seconds for likes and views.
 - Bluesky's public post API can include likes, replies, reposts, quotes and bookmarks.
 
 The server caches metadata for five minutes and failed lookups for 15 seconds. Chat apps can keep their own copies longer. The server never signs in or stores the media. Instagram gallery links redirect to the platform's servers. Share only public URLs. Anyone with the link can identify the post, and the URL can appear in server logs.

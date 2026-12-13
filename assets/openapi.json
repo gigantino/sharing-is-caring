@@ -26,7 +26,7 @@
         },
         "responses": {
           "200": {
-            "description": "Prepend the server origin to the returned path to get the complete share link.",
+            "description": "For YouTube, prepend https://youtu.be to the path so Discord can use its native player. For X, Instagram and Bluesky, prepend the server origin. Share the complete URL as plain text.",
             "content": {
               "text/plain": {
                 "schema": { "type": "string", "pattern": "^/[^/]" },

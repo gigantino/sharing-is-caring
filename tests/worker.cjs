@@ -219,7 +219,31 @@ test('the WebMCP tool returns a full URL and accepts an existing share link', as
   assert.equal(tool.name, 'create_share_link')
   assert.equal(tool.annotations.readOnlyHint, true)
   const result = await tool.execute({ url: 'https://youtu.be/jNQXAC9IVRw?t=1m5s' })
-  assert.deepEqual(result, { url: origin + '/jNQXAC9IVRw?t=65' })
+  assert.deepEqual(result, { url: 'https://youtu.be/jNQXAC9IVRw?t=65' })
   assert.deepEqual(await tool.execute(result), result)
   await assert.rejects(tool.execute({ url: 'https://example.org/' }), /Unsupported/)
+})
+
+test('copying a YouTube post gives Discord the native URL even for old sharing.sh links', async t => {
+  const calls = serveBrowserParser(t)
+  const { shareLink } = await import('../assets/share.js')
+  const origin = 'https://sharing.sh'
+  const video = 'https://youtu.be/jNQXAC9IVRw'
+  for (const [input, suffix] of [
+    [origin + '/youtu.be/jNQXAC9IVRw?t=5', '?t=5'],
+    [origin + '/jNQXAC9IVRw?t=5', '?t=5'],
+    [origin + '/https://www.youtube.com/watch?v=jNQXAC9IVRw&t=5s', '?t=5'],
+    ['https://youtube.com/shorts/jNQXAC9IVRw?si=discard', ''],
+    ['https://www.youtube.com/embed/jNQXAC9IVRw?start=5', '?t=5'],
+    ['https://m.youtube.com/watch?v=jNQXAC9IVRw&si=discard&t=1m5s', '?t=65'],
+    [video + '?si=discard&t=0', ''],
+    [video + '#t=5', '?t=5']
+  ]) {
+    assert.equal(await shareLink(input, origin), video + suffix, input)
+  }
+  assert.equal(await shareLink('https://x.com/jack/status/20', origin), origin + '/x/20')
+  assert.equal(await shareLink('instagram.com/p/jNQXAC9IVRw', origin), origin + '/p/jNQXAC9IVRw')
+  assert.equal(await shareLink('https://bsky.app/profile/a.test/post/xyz', origin), origin + '/b/a.test/xyz')
+  assert.equal(await shareLink('https://example.org/jNQXAC9IVRw', origin), undefined)
+  assert.ok(calls.every(url => url.pathname.endsWith('/links_bg.wasm')))
 })
