@@ -1,0 +1,201 @@
+const assert = require('node:assert/strict')
+const { readFile } = require('node:fs/promises')
+const { readFileSync } = require('node:fs')
+const { test } = require('node:test')
+const { Miniflare } = require('miniflare')
+
+function serveBrowserParser(t) {
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async url => {
+    calls.push(url)
+    return new Response(await readFile(url), { headers: { 'Content-Type': 'application/wasm' } })
+  })
+  return calls
+}
+
+test('the browser parser shortens URLs without sending them to the Worker', async t => {
+  const calls = serveBrowserParser(t)
+  const { shorten } = await import('../assets/shorten.js')
+  assert.equal(await shorten('https://x.com/kitlangton/status/2132036234663109088?s=19'), '/x/2132036234663109088')
+  assert.equal(await shorten('https://youtu.be/jNQXAC9IVRw?t=1m5s'), '/jNQXAC9IVRw?t=65')
+  assert.equal(await shorten('https://instagram.com/p/abc/?img_index=2'), '/p/abc?i=2')
+  assert.equal(await shorten('https://bsky.app/profile/a.test/post/xyz'), '/b/a.test/xyz')
+  assert.equal(await shorten('https://example.org/a'), undefined)
+  assert.deepEqual(calls.map(url => url.pathname.split('/').pop()), ['links_bg.wasm'])
+})
+
+function worker(t, upstream) {
+  const mf = new Miniflare({
+    cf: false,
+    workers: [{
+      config: {
+        name: 'sharing-is-caring',
+        compatibilityDate: '2026-10-01',
+        manifest: {
+          mainModule: 'index.js',
+          modules: {
+            'index.js': { type: 'esm', contents: readFileSync('build/index.js', 'utf8') },
+            'index_bg.wasm': { type: 'wasm', contents: readFileSync('build/index_bg.wasm') }
+          }
+        },
+        env: { FXTWITTER_COUNTS: { type: 'text', value: 'false' } }
+      },
+      dev: { outboundService: { type: 'fetcher', handler: upstream } }
+    }]
+  })
+  t.after(() => mf.dispose())
+  return (path, options = {}) => mf.dispatchFetch('https://sharing.sh' + path, {
+    redirect: 'manual', headers: { 'User-Agent': 'Discordbot/2.0' }, ...options
+  })
+}
+
+function discord(html) {
+  const [, raw] = html.match(/<script id="discord:component-embed" type="application\/json">(.*?)<\/script>/)
+  assert.ok(Buffer.byteLength(raw) <= 3000)
+  const { component } = JSON.parse(raw)
+  assert.equal(component.type, 17)
+  assert.doesNotMatch(raw, /"type":[12]\b/)
+  return component.components
+}
+
+test('Discord shows a linked author, inline video and small counts with no actions', async t => {
+  const avatar = 'https://pbs.twimg.com/profile_images/sam_normal.jpg'
+  const video = 'https://video.twimg.com/clouds.mp4'
+  const request = worker(t, () => Response.json({
+    user: { name: 'Sam', screen_name: 'sam', profile_image_url_https: avatar },
+    text: 'Sky today https://t.co/abc', created_at: '2026-12-13T08:53:44.000Z',
+    favorite_count: 1550, reply_count: 0,
+    mediaDetails: [{
+      media_url_https: 'https://pbs.twimg.com/clouds.jpg', url: 'https://t.co/abc',
+      ext_alt_text: 'Clouds above the city',
+      video_info: { variants: [{ content_type: 'video/mp4', url: video }] }
+    }]
+  }))
+  const html = await (await request('/x.com/sam/status/20?s=19')).text()
+  const parts = discord(html)
+  assert.deepEqual(parts.map(p => p.type), [9, 12, 10])
+  const [section, gallery, footer] = parts
+  assert.equal(section.accessory.type, 11)
+  assert.equal(section.accessory.media.url, 'https://pbs.twimg.com/profile_images/sam_200x200.jpg')
+  assert.equal(section.components[0].content, '**[Sam](https://x.com/sam/status/20)**\n-# @sam · X · <t:1797152024:R>')
+  assert.equal(section.components[1].content, 'Sky today')
+  assert.deepEqual(gallery.items, [{ media: { url: video }, description: 'Clouds above the city' }])
+  assert.equal(footer.content, '-# **1.6K** likes · **0** replies')
+  assert.match(html, /1,550 likes · 0 replies/)
+})
+
+test('clicks skip providers, aliases share a lookup, and failures are cached', async t => {
+  const calls = []
+  const request = worker(t, req => {
+    const url = new URL(req.url)
+    calls.push(url.hostname + '/' + url.searchParams.get('id'))
+    if (url.searchParams.get('id') !== '20') return new Response(null, { status: 404 })
+    return Response.json({ user: { name: 'Jack', screen_name: 'jack' }, text: 'Hello', favorite_count: 7 })
+  })
+  const human = { headers: { 'User-Agent': 'Mozilla/5.0' } }
+  const click = await request('/x.com/jack/status/20?ref=discard', human)
+  assert.equal(click.status, 307)
+  assert.equal(click.headers.get('Location'), 'https://x.com/jack/status/20')
+  assert.equal((await request('/example.org/a')).status, 404)
+  assert.equal((await request('/link', { method: 'POST', body: 'x'.repeat(4097) })).status, 413)
+  assert.equal(await (await request('/link', { method: 'POST', body: 'x.com/jack/status/20' })).text(), '/x/20')
+  assert.deepEqual(calls, [])
+
+  const preview = await request('/x/20')
+  assert.equal(preview.headers.get('Vary'), 'User-Agent')
+  assert.equal(preview.headers.get('Cache-Control'), 'no-store')
+  assert.match(await preview.text(), /7 likes/)
+  const alias = await request('/https://twitter.com/jack/status/20?ref=discard')
+  const html = await alias.text()
+  assert.match(html, /discord:component-embed/)
+  assert.ok(html.includes('<meta name="robots" content="noindex">'))
+  assert.ok(html.includes('<link rel="canonical" href="https://x.com/jack/status/20">'))
+  assert.match(html, /https:\/\/x.com\/jack\/status\/20/)
+  assert.doesNotMatch(html, /discard/)
+  assert.equal((await request('/x/20', human)).status, 307)
+  assert.equal((await request('/x/21')).status, 307)
+  assert.equal((await request('/x/21')).status, 307)
+  assert.deepEqual(calls, ['cdn.syndication.twimg.com/20', 'cdn.syndication.twimg.com/21'])
+})
+
+test('gallery items share the post cache and redirect to the validated CDN', async t => {
+  const calls = []
+  const request = worker(t, req => {
+    calls.push(req.url)
+    const post = {
+      shortcode: 'abc', owner: { username: 'test', profile_pic_url: 'https://other.example/avatar.jpg' },
+      edge_sidecar_to_children: { edges: ['a', 'b'].map(id => ({
+        node: { display_url: 'https://s.cdninstagram.com/' + id + '.jpg' }
+      })) }
+    }
+    const contextJSON = JSON.stringify({ gql_data: { shortcode_media: post } })
+    return new Response(JSON.stringify({ contextJSON }))
+  })
+  const html = await (await request('/p/abc')).text()
+  assert.match(html, /https:\/\/sharing.sh\/media\/instagram\/abc\/1.jpg/)
+  assert.equal(discord(html)[0].content, '**[@test](https://www.instagram.com/p/abc/)**\n-# Instagram')
+  assert.doesNotMatch(html, /other.example/)
+  const item = await request('/media/instagram/abc/1.jpg')
+  assert.equal(item.status, 307)
+  assert.equal(item.headers.get('Location'), 'https://s.cdninstagram.com/b.jpg')
+  assert.equal((await request('/media/instagram/abc/0.mp4')).status, 404)
+  assert.equal((await request('/media/instagram/abc/10.jpg')).status, 404)
+  const selected = await (await request('/p/abc?i=2')).text()
+  assert.match(selected, /b\.jpg/)
+  assert.doesNotMatch(selected, /a\.jpg/)
+  assert.deepEqual(calls, ['https://www.instagram.com/p/abc/embed/captioned/'])
+})
+
+test('YouTube timestamps reuse metadata without reusing the wrong watch link', async t => {
+  const calls = []
+  const request = worker(t, req => {
+    const path = new URL(req.url).pathname
+    calls.push(path)
+    if (path === '/oembed') return Response.json({
+      title: 'The video', author_name: 'Creator', thumbnail_url: 'https://i.ytimg.com/thumbnail.jpg'
+    })
+    return new Response('ytInitialPlayerResponse = {"videoDetails":{"videoId":"jNQXAC9IVRw","viewCount":"321"}};')
+  })
+  const first = await (await request('/jNQXAC9IVRw?t=5')).text()
+  assert.match(first, /321 views/)
+  assert.match(first, /t=5s/)
+  const later = await (await request('/youtu.be/jNQXAC9IVRw?t=1m5s')).text()
+  const [title, gallery] = discord(later)
+  assert.equal(title.content, '**[The video](https://www.youtube.com/watch?v=jNQXAC9IVRw&t=65s)**\n-# Creator · YouTube · at 1:05')
+  assert.equal(gallery.type, 12)
+  assert.doesNotMatch(later, /t=5s/)
+  assert.deepEqual(calls.sort(), ['/oembed', '/watch'])
+})
+
+test('the published API examples work without any provider requests', async t => {
+  const request = worker(t, () => assert.fail('shortening should not fetch the post'))
+  const spec = JSON.parse(readFileSync('assets/openapi.json', 'utf8'))
+  const operation = spec.paths['/link'].post
+  const examples = [[operation.requestBody.content['text/plain'].example, operation.responses[200].content['text/plain'].example]]
+  const guide = readFileSync('assets/index.md', 'utf8')
+  for (const [, input, path] of guide.matchAll(/^\| `(https:\/\/[^`]+)` \| `(\/[^`]+)` \|$/gm)) {
+    examples.push([input, path])
+  }
+  assert.equal(examples.length, 5)
+  for (const [body, path] of examples) {
+    const response = await request('/link', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body })
+    assert.equal(response.status, 200)
+    assert.match(response.headers.get('Content-Type'), /^text\/plain/)
+    assert.equal(await response.text(), path)
+  }
+})
+
+test('the WebMCP tool returns a full URL and accepts an existing share link', async t => {
+  serveBrowserParser(t)
+  const { registerShareTool } = await import('../assets/share.js')
+  const origin = 'https://share.example'
+  await registerShareTool(undefined, origin)
+  let tool
+  await registerShareTool({ registerTool(value) { tool = value } }, origin)
+  assert.equal(tool.name, 'create_share_link')
+  assert.equal(tool.annotations.readOnlyHint, true)
+  const result = await tool.execute({ url: 'https://youtu.be/jNQXAC9IVRw?t=1m5s' })
+  assert.deepEqual(result, { url: origin + '/jNQXAC9IVRw?t=65' })
+  assert.deepEqual(await tool.execute(result), result)
+  await assert.rejects(tool.execute({ url: 'https://example.org/' }), /Unsupported/)
+})

@@ -1,0 +1,43 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "Sharing is Caring",
+    "version": "1.0.0",
+    "description": "Make short links for public posts on X, Instagram, YouTube and Bluesky. Chat apps can display previews. People who open a link go to the original post.",
+    "license": { "name": "MIT", "identifier": "MIT" }
+  },
+  "servers": [{ "url": "https://sharing.sh" }],
+  "externalDocs": { "url": "https://sharing.sh/index.md" },
+  "security": [],
+  "paths": {
+    "/link": {
+      "post": {
+        "operationId": "createSharePath",
+        "summary": "Make a share path for one public post",
+        "description": "Send the original URL as plain text. This operation parses the URL without fetching the post. It preserves supported start times and media selections and drops tracking parameters.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "text/plain": {
+              "schema": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "One URL, up to 4096 UTF-8 bytes." },
+              "example": "https://youtu.be/jNQXAC9IVRw?t=1m5s"
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Prepend the server origin to the returned path to get the complete share link.",
+            "content": {
+              "text/plain": {
+                "schema": { "type": "string", "pattern": "^/[^/]" },
+                "example": "/jNQXAC9IVRw?t=65"
+              }
+            }
+          },
+          "400": { "description": "The body is empty or the URL is unsupported." },
+          "413": { "description": "The body exceeds 4096 bytes." }
+        }
+      }
+    }
+  }
+}

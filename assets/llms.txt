@@ -1,0 +1,20 @@
+# Sharing is Caring
+
+> Turn a public X, Instagram, YouTube or Bluesky URL into a short link with a preview for Discord, Slack or Telegram. People who click the link go to the original post.
+
+In a browser with WebMCP, call `create_share_link` with `{"url":"https://x.com/jack/status/20"}`. The result contains the complete link in `url`. This leaves the clipboard unchanged.
+
+For HTTP clients, send one URL as the raw text body of `POST https://sharing.sh/link` with `Content-Type: text/plain`. No sign-in or API key is required. The request parses the URL without fetching the post.
+
+On HTTP 200, prepend `https://sharing.sh` to the returned path. For example, `https://x.com/jack/status/20?s=19` returns `/x/20`. Share `https://sharing.sh/x/20` as a plain URL. Following it will redirect you to X.
+
+HTTP 400 means the link is missing or unsupported. HTTP 413 means the body exceeds 4,096 bytes. A valid path does not guarantee that the post is public or still available.
+
+## Documentation
+
+- [Usage and API examples](/index.md)
+- [OpenAPI description](/openapi.json)
+
+## Optional
+
+- [Source code and self-hosting instructions](https://github.com/notes-supply/sharing-is-caring)

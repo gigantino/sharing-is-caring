@@ -1,7 +1,6 @@
-use super::{Counts, Media, Preview, Result, cdn_url, dimensions, get_json};
-use reqwest::Client;
+use super::{Client, Counts, Media, Preview, Result, cdn_url, dimensions, get_json, http::get_for};
 use serde_json::Value;
-use std::time::Duration;
+use url::Url;
 
 pub async fn fetch(client: &Client, id: &str, fxtwitter_counts: bool) -> Result<Preview> {
     let params = [("id", id), ("lang", "en"), ("token", "0")];
@@ -15,12 +14,10 @@ pub async fn fetch(client: &Client, id: &str, fxtwitter_counts: bool) -> Result<
             return None;
         }
         let url = format!("https://api.fxtwitter.com/status/{id}");
-        tokio::time::timeout(Duration::from_secs(2), get_json(client, &url, &[]))
-            .await
-            .ok()?
-            .ok()
+        let body = get_for(client, Url::parse(&url).ok()?, 2000).await.ok()?;
+        serde_json::from_str::<Value>(&body).ok()
     };
-    let (tweet, extra) = tokio::join!(direct, extra);
+    let (tweet, extra) = futures_util::future::join(direct, extra).await;
     let mut preview = parse(&tweet?).ok_or("missing post")?;
     if let Some(data) = extra {
         supplement(&mut preview.counts, id, &data["tweet"]);
@@ -40,11 +37,6 @@ fn supplement(counts: &mut Counts, id: &str, tweet: &Value) {
 
 fn parse(tweet: &Value) -> Option<Preview> {
     let user = &tweet["user"];
-    let title = format!(
-        "{} (@{})",
-        user["name"].as_str()?,
-        user["screen_name"].as_str()?
-    );
     let mut text = html_escape::decode_html_entities(tweet["text"].as_str()?).into_owned();
     let mut media = Vec::new();
     if let Some(items) = tweet["mediaDetails"].as_array() {
@@ -82,7 +74,16 @@ fn parse(tweet: &Value) -> Option<Preview> {
         }
     }
     Some(Preview {
-        title,
+        // The default 48px image blurs in Discord's section thumbnail.
+        avatar: user["profile_image_url_https"].as_str().and_then(|url| {
+            let image = if url.starts_with("https://pbs.twimg.com/profile_images/") {
+                url.replace("_normal.", "_200x200.")
+            } else {
+                url.to_owned()
+            };
+            cdn_url(&image, &["pbs.twimg.com"])
+        }),
+        published: super::timestamp(&tweet["created_at"]),
         text: text.trim().into(),
         media,
         counts: Counts {
@@ -95,6 +96,7 @@ fn parse(tweet: &Value) -> Option<Preview> {
             bookmarks: tweet["bookmark_count"].as_u64(),
             views: tweet["view_count"].as_u64(),
         },
+        ..Preview::author(user["name"].as_str(), user["screen_name"].as_str()?)
     })
 }
 

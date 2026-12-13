@@ -1,0 +1,17 @@
+[package]
+name = "sharing-links"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/notes-supply/sharing-is-caring"
+publish = false
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[features]
+browser = ["dep:wasm-bindgen"]
+
+[dependencies]
+url = "2"
+wasm-bindgen = { version = "0.2", optional = true }

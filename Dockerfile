@@ -1,6 +1,7 @@
 FROM docker.io/library/rust:1.96-slim-bookworm AS build
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
+COPY links/ links/
 COPY src/ src/
 COPY assets/ assets/
 RUN --mount=type=cache,target=/usr/local/cargo/registry \

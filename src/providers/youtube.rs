@@ -1,18 +1,15 @@
-use super::{Counts, Media, Preview, Result, get, get_json, size};
-use reqwest::{Client, Url};
+use super::{Client, Counts, Media, Preview, Result, get_json, http::get_for, size};
+use serde::Deserialize;
 use serde_json::Value;
-use std::time::Duration;
+use url::Url;
 
 pub async fn fetch(client: &Client, id: &str) -> Result<Preview> {
     let url = format!("https://www.youtube.com/watch?v={id}");
     let params = [("url", url.as_str()), ("format", "json")];
     let metadata = get_json(client, "https://www.youtube.com/oembed", &params);
     // Keep the lightweight oEmbed card if the public watch page is slow or unavailable.
-    let watch = tokio::time::timeout(
-        Duration::from_millis(1200),
-        get(client, Url::parse(&url).unwrap()),
-    );
-    let (data, page) = tokio::join!(metadata, watch);
+    let watch = get_for(client, Url::parse(&url).unwrap(), 1200);
+    let (data, page) = futures_util::future::join(metadata, watch).await;
     let data = data?;
     let mut image = data["thumbnail_url"]
         .as_str()
@@ -20,7 +17,7 @@ pub async fn fetch(client: &Client, id: &str) -> Result<Preview> {
         .ok_or("missing thumbnail")?;
     image.dimensions = size(&data["thumbnail_width"], &data["thumbnail_height"]);
     let counts = match page {
-        Ok(Ok(html)) => public_counts(&html, id).unwrap_or_default(),
+        Ok(html) => public_counts(&html, id).unwrap_or_default(),
         _ => Counts::default(),
     };
     Ok(Preview {
@@ -28,20 +25,30 @@ pub async fn fetch(client: &Client, id: &str) -> Result<Preview> {
         text: data["author_name"].as_str().unwrap_or_default().into(),
         media: vec![image],
         counts,
+        ..Preview::default()
     })
+}
+
+// Skip the large streaming formats, captions and tracking sections of the player.
+#[derive(Deserialize)]
+struct Player {
+    #[serde(rename = "videoDetails")]
+    details: Value,
+    #[serde(default)]
+    microformat: Value,
 }
 
 fn public_counts(html: &str, id: &str) -> Option<Counts> {
     let (_, tail) = html.split_once("ytInitialPlayerResponse = ")?;
     let player = serde_json::Deserializer::from_str(tail)
-        .into_iter::<Value>()
+        .into_iter::<Player>()
         .next()?
         .ok()?;
-    let details = &player["videoDetails"];
+    let details = &player.details;
     if details["videoId"] != id {
         return None;
     }
-    let metadata = &player["microformat"]["playerMicroformatRenderer"];
+    let metadata = &player.microformat["playerMicroformatRenderer"];
     Some(Counts {
         likes: metadata["likeCount"].as_str().and_then(|s| s.parse().ok()),
         views: details["viewCount"].as_str().and_then(|s| s.parse().ok()),

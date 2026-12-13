@@ -1,5 +1,13 @@
 use url::Url;
 
+pub const LINK_LIMIT: usize = 4096;
+
+#[cfg(feature = "browser")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn shorten(input: &str) -> Option<String> {
+    Link::parse(input).map(|link| link.share_path)
+}
+
 /// Only fields that change the upstream response belong in the cache key.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum Post {
@@ -26,13 +34,14 @@ pub struct Link {
     pub original: String,
     pub share_path: String,
     pub media_index: Option<usize>,
+    pub start_seconds: Option<u32>,
 }
 
 impl Link {
     /// Accept a full URL, a domain and path, or a path after replacing the domain.
     pub fn parse(input: &str) -> Option<Self> {
         let input = input.trim();
-        if input.len() > 4096 || input.contains(['\\', '\r', '\n', '\t']) {
+        if input.len() > LINK_LIMIT || input.contains(['\\', '\r', '\n', '\t']) {
             return None;
         }
         let url = if let Some(rest) = input.strip_prefix('/') {
@@ -141,6 +150,7 @@ impl Link {
             original,
             share_path,
             media_index,
+            start_seconds: None,
         })
     }
 
@@ -173,6 +183,7 @@ impl Link {
             original,
             share_path,
             media_index,
+            start_seconds: None,
         })
     }
 
@@ -189,12 +200,12 @@ impl Link {
         }
         let mut original = format!("https://www.youtube.com/watch?v={id}");
         let mut share_path = format!("/{id}");
-        if let Some(t) = query(url, "t")
+        let start_seconds = query(url, "t")
             .or_else(|| query(url, "start"))
             .or_else(|| url.fragment()?.strip_prefix("t=").map(String::from))
             .and_then(|v| timestamp(&v))
-            .filter(|&t| t > 0)
-        {
+            .filter(|&t| t > 0);
+        if let Some(t) = start_seconds {
             original.push_str(&format!("&t={t}s"));
             share_path.push_str(&format!("?t={t}"));
         }
@@ -203,6 +214,7 @@ impl Link {
             original,
             share_path,
             media_index: None,
+            start_seconds,
         })
     }
 
@@ -228,6 +240,7 @@ impl Link {
             original,
             share_path,
             media_index: None,
+            start_seconds: None,
         })
     }
 }

@@ -1,6 +1,6 @@
-mod link;
-mod providers;
-mod render;
+use sharing_is_caring::{
+    FAILURE_TTL, LINK_LIMIT, MediaRequest, PREVIEW_TTL, crawler, link, providers, render,
+};
 #[cfg(test)]
 mod tests;
 
@@ -28,7 +28,11 @@ struct Expiration;
 
 impl Expiry<Post, Entry> for Expiration {
     fn expire_after_create(&self, _: &Post, entry: &Entry, _: Instant) -> Option<Duration> {
-        Some(Duration::from_secs(if entry.is_some() { 300 } else { 15 }))
+        Some(Duration::from_secs(if entry.is_some() {
+            PREVIEW_TTL
+        } else {
+            FAILURE_TTL
+        }))
     }
 }
 
@@ -130,22 +134,93 @@ async fn shutdown() {
 }
 
 fn router(app: Arc<App>) -> Router {
-    Router::new()
-        .route(
+    // Resolve public URLs once at startup. Never use a request's Host header in site metadata.
+    let mut site = Router::new();
+    for (path, mime, source) in [
+        (
             "/",
-            get(async || Html(include_str!("../assets/index.html"))),
-        )
-        .route(
+            "text/html; charset=utf-8",
+            include_str!("../assets/index.html"),
+        ),
+        (
+            "/index.md",
+            "text/markdown; charset=utf-8",
+            include_str!("../assets/index.md"),
+        ),
+        (
+            "/llms.txt",
+            "text/plain; charset=utf-8",
+            include_str!("../assets/llms.txt"),
+        ),
+        (
+            "/openapi.json",
+            "application/json",
+            include_str!("../assets/openapi.json"),
+        ),
+        (
+            "/robots.txt",
+            "text/plain; charset=utf-8",
+            include_str!("../assets/robots.txt"),
+        ),
+        (
+            "/sitemap.xml",
+            "application/xml",
+            include_str!("../assets/sitemap.xml"),
+        ),
+    ] {
+        let content = match &app.origin {
+            None => axum::body::Bytes::from_static(source.as_bytes()),
+            Some(origin) => {
+                let (_, host) = origin.split_once("://").unwrap();
+                source
+                    .replace("https://sharing.sh", origin)
+                    .replace("`sharing.sh/`", &format!("`{host}/`"))
+                    .replace(">sharing.sh/<", &format!(">{host}/<"))
+                    .into()
+            }
+        };
+        site = site.route(
+            path,
+            get(move || async move { ([(header::CONTENT_TYPE, mime)], content) }),
+        );
+    }
+    for (path, mime, bytes) in [
+        (
             "/icon.svg",
-            get(async || {
-                (
-                    [(header::CONTENT_TYPE, "image/svg+xml")],
-                    include_str!("../assets/icon.svg"),
-                )
-            }),
+            "image/svg+xml",
+            include_bytes!("../assets/icon.svg").as_slice(),
+        ),
+        (
+            "/icon.png",
+            "image/png",
+            include_bytes!("../assets/icon.png").as_slice(),
+        ),
+        (
+            "/social.png",
+            "image/png",
+            include_bytes!("../assets/social.png").as_slice(),
+        ),
+        (
+            "/share.js",
+            "text/javascript",
+            include_bytes!("../assets/share.js").as_slice(),
+        ),
+        (
+            "/shorten.js",
+            "text/javascript",
+            include_bytes!("shorten.js").as_slice(),
+        ),
+    ] {
+        site = site.route(
+            path,
+            get(move || async move { ([(header::CONTENT_TYPE, mime)], bytes) }),
+        );
+    }
+    site.route("/healthz", get(async || "ok\n"))
+        .route(
+            "/link",
+            post(make_link).layer(DefaultBodyLimit::max(LINK_LIMIT)),
         )
-        .route("/healthz", get(async || "ok\n"))
-        .route("/link", post(make_link).layer(DefaultBodyLimit::max(4096)))
         .route("/media/instagram/{code}/{file}", get(instagram_media))
         .route("/{*link}", get(share))
         .with_state(app)
@@ -157,35 +232,6 @@ async fn make_link(raw: String) -> Result<String, StatusCode> {
         .ok_or(StatusCode::BAD_REQUEST)
 }
 
-fn crawler(headers: &HeaderMap) -> bool {
-    let Some(ua) = headers
-        .get(header::USER_AGENT)
-        .and_then(|v| v.to_str().ok())
-    else {
-        return false;
-    };
-    let ua = ua.to_ascii_lowercase();
-    [
-        "discordbot",
-        "telegrambot",
-        "slackbot",
-        "whatsapp",
-        "facebookexternalhit",
-        "twitterbot",
-        "linkedinbot",
-        "skypeuripreview",
-        "teamsbot",
-        "signalbot",
-        "redditbot",
-        "matrix.org",
-        "mattermost",
-        "embedly",
-        "bluesky cardyb",
-    ]
-    .iter()
-    .any(|name| ua.contains(name))
-}
-
 async fn share(
     State(app): State<Arc<App>>,
     OriginalUri(uri): OriginalUri,
@@ -195,7 +241,10 @@ async fn share(
     let Some(link) = Link::parse(path) else {
         return (StatusCode::NOT_FOUND, "Unsupported post URL.").into_response();
     };
-    let mut response = if crawler(&headers)
+    let mut response = if headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(crawler)
         && let Some(data) = app.lookup(&link.post).await
     {
         Html(render::page(&link, &data, app.origin.as_deref())).into_response()
@@ -215,26 +264,8 @@ async fn instagram_media(
     State(app): State<Arc<App>>,
     Path((code, file)): Path<(String, String)>,
 ) -> Result<Redirect, StatusCode> {
-    // Only redirect to a validated media item returned for this post.
-    let link = Link::parse(&format!("/p/{code}")).ok_or(StatusCode::NOT_FOUND)?;
-    if link.post != Post::Instagram(code) {
-        return Err(StatusCode::NOT_FOUND);
-    }
-    let (index, ext) = file.split_once('.').ok_or(StatusCode::NOT_FOUND)?;
-    let index = index
-        .parse::<usize>()
-        .ok()
-        .filter(|&i| i < 10)
-        .ok_or(StatusCode::NOT_FOUND)?;
-    if !matches!(ext, "jpg" | "mp4") {
-        return Err(StatusCode::NOT_FOUND);
-    }
-    let data = app.lookup(&link.post).await.ok_or(StatusCode::NOT_FOUND)?;
-    let item = data.media.get(index).ok_or(StatusCode::NOT_FOUND)?;
-    let url = if ext == "mp4" {
-        item.video.as_ref().ok_or(StatusCode::NOT_FOUND)?
-    } else {
-        &item.image
-    };
+    let media = MediaRequest::parse(&code, &file).ok_or(StatusCode::NOT_FOUND)?;
+    let data = app.lookup(&media.post).await.ok_or(StatusCode::NOT_FOUND)?;
+    let url = media.url(&data).ok_or(StatusCode::NOT_FOUND)?;
     Ok(Redirect::temporary(url))
 }

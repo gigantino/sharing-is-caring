@@ -1,7 +1,10 @@
 *
 !Cargo.toml
 !Cargo.lock
+!links/
+!links/**
 !src/
 !src/**
 !assets/
 !assets/**
+assets/pkg/

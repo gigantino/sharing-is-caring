@@ -1,7 +1,7 @@
-use super::{Counts, Media, Preview, Result, cdn_url, dimensions, get};
-use reqwest::{Client, Url};
+use super::{Client, Counts, Media, Preview, Result, cdn_url, dimensions, get};
 use scraper::{Html, Selector};
 use serde_json::Value;
+use url::Url;
 
 const CDNS: &[&str] = &["cdninstagram.com", "fbcdn.net"];
 
@@ -27,7 +27,7 @@ fn embedded(html: &str, code: &str) -> Option<Preview> {
     if post["shortcode"] != code {
         return None;
     }
-    let title = format!("@{}", post["owner"]["username"].as_str()?);
+    let owner = &post["owner"];
     let text = post["edge_media_to_caption"]["edges"][0]["node"]["text"]
         .as_str()
         .unwrap_or_default()
@@ -47,10 +47,14 @@ fn embedded(html: &str, code: &str) -> Option<Preview> {
         ..Counts::default()
     };
     (!media.is_empty()).then_some(Preview {
-        title,
+        avatar: owner["profile_pic_url"]
+            .as_str()
+            .and_then(|v| cdn_url(v, CDNS)),
+        published: post["taken_at_timestamp"].as_i64(),
         text,
         media,
         counts,
+        ..Preview::author(owner["full_name"].as_str(), owner["username"].as_str()?)
     })
 }
 
@@ -66,7 +70,8 @@ fn media(node: &Value) -> Option<Media> {
 }
 
 fn open_graph(html: &str) -> Option<Preview> {
-    let head = Html::parse_document(html.split("</head>").next()?);
+    let head = html.split("</head>").next()?;
+    let head = Html::parse_document(&head[..head.floor_char_boundary(128 * 1024)]);
     let meta = Selector::parse("meta[content]").unwrap();
     let field = |key| {
         head.select(&meta).find_map(|tag| {
@@ -83,7 +88,7 @@ fn open_graph(html: &str) -> Option<Preview> {
         title: title.into(),
         text: field("og:description").unwrap_or_default().into(),
         media: vec![item],
-        counts: Counts::default(),
+        ..Preview::default()
     })
 }
 

@@ -1,10 +1,12 @@
 use crate::{
     link::{Link, Post},
-    providers::{Counts, Preview},
+    providers::{Counts, Media, Preview},
 };
 use html_escape::encode_double_quoted_attribute as escape;
-use serde_json::json;
 use std::fmt::Write;
+use unicode_segmentation::UnicodeSegmentation;
+
+mod discord;
 
 pub fn page(link: &Link, preview: &Preview, origin: Option<&str>) -> String {
     let site = link.post.site();
@@ -29,18 +31,26 @@ pub fn page(link: &Link, preview: &Preview, origin: Option<&str>) -> String {
     } else {
         ("article", "summary_large_image")
     };
-    let title = clip(&preview.title, 256);
-    let text = clip(&preview.text, 2000);
-    let stats = counts_line(&link.post, &preview.counts);
-    let description = match (text.is_empty(), stats.is_empty()) {
-        (_, true) => text.to_string(),
-        (true, _) => stats.clone(),
-        _ => format!("{text}\n\n{stats}"),
-    };
+    let mut name = preview.title.clone();
+    if let Some(handle) = &preview.handle {
+        write!(name, " ({handle})").unwrap();
+    }
+    let title = excerpt(&name, 70, 1);
+    let stats = counts_line(&link.post, &preview.counts, exact);
+    // Keep room for counts even when the fallback preview crops a long caption.
+    let mut description = excerpt(&preview.text, 350usize.saturating_sub(stats.len() + 2), 18);
+    if !stats.is_empty() {
+        if !description.is_empty() {
+            description.push_str("\n\n");
+        }
+        description.push_str(&stats);
+    }
     let original = escape(&link.original);
     let mut html = format!(
         r##"<!doctype html><html lang="en"><head>
 <meta charset="utf-8">
+<meta name="robots" content="noindex">
+<link rel="canonical" href="{original}">
 <title>{}</title>
 <meta property="og:site_name" content="{site}">
 <meta property="og:url" content="{original}">
@@ -50,8 +60,8 @@ pub fn page(link: &Link, preview: &Preview, origin: Option<&str>) -> String {
 <meta name="twitter:card" content="{card}">
 <meta name="theme-color" content="#{accent:06x}">
 "##,
-        html_escape::encode_text(title),
-        escape(title),
+        html_escape::encode_text(&title),
+        escape(&title),
         escape(&description)
     );
 
@@ -84,27 +94,13 @@ pub fn page(link: &Link, preview: &Preview, origin: Option<&str>) -> String {
             writeln!(
                 html,
                 r#"<meta property="og:image:alt" content="{}">"#,
-                escape(clip(&item.alt, 512))
+                escape(&excerpt(&item.alt, 1024, 20))
             )
             .unwrap();
         }
     }
 
-    // Keep the entire inline payload within Discord's byte limit, including JSON escaping.
-    let items = media
-        .iter()
-        .map(|(i, item)| {
-            let url = match (&link.post, origin) {
-                (Post::Instagram(code), Some(base)) if media.len() > 1 => {
-                    let ext = if item.video.is_some() { "mp4" } else { "jpg" };
-                    format!("{base}/media/instagram/{code}/{i}.{ext}")
-                }
-                _ => item.video.as_ref().unwrap_or(&item.image).clone(),
-            };
-            json!({"media": {"url": url}})
-        })
-        .collect::<Vec<_>>();
-    if let Some(payload) = component(link, title, text, &stats, items, accent) {
+    if let Some(payload) = discord::component(link, preview, &media, origin) {
         writeln!(
             html,
             r#"<script id="discord:component-embed" type="application/json">{payload}</script>"#
@@ -113,13 +109,14 @@ pub fn page(link: &Link, preview: &Preview, origin: Option<&str>) -> String {
     }
     write!(
         html,
-        r#"</head><body><a href="{original}">Open on {site}</a></body></html>"#
+        r#"</head><body><a href="{original}">{}</a></body></html>"#,
+        html_escape::encode_text(&title)
     )
     .unwrap();
     html
 }
 
-fn counts_line(post: &Post, counts: &Counts) -> String {
+fn counts_line(post: &Post, counts: &Counts, number: fn(u64) -> String) -> String {
     let (reply, replies) = if matches!(post, Post::Instagram(_) | Post::YouTube(_)) {
         ("comment", "comments")
     } else {
@@ -137,172 +134,53 @@ fn counts_line(post: &Post, counts: &Counts) -> String {
     .filter_map(|(value, singular, plural)| {
         let n = value?;
         let label = if n == 1 { singular } else { plural };
-        let mut digits = n.to_string();
-        let mut pos = digits.len();
-        while pos > 3 {
-            pos -= 3;
-            digits.insert(pos, ',');
-        }
-        Some(format!("{digits} {label}"))
+        Some(format!("{} {label}", number(n)))
     })
     .collect::<Vec<_>>()
     .join(" · ")
 }
 
-fn component(
-    link: &Link,
-    title: &str,
-    text: &str,
-    stats: &str,
-    mut items: Vec<serde_json::Value>,
-    accent: u32,
-) -> Option<String> {
-    let label = if matches!(link.post, Post::YouTube(_)) {
-        "Watch on YouTube".to_owned()
-    } else {
-        format!("Open on {}", link.post.site())
-    };
-    let heading = markdown(title);
-    let mut body = text;
-    loop {
-        let content = format!("**{heading}**\n{}", markdown(body));
-        let mut parts = vec![json!({"type":10, "content":content})];
-        if !items.is_empty() {
-            parts.push(json!({"type":12, "items":items}));
-        }
-        if !stats.is_empty() {
-            parts.push(json!({"type":10, "content":format!("-# {stats}")}));
-        }
-        parts.push(json!({"type":1, "components":[{"type":2, "style":5, "label":label, "url":link.original}]}));
-        let json = json!({"component":{"type":17, "accent_color":accent, "components":parts}})
-            .to_string()
-            .replace('<', "\\u003c");
-        if json.len() <= 3000 {
-            return Some(json);
-        }
-        // Keep space for the first few lines of a post while fitting as many media as possible.
-        let excess = json.len() - 3000;
-        if items.len() > 1 && body.len().saturating_sub(excess) < 350 {
-            items.pop();
-        } else if !body.is_empty() {
-            body = clip(body, body.len().saturating_sub(excess));
-        } else {
-            return None;
-        }
+fn exact(n: u64) -> String {
+    let mut digits = n.to_string();
+    let mut pos = digits.len();
+    while pos > 3 {
+        pos -= 3;
+        digits.insert(pos, ',');
     }
+    digits
 }
 
-fn clip(text: &str, limit: usize) -> &str {
-    &text[..text.floor_char_boundary(limit.min(text.len()))]
-}
-
-fn markdown(raw: &str) -> String {
-    let mut out = String::new();
-    for c in raw.chars() {
-        if "\\*_~`|[]<>#".contains(c) {
-            out.push('\\');
-        }
-        out.push(c);
+// Limits are UTF-8 bytes. Prefer the last whole word, falling back to whole
+// graphemes for scripts without spaces, emoji and long unbroken words.
+fn excerpt(raw: &str, bytes: usize, lines: usize) -> String {
+    let text = raw.trim();
+    let end = text
+        .match_indices('\n')
+        .nth(lines - 1)
+        .map_or(text.len(), |(i, _)| i);
+    if end == text.len() && end <= bytes {
+        return text.to_owned();
     }
-    out
+    let mut prefix = text[..end].trim_end();
+    if prefix.len() + '…'.len_utf8() > bytes {
+        let budget = bytes.saturating_sub('…'.len_utf8());
+        let cut = prefix
+            .grapheme_indices(true)
+            .find(|(i, ch)| i + ch.len() > budget)
+            .map_or(prefix.len(), |(i, _)| i);
+        let (left, right) = prefix.split_at(cut);
+        prefix = left.trim_end();
+        if !right.starts_with(char::is_whitespace)
+            && let Some((words, last)) = left.rsplit_once(char::is_whitespace)
+            && (words.len() >= budget / 2
+                || last.starts_with("https://")
+                || last.starts_with("http://"))
+        {
+            prefix = words.trim_end();
+        }
+    }
+    format!("{}…", prefix.trim_end_matches('…'))
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::providers::Media;
-    use serde_json::Value;
-
-    fn gallery() -> Preview {
-        Preview {
-            title: "Sam </script><script>".into(),
-            text: "\"A & B\" 🦀".into(),
-            counts: Counts::default(),
-            media: (0..10)
-                .map(|i| Media {
-                    image: format!("https://s.fbcdn.net/{i}.jpg?{}", "a".repeat(610)),
-                    video: None,
-                    dimensions: Some((300, 400)),
-                    alt: String::new(),
-                })
-                .collect(),
-        }
-    }
-
-    fn component_from(html: &str) -> Value {
-        let data = html
-            .split_once(r#"type="application/json">"#)
-            .unwrap()
-            .1
-            .split_once("</script>")
-            .unwrap()
-            .0;
-        assert!(data.len() <= 3000);
-        serde_json::from_str(data).unwrap()
-    }
-
-    #[test]
-    fn counts_appear_in_both_previews_only_when_provided() {
-        let link = Link::parse("/r/code").unwrap();
-        let mut preview = gallery();
-        preview.media.clear();
-        let html = page(&link, &preview, None);
-        assert!(!html.contains("-# "));
-        preview.counts = Counts {
-            likes: Some(12_345_678),
-            replies: Some(1),
-            views: Some(0),
-            ..Counts::default()
-        };
-        let html = page(&link, &preview, None);
-        let line = "12,345,678 likes · 1 comment · 0 views";
-        assert!(html.contains(&format!("\n\n{line}\"")));
-        let doc = component_from(&html);
-        assert_eq!(
-            doc["component"]["components"][1]["content"],
-            format!("-# {line}")
-        );
-        assert!(!html.contains("reposts"));
-        assert_eq!(
-            counts_line(&Post::X("20".into()), &preview.counts),
-            "12,345,678 likes · 1 reply · 0 views"
-        );
-    }
-
-    #[test]
-    fn fits_ten_items_with_short_urls_and_escapes_markup() {
-        let mut p = gallery();
-        p.text.push_str(&"🦀".repeat(2000));
-        p.counts.likes = Some(1000);
-        let html = page(&Link::parse("/p/code").unwrap(), &p, Some("https://s.test"));
-        assert_eq!(html.matches("<script").count(), 1);
-        assert!(html.contains("&quot;A &amp; B&quot;"));
-        let doc = component_from(&html);
-        let items = &doc["component"]["components"][1]["items"];
-        assert_eq!(items.as_array().unwrap().len(), 10);
-        assert_eq!(
-            items[9]["media"]["url"],
-            "https://s.test/media/instagram/code/9.jpg"
-        );
-    }
-
-    #[test]
-    fn oversized_unicode_and_long_urls_still_fit() {
-        let mut p = gallery();
-        p.text = "🦀".repeat(2000);
-        let html = page(&Link::parse("/p/code").unwrap(), &p, None);
-        let doc = component_from(&html);
-        assert_eq!(doc["component"]["components"][1]["type"], 12);
-    }
-
-    #[test]
-    fn single_selected_video_and_poster() {
-        let mut p = gallery();
-        p.media[1].video = Some("https://s.fbcdn.net/video.mp4?a=1&b=2".into());
-        let html = page(&Link::parse("/p/code?img_index=2").unwrap(), &p, None);
-        assert!(html.contains("video.mp4?a=1&amp;b=2"));
-        assert!(html.contains("1.jpg"));
-        assert!(!html.contains("0.jpg"));
-        assert!(html.contains("video/mp4"));
-    }
-}
+mod tests;

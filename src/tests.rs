@@ -10,13 +10,13 @@ fn example() -> Entry {
     Some(Arc::new(Preview {
         title: "Test author".into(),
         text: "Public caption".into(),
-        counts: providers::Counts::default(),
         media: vec![Media {
             image: "https://s.cdninstagram.com/photo.jpg".into(),
             video: None,
             dimensions: None,
             alt: String::new(),
         }],
+        ..Preview::default()
     }))
 }
 
@@ -152,4 +152,46 @@ fn public_origin_cannot_include_paths_or_credentials() {
     for url in ["https://a@b", "https://a/path", "https://a?q", "file:///"] {
         assert!(public_origin(url).is_none());
     }
+}
+
+#[tokio::test]
+async fn discovery_files_use_the_configured_origin_and_example() {
+    let origin = "http://share.example:9100";
+    let app = Arc::new(App::new(Some(origin.into())));
+    for (path, mime) in [
+        ("/", "text/html"),
+        ("/llms.txt", "text/plain"),
+        ("/robots.txt", "text/plain"),
+        ("/index.md", "text/markdown"),
+        ("/openapi.json", "application/json"),
+        ("/sitemap.xml", "application/xml"),
+    ] {
+        let response = get_path(&app, path, "Googlebot").await;
+        assert_eq!(response.status(), StatusCode::OK, "{path}");
+        assert!(
+            response.headers()[header::CONTENT_TYPE]
+                .to_str()
+                .unwrap()
+                .starts_with(mime)
+        );
+        let content = body(response).await;
+        assert!(content.contains(origin), "{path}");
+        assert!(!content.contains("sharing.sh"), "{path}");
+    }
+
+    let spec: serde_json::Value =
+        serde_json::from_str(&body(get_path(&app, "/openapi.json", "agent").await).await).unwrap();
+    assert_eq!(spec["servers"][0]["url"], origin);
+    let operation = &spec["paths"]["/link"]["post"];
+    let example = &operation["requestBody"]["content"]["text/plain"]["example"];
+    let request = Request::post("/link")
+        .header(header::CONTENT_TYPE, "text/plain")
+        .body(Body::from(example.as_str().unwrap().to_owned()))
+        .unwrap();
+    let result = router(app).oneshot(request).await.unwrap();
+    assert_eq!(result.status(), StatusCode::OK);
+    assert_eq!(
+        body(result).await,
+        operation["responses"]["200"]["content"]["text/plain"]["example"]
+    );
 }

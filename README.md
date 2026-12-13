@@ -2,60 +2,78 @@
 
 # Sharing is Caring
 
-One self-hosted domain for sharing public posts in Discord, Slack, Telegram and other chats. The Rust server sends preview metadata to chat crawlers. People who click the link go straight to the original post.
+[Sharing is Caring](https://sharing.sh/) makes short links that show previews of public posts in Discord, Slack and Telegram. It supports X, Instagram, YouTube and Bluesky. Anyone who clicks a link goes to the original post.
 
-**In chat, insert `share.example/` right after `https://`.** Use your server's hostname and leave the rest of the link alone, including any query string. The same edit works across all supported platforms.
+Insert `sharing.sh/` after `https://` in a post URL. You can leave the rest of the URL alone.
 
 ```text
 https://x.com/jack/status/20?s=19
-https://share.example/x.com/jack/status/20?s=19
+https://sharing.sh/x.com/jack/status/20?s=19
 ```
 
-If you're starting with a URL on the clipboard, type `https://share.example/` and paste the full URL after it. You can save the prefix as a keyboard text replacement.
-
-For the shortest version, paste the URL on the home page and choose **Copy link**. The example above becomes `https://share.example/x/20`. The path holds the post ID, so links keep working across restarts without a database.
+For a shorter link, paste the URL into [sharing.sh](https://sharing.sh/) and choose **Copy link**. The example above becomes `https://sharing.sh/x/20`.
 
 ## Supported links
 
-| Source | Short path | Preview |
+| Source | Short path | What the preview shows |
 | --- | --- | --- |
-| X / Twitter | `/x/20` | Author, text, photos and direct MP4s. A selected item keeps the handle, as in `/x/elonmusk/1585341984679469056/v1`. |
-| Instagram | `/p/CmUv48DLvxd` or `/r/Da0nIK8pENz` | Captions, photos, carousels and Reels. Use `?i=2` to pick one item. |
-| YouTube | `/jNQXAC9IVRw?t=5` | Thumbnail, title, channel and a watch button. Shorts, live and embed URLs become standard watch links. Start times are preserved in seconds. |
-| Bluesky | `/b/bsky.app/3n4dna47nzk2g` | Author, text, photos and video posters. |
+| X / Twitter | `/x/20` | Author, text, photos and direct video files |
+| Instagram | `/p/CmUv48DLvxd` or `/r/Da0nIK8pENz` | Captions, photos, carousels and Reels |
+| YouTube | `/jNQXAC9IVRw?t=5` | Thumbnail, linked video title, channel and start time |
+| Bluesky | `/b/bsky.app/3n4dna47nzk2g` | Author, text, photos and video posters |
 
-Replacing the original hostname also works. The paths `/jack/status/20`, `/x.com/jack/status/20` and `/https://x.com/jack/status/20` share a cache entry with `/x/20`. Posting any of those paths to `/link` returns the short path.
+The parser removes tracking parameters. It keeps YouTube timestamps and selected media. For example, `?img_index=2` becomes `?i=2` on Instagram. An X link to a specific video keeps the account name, as in `/x/elonmusk/1585341984679469056/v1`.
 
-The service removes tracking parameters. It also accepts existing FixupX, FixVX, FxTwitter, VxTwitter, ddInstagram, uuInstagram and FxBluesky URLs and reads the original platform directly.
+You can also replace the original hostname, paste a full URL after `https://sharing.sh/`, or use an existing FixupX, FixVX, FxTwitter, VxTwitter, ddInstagram, uuInstagram or FxBluesky URL. The service reads the original platform directly.
 
-Discord gets a [component embed](https://docs.discord.com/developers/link-previews/component-embeds) alongside [Open Graph tags](https://docs.discord.com/developers/link-previews/overview). Inline playback requires an accessible video file. YouTube supplies a web player, so the button opens YouTube. When Instagram only exposes a poster, the preview uses that image. If a post is private, missing, rate-limited or unavailable, the crawler can fall back to the original URL.
+## Use the API
 
-## Engagement counts
+Send one public URL as plain text. You don't need an API key.
 
-Previews show the counts available at fetch time. A missing count is omitted, and an actual zero is shown. Counts are cached with the post for five minutes. Chat apps can keep their own copies longer.
+```sh
+curl -fsS https://sharing.sh/link \
+  -H 'Content-Type: text/plain' \
+  --data-binary 'https://youtu.be/jNQXAC9IVRw?t=1m5s'
+```
 
-- X normally includes likes and replies. Set `FXTWITTER_COUNTS=true` to also request reposts, quotes, bookmarks and views from FxTwitter. This sends the post ID to `api.fxtwitter.com` on a cache miss. The lookup runs alongside X with a two-second timeout. If it fails, the direct preview still works.
-- Instagram can include likes, comments and Reel views.
-- YouTube can include likes and views. A public watch page lookup runs alongside oEmbed with a 1.2-second timeout. The oEmbed card still works without counts.
-- Bluesky can include likes, replies, reposts, quotes and bookmarks.
+The response is `/jNQXAC9IVRw?t=65`. Prepend `https://sharing.sh` to get the complete share link. The API checks the URL format without fetching the post. It returns HTTP 400 for an unsupported URL and HTTP 413 for a body larger than 4,096 bytes.
 
-## Run locally
+[Agent instructions](https://sharing.sh/llms.txt), [examples](assets/index.md) and the [OpenAPI description](https://sharing.sh/openapi.json) cover the same endpoint. Browsers with WebMCP can call `create_share_link` with a `url` field. The tool returns the full link without touching the clipboard.
 
-Use stable Rust with Cargo, or Docker Compose.
+## How previews work
+
+The path contains the post ID. The server can reconstruct the destination without a database. Browsers get an HTTP 307 redirect. A chat crawler gets a [Discord component embed](https://docs.discord.com/developers/link-previews/component-embeds) and [Open Graph tags](https://docs.discord.com/developers/link-previews/overview). Private, deleted or rate-limited posts can fall back to the original URL.
+
+The author or video title links to the post. Discord can play direct video files. YouTube supplies a web player, so the title opens the watch page at the requested time. Instagram sometimes supplies only a poster. The gallery includes alt text when the source provides it and space permits.
+
+Discord abbreviates large counts in the footer. The Open Graph description keeps exact numbers. Zero means the source reported zero. A missing count stays hidden.
+
+- X syndication usually provides likes and replies. Set `FXTWITTER_COUNTS=true` to request missing repost, quote, bookmark and view counts from FxTwitter. This sends the post ID to `api.fxtwitter.com` on a cache miss. The optional lookup times out after two seconds.
+- Instagram's public embed can include likes, comments and Reel views. The service also checks page metadata if the embed fails.
+- YouTube's public watch page can include likes and views. The service requests it alongside oEmbed and waits up to 1.2 seconds for counts.
+- Bluesky's public post API can include likes, replies, reposts, quotes and bookmarks.
+
+The server caches metadata for five minutes and failed lookups for 15 seconds. Chat apps can keep their own copies longer. The server never signs in or stores the media. Instagram gallery links redirect to the platform's servers. Share only public URLs. Anyone with the link can identify the post, and the URL can appear in server logs.
+
+## Run the standalone server
+
+Use stable Rust with Cargo.
 
 ```sh
 cargo run --release --locked
 ```
 
+Or use Docker Compose.
+
 ```sh
 docker compose up -d --build
 ```
 
-Open [localhost:8080](http://127.0.0.1:8080). The binary includes the page and icon. There is no database, Discord bot, API key or login to configure.
+Open [localhost:8080](http://127.0.0.1:8080). The binary includes the website. Its form sends the URL to the local `POST /link` endpoint. The in-memory cache holds up to 1,024 entries. Concurrent requests for the same post share a lookup. The standalone server allows up to 32 lookups at once.
 
-## Put it on your domain
+### Put the server behind a reverse proxy
 
-Discord needs a publicly reachable URL. Point a domain at your server and put an HTTPS reverse proxy in front of the service. For example, with Caddy running on the host, replace `share.example` with your domain in both places.
+Point a domain at your server and enable HTTPS. With Caddy on the host, replace `share.example` with your domain in both places.
 
 ```caddyfile
 share.example {
@@ -67,14 +85,50 @@ share.example {
 PUBLIC_ORIGIN=https://share.example docker compose up -d --build
 ```
 
-| Variable | Default | Use |
+| Variable | Default | Purpose |
 | --- | --- | --- |
-| `PUBLIC_ORIGIN` | unset | Public scheme and hostname, with no path. Enables short Instagram gallery URLs so up to ten items fit within Discord's 3,000-byte limit. Without it, fewer items may fit. |
-| `FXTWITTER_COUNTS` | `false` | Opt into extra X counts from FxTwitter. |
-| `PORT` | `8080` | Local port published by Compose. |
-| `BIND` | `127.0.0.1:8080` | Listen address for the standalone binary. The container listens on `0.0.0.0:8080` internally. |
+| `PUBLIC_ORIGIN` | unset | Set your public origin without a path. This updates site metadata and API examples and enables short Instagram gallery URLs. |
+| `FXTWITTER_COUNTS` | `false` | Request extra X counts from FxTwitter. |
+| `PORT` | `8080` | Choose the local port that Compose publishes. |
+| `BIND` | `127.0.0.1:8080` | Set the standalone listen address. The container listens on `0.0.0.0:8080` internally. |
 
-Forward the original path, query and User-Agent. Leave shared HTML caching off at the proxy so browsers and preview crawlers get the right response. Apply request limits at the proxy for a public installation. Sharing a URL reveals it to the server operator and potentially to reverse proxy logs.
+Forward the original path, query and User-Agent. Disable shared HTML caching for share links so browsers and chat crawlers get the right response. Apply request limits at the proxy for a public installation.
+
+## Run on Cloudflare Workers
+
+The public site uses one Rust Worker on Cloudflare. Spelter manages the production deployment. You can deploy a separate instance with Wrangler.
+
+Cloudflare hosts the site and the WebAssembly link parser as [static assets](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/). The form processes pasted links on the visitor's device. Each click, API call, preview request and Instagram gallery redirect uses one Worker request. Clicks and API calls skip provider lookups. A preview needs up to two upstream requests on a cache miss.
+
+The [Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/) stores metadata at each Cloudflare location. Each request has a four-second lookup deadline and a 2 MiB limit per upstream response. The configuration limits CPU time to 20 milliseconds and subrequests to eight per invocation. Check the [plan limits](https://developers.cloudflare.com/workers/platform/limits/) and [pricing](https://developers.cloudflare.com/workers/platform/pricing/) for your account. Remove the `[limits]` block for Workers Free.
+
+### Build and test
+
+Use stable Rust, Node.js 22.19 or newer, npm and a POSIX shell. Match the `wasm-bindgen-cli` version to the `wasm-bindgen` crate in `Cargo.lock`.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install worker-build --version 0.9.0 --locked
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
+npm ci
+npm test
+npm run check
+npm run dev
+```
+
+`npm test` exercises the browser parser and compiled Worker with simulated upstream responses. `npm run check` builds the deployment bundle without publishing it. `npm run dev` starts the Worker on [port 8787](http://127.0.0.1:8787).
+
+### Deploy your own instance
+
+Change the route in [wrangler.toml](wrangler.toml) to a hostname in your Cloudflare zone. Replace `sharing.sh` in the text files under `assets/` and in [scripts/site-images.sh](scripts/site-images.sh). Run `sh scripts/site-images.sh` with librsvg and Adwaita Sans installed to rebuild the social card and icon. The Worker derives Instagram gallery links from the request origin.
+
+Authenticate with the account that owns the zone. Deployment attaches the custom domain and can change its DNS.
+
+```sh
+npx wrangler login
+npx wrangler whoami
+CLOUDFLARE_ACCOUNT_ID="your-account-id" npm run deploy
+```
 
 ## Check a deployment
 
@@ -86,12 +140,17 @@ curl -fsS -A 'Discordbot/2.0' "$base/x/20"
 curl -fsS --data-raw 'https://youtu.be/jNQXAC9IVRw?si=discard&t=5' "$base/link"
 ```
 
-Expect `ok`, a 307 redirect to X, HTML with `discord:component-embed`, and the normalized share path `/jNQXAC9IVRw?t=5`. For a public URL, check the result with the [Discord Embed Debugger](https://discord.com/developers/embeds).
+Expect `ok`, an HTTP 307 redirect to X, HTML with `discord:component-embed`, and the path `/jNQXAC9IVRw?t=5`. The health check only tests static asset delivery on Cloudflare. For public URLs, use the [Discord Embed Debugger](https://discord.com/developers/embeds) to inspect a preview.
 
-## How it works
+Run the Rust tests and check both targets before publishing changes.
 
-The server recognizes specific post formats and builds requests to fixed endpoints. X uses public tweet syndication data, Instagram uses the public captioned embed with a page metadata fallback, YouTube uses oEmbed, and Bluesky uses the public post thread API. These responses can change, especially on X and Instagram. The service never signs in or downloads the media itself. Short gallery URLs redirect to validated CDN URLs.
+```sh
+cargo test --locked
+cargo fmt --all --check
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+cargo clippy --locked --lib --target wasm32-unknown-unknown -- -D warnings
+```
 
-A bounded in-memory cache holds up to 1,024 entries for five minutes, or 15 seconds for failed lookups. Simultaneous requests for the same post share one lookup. Up to 32 lookups run at once, with a four-second total deadline and a 2 MiB response limit per request. Human clicks skip the lookup.
+## License
 
-Run the offline checks with `cargo test --locked`, `cargo fmt --check` and `cargo clippy --locked --all-targets -- -D warnings`.
+[MIT](LICENSE)

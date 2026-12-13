@@ -1,0 +1,16 @@
+{
+  "name": "sharing-is-caring",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --local",
+    "test": "sh build-worker.sh && node --test tests/worker.cjs",
+    "check": "wrangler deploy --dry-run",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "miniflare": "5.20261208.1",
+    "wrangler": "4.173.1"
+  },
+  "license": "MIT"
+}

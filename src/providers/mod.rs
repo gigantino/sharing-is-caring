@@ -1,20 +1,52 @@
+pub(crate) mod http;
 mod instagram;
 mod x;
 mod youtube;
 
 use crate::link::Post;
-use reqwest::{Client, Url};
+use http::{Client, get};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use url::Url;
 
-#[derive(Debug)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Preview {
     pub title: String,
+    pub handle: Option<String>,
+    pub avatar: Option<String>,
+    pub published: Option<i64>,
     pub text: String,
     pub media: Vec<Media>,
     pub counts: Counts,
 }
 
-#[derive(Debug, Default)]
+impl Preview {
+    fn author(name: Option<&str>, username: &str) -> Self {
+        let handle = format!("@{username}");
+        match name
+            .map(str::trim)
+            .filter(|n| !n.is_empty() && *n != handle)
+        {
+            Some(name) => Self {
+                title: name.into(),
+                handle: Some(handle),
+                ..Self::default()
+            },
+            None => Self {
+                title: handle,
+                ..Self::default()
+            },
+        }
+    }
+}
+
+fn timestamp(date: &Value) -> Option<i64> {
+    chrono::DateTime::parse_from_rfc3339(date.as_str()?)
+        .ok()
+        .map(|d| d.timestamp())
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Counts {
     pub likes: Option<u64>,
     pub replies: Option<u64>,
@@ -24,7 +56,7 @@ pub struct Counts {
     pub views: Option<u64>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Media {
     pub image: String,
     pub video: Option<String>,
@@ -69,22 +101,6 @@ fn size(width: &Value, height: &Value) -> Option<(u32, u32)> {
 
 type Result<T> = std::result::Result<T, &'static str>;
 
-async fn get(client: &Client, url: Url) -> Result<String> {
-    const LIMIT: usize = 2 * 1024 * 1024;
-    let mut response = client.get(url).send().await.map_err(|_| "request failed")?;
-    if !response.status().is_success() {
-        return Err(response.status().canonical_reason().unwrap_or("HTTP error"));
-    }
-    let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| "read failed")? {
-        if body.len() + chunk.len() > LIMIT {
-            return Err("response too large");
-        }
-        body.extend_from_slice(&chunk);
-    }
-    String::from_utf8(body).map_err(|_| "invalid response")
-}
-
 async fn get_json(client: &Client, endpoint: &str, params: &[(&str, &str)]) -> Result<Value> {
     let url = Url::parse_with_params(endpoint, params).expect("fixed endpoint");
     serde_json::from_str(&get(client, url).await?).map_err(|_| "invalid JSON")
@@ -113,10 +129,6 @@ fn bluesky(data: &Value) -> Option<Preview> {
     let post = &data["thread"]["post"];
     let author = &post["author"];
     let handle = author["handle"].as_str()?;
-    let title = match author["displayName"].as_str() {
-        Some(name) if !name.is_empty() => format!("{name} (@{handle})"),
-        _ => format!("@{handle}"),
-    };
     let embed = post["embed"].get("media").unwrap_or(&post["embed"]);
     let mut media = Vec::new();
     if let Some(images) = embed["images"].as_array() {
@@ -134,7 +146,10 @@ fn bluesky(data: &Value) -> Option<Preview> {
         media.extend(Media::new(poster, &["cdn.bsky.app", "video.bsky.app"]));
     }
     Some(Preview {
-        title,
+        avatar: author["avatar"]
+            .as_str()
+            .and_then(|v| cdn_url(v, &["cdn.bsky.app"])),
+        published: timestamp(&post["record"]["createdAt"]),
         text: post["record"]["text"].as_str()?.into(),
         media,
         counts: Counts {
@@ -145,6 +160,7 @@ fn bluesky(data: &Value) -> Option<Preview> {
             bookmarks: post["bookmarkCount"].as_u64(),
             ..Counts::default()
         },
+        ..Preview::author(author["displayName"].as_str(), handle)
     })
 }
 

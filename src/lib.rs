@@ -1,0 +1,65 @@
+pub use sharing_links as link;
+pub use sharing_links::LINK_LIMIT;
+pub mod providers;
+pub mod render;
+
+#[cfg(target_arch = "wasm32")]
+mod edge;
+
+pub fn crawler(user_agent: &str) -> bool {
+    let ua = user_agent.to_ascii_lowercase();
+    [
+        "discordbot",
+        "telegrambot",
+        "slackbot",
+        "whatsapp",
+        "facebookexternalhit",
+        "twitterbot",
+        "linkedinbot",
+        "skypeuripreview",
+        "teamsbot",
+        "signalbot",
+        "redditbot",
+        "matrix.org",
+        "mattermost",
+        "embedly",
+        "bluesky cardyb",
+    ]
+    .iter()
+    .any(|name| ua.contains(name))
+}
+
+pub const PREVIEW_TTL: u64 = 300;
+pub const FAILURE_TTL: u64 = 15;
+
+pub struct MediaRequest {
+    pub post: link::Post,
+    index: usize,
+    video: bool,
+}
+
+impl MediaRequest {
+    pub fn parse(code: &str, file: &str) -> Option<Self> {
+        let post = link::Link::parse(&format!("/p/{code}"))?.post;
+        if post != link::Post::Instagram(code.into()) {
+            return None;
+        }
+        let (index, ext) = file.split_once('.')?;
+        let index = index.parse().ok().filter(|&i| i < 10)?;
+        let video = match ext {
+            "mp4" => true,
+            "jpg" => false,
+            _ => return None,
+        };
+        Some(Self { post, index, video })
+    }
+
+    pub fn url<'a>(&self, preview: &'a providers::Preview) -> Option<&'a str> {
+        let item = preview.media.get(self.index)?;
+        if self.video {
+            item.video.as_deref()
+        } else {
+            Some(&item.image)
+        }
+    }
+}
