@@ -64,7 +64,7 @@ fn counts_appear_in_both_previews_only_when_provided() {
     let doc = component_from(&html);
     assert_eq!(
         doc["component"]["components"][2]["content"],
-        "-# **12.3M** likes · **1** comment · **0** views"
+        "-# ❤️ **12.3M** · 💬 **1** · 👀 **0**"
     );
     assert!(!html.contains("reposts"));
     assert_eq!(
@@ -169,16 +169,18 @@ fn long_caption_reserves_room_for_counts_and_all_photos() {
     assert!(description.ends_with("…\n\n999,999 likes"));
     let doc = component_from(&html);
     let parts = &doc["component"]["components"];
-    let caption = parts[0]["components"][1]["content"].as_str().unwrap();
-    assert!(caption.ends_with("… [more](https://www.instagram.com/p/code/)"));
-    assert_eq!(parts[1]["items"].as_array().unwrap().len(), 10);
+    let caption = parts[1]["content"].as_str().unwrap();
+    assert!(caption.len() > 800);
+    assert!(caption.ends_with("… [Read full post](https://www.instagram.com/p/code/)"));
+    let items = gallery_items(&doc);
+    assert_eq!(items.as_array().unwrap().len(), 10);
     assert!(
-        parts[1]["items"][9]["description"]
+        items[9]["description"]
             .as_str()
             .unwrap()
             .starts_with("An accessible")
     );
-    assert_eq!(parts[2]["content"], "-# **1M** likes");
+    assert_eq!(parts[3]["content"], "-# ❤️ **1M**");
 }
 
 #[test]
@@ -195,7 +197,7 @@ fn keeps_primary_media_when_metadata_exceeds_the_budget() {
 }
 
 #[test]
-fn media_uses_the_lead_paragraph_only_when_the_caption_is_long() {
+fn media_keeps_multiple_paragraphs_and_full_unicode_captions() {
     let mut p = gallery();
     let link = Link::parse("/p/code?i=1").unwrap();
     p.text = "We won! 🏆\n\nThanks team".into();
@@ -203,8 +205,82 @@ fn media_uses_the_lead_paragraph_only_when_the_caption_is_long() {
     assert_eq!(short["component"]["components"][1]["content"], p.text);
     p.text.push_str(&" ❤️".repeat(200));
     let long = component_from(&page(&link, &p, None));
+    assert_eq!(long["component"]["components"][1]["content"], p.text);
+}
+
+#[test]
+fn over_budget_captions_keep_distinct_links_and_show_gallery_overflow() {
+    let mut p = gallery();
+    p.media.extend(gallery().media);
+    let first = "https://example.org/a_b?key=one&ref=two#anchor";
+    let last = "https://example.com/some_(link)";
+    p.text = format!("{first} {} {first} {last}.", "a family 👩‍👩‍👧‍👦. ".repeat(500));
+    let link = Link::parse("/p/code").unwrap();
+    let doc = component_from(&page(&link, &p, Some("https://s.test")));
+    let parts = doc["component"]["components"].as_array().unwrap();
+    let caption = parts[1]["content"].as_str().unwrap();
+    assert_eq!(caption.matches(first).count(), 1);
+    assert!(caption.contains(last));
+    assert!(caption.contains("[Read full post]"));
+    assert_eq!(gallery_items(&doc).as_array().unwrap().len(), 10);
     assert_eq!(
-        long["component"]["components"][1]["content"],
-        "We won! 🏆 [more](https://www.instagram.com/p/code/?img_index=1)"
+        parts.last().unwrap()["content"],
+        "[View all 20 items](https://www.instagram.com/p/code/)"
     );
+}
+
+#[test]
+fn source_truncation_is_visible_even_when_the_excerpt_fits() {
+    let p = Preview {
+        title: "Test".into(),
+        text: "For the".into(),
+        truncated: true,
+        ..Preview::default()
+    };
+    let html = page(&Link::parse("/x/20").unwrap(), &p, None);
+    assert!(html.contains(r#"property="og:description" content="For the…""#));
+    let doc = component_from(&html);
+    assert_eq!(
+        doc["component"]["components"][1]["content"],
+        "For the… [Read full post](https://x.com/i/status/20)"
+    );
+}
+
+#[test]
+fn selected_instagram_item_uses_a_short_redirect_to_preserve_the_caption() {
+    let mut p = gallery();
+    p.media.extend(gallery().media);
+    p.text = format!("{}\nwww.example.org/a_b", "A caption. ".repeat(210));
+    let link = Link::parse("/p/code?i=20").unwrap();
+    let html = page(&link, &p, Some("https://sharing.sh"));
+    let doc = component_from(&html);
+    let caption = doc["component"]["components"][1]["content"]
+        .as_str()
+        .unwrap();
+    assert_eq!(
+        caption,
+        p.text
+            .replace("www.example.org/a_b", "<https://www.example.org/a_b>")
+    );
+    assert!(html.contains("…\nhttps://www.example.org/a_b\""));
+    let url = &gallery_items(&doc)[0]["media"]["url"];
+    assert_eq!(url, "https://sharing.sh/media/instagram/code/19.jpg");
+    let item = crate::MediaRequest::parse("code", "19.jpg").unwrap();
+    assert_eq!(item.url(&p), Some(p.media[19].image.as_str()));
+    assert!(!html.contains("View all"));
+}
+
+#[test]
+fn json_and_markdown_escaping_still_leave_room_for_the_last_link() {
+    let p = Preview {
+        title: "Test".into(),
+        text: format!("{} https://example.org/a_b#footer", "<**> ".repeat(1500)),
+        ..Preview::default()
+    };
+    let doc = component_from(&page(&Link::parse("/x/20").unwrap(), &p, None));
+    let caption = doc["component"]["components"][1]["content"]
+        .as_str()
+        .unwrap();
+    assert!(caption.len() > 900);
+    assert!(caption.ends_with("\n<https://example.org/a_b#footer>"));
 }

@@ -1,3 +1,4 @@
+use super::caption::{Caption, encoded_len, markdown};
 use super::{Link, Media, Post, Preview, counts_line, excerpt};
 use serde_json::{Value, json};
 
@@ -9,41 +10,91 @@ pub(super) fn component(
     media: &[(usize, &Media)],
     origin: Option<&str>,
     accent: u32,
+    caption: &Caption,
 ) -> Option<String> {
     let mut avatar = preview.avatar.as_deref();
-    let mut items = gallery(link, media, origin);
-    let mut caption_limit = if media.is_empty() { 1200 } else { 150 };
-    let stats = counts_line(&link.post, &preview.counts, compact);
+    let mut short_urls = media.len() > 1;
+    let mut items = gallery(link, media, origin.filter(|_| short_urls));
+    let stats = counts_line(&link.post, &preview.counts, |n, _, icon| {
+        format!("{icon} {}", compact(n))
+    });
+    let full = caption.full.as_str();
+    let full_size = encoded_len(full);
+    let mut compact_alt = false;
 
-    // Check the final UTF-8 length, including JSON escapes and HTML-safe '<'.
-    // Keep the gallery intact when an unusually large caption or avatar won't fit.
     loop {
-        let mut parts = byline(link, preview, avatar, caption_limit, !items.is_empty());
-        if !items.is_empty() {
-            parts.push(json!({"type":12, "items":items}));
+        let render = |text: Option<&str>, avatar: Option<&str>| {
+            let mut parts = byline(link, preview, avatar, text);
+            if !items.is_empty() {
+                parts.push(json!({"type":12, "items":items}));
+            }
+            if link.media_index.is_none() && items.len() < preview.media.len() {
+                parts.push(display(format!(
+                    "[View all {} items]({})",
+                    preview.media.len(),
+                    link.original
+                )));
+            }
+            if !stats.is_empty() {
+                parts.push(display(format!("-# {stats}")));
+            }
+            json!({"component":{"type":17, "accent_color":accent, "components":parts}})
+                .to_string()
+                .replace('<', "\\u003c")
+        };
+
+        if !preview.truncated && full_size <= MAX_BYTES {
+            let payload = render((!full.is_empty()).then_some(full), avatar);
+            if payload.len() <= MAX_BYTES {
+                return Some(payload);
+            }
         }
-        if !stats.is_empty() {
-            parts.push(display(format!("-# {stats}")));
+        let available = MAX_BYTES.saturating_sub(render(Some(""), avatar).len());
+        if avatar.is_some_and(|url| {
+            available < 512
+                || url.len() > 350
+                || (!preview.truncated && full_size + render(Some(""), None).len() <= MAX_BYTES)
+        }) {
+            avatar = None;
+            continue;
         }
-        let payload = json!({"component":{"type":17, "accent_color":accent, "components":parts}})
-            .to_string()
-            .replace('<', "\\u003c");
-        if payload.len() <= MAX_BYTES {
-            return Some(payload);
+        // A short redirect can save hundreds of bytes on a single Instagram CDN URL.
+        if !short_urls && origin.is_some() && matches!(link.post, Post::Instagram(_)) {
+            short_urls = true;
+            items = gallery(link, media, origin);
+            continue;
         }
-        if items.iter().any(|item| item.get("description").is_some()) {
+        // Keep useful alt text even for a long caption and a full gallery.
+        if !compact_alt && items.iter().any(|item| item.get("description").is_some()) {
+            compact_alt = true;
+            for item in &mut items {
+                if let Some(alt) = item["description"].as_str() {
+                    item["description"] = json!(excerpt(alt, 40, 2));
+                }
+            }
+            continue;
+        }
+        let alt_bytes: usize = items
+            .iter()
+            .filter_map(|item| item["description"].as_str())
+            .map(|s| encoded_len(s) + ",\"description\":\"\"".len())
+            .sum();
+        if alt_bytes > 0 && (available < 512 || full_size <= available + alt_bytes) {
             for item in &mut items {
                 item.as_object_mut()?.remove("description");
             }
-        } else if avatar.is_some() {
-            avatar = None;
-        } else if caption_limit > 80 {
-            caption_limit = 80;
-        } else if items.len() > 1 {
-            items.pop();
-        } else {
+            continue;
+        }
+        if let Some(text) = caption.fit(available, &link.original) {
+            let payload = render(Some(&text), avatar);
+            if payload.len() <= MAX_BYTES {
+                return Some(payload);
+            }
+        }
+        if items.len() <= 1 {
             return None;
         }
+        items.pop();
     }
 }
 
@@ -52,7 +103,7 @@ fn gallery(link: &Link, media: &[(usize, &Media)], origin: Option<&str>) -> Vec<
         .iter()
         .map(|(index, item)| {
             let url = match (&link.post, origin) {
-                (Post::Instagram(code), Some(base)) if media.len() > 1 => {
+                (Post::Instagram(code), Some(base)) => {
                     let ext = if item.video.is_some() { "mp4" } else { "jpg" };
                     format!("{base}/media/instagram/{code}/{index}.{ext}")
                 }
@@ -67,29 +118,14 @@ fn gallery(link: &Link, media: &[(usize, &Media)], origin: Option<&str>) -> Vec<
         .collect()
 }
 
-fn byline(
-    link: &Link,
-    preview: &Preview,
-    avatar: Option<&str>,
-    limit: usize,
-    has_media: bool,
-) -> Vec<Value> {
+fn byline(link: &Link, preview: &Preview, avatar: Option<&str>, text: Option<&str>) -> Vec<Value> {
     let mut parts = vec![header(link, preview)];
-    let text = preview.text.trim();
-    if !text.is_empty() {
-        let caption = excerpt(text, limit, if has_media { 3 } else { 10 });
-        let mut content = match caption.split_once("\n\n") {
-            Some((lead, _)) if has_media && caption != text => markdown(lead),
-            _ => markdown(&caption),
-        };
-        if caption != text {
-            content.push_str(&format!(" [more]({})", link.original));
-        }
-        parts.push(display(content));
+    if let Some(content) = text {
+        parts.push(display(content.into()));
     }
     if let Some(url) = avatar {
         // Long text posts need the full width below the author.
-        let count = if !has_media && text.len() > 150 {
+        let count = if preview.text.len() > 150 {
             1
         } else {
             parts.len()
@@ -146,15 +182,4 @@ fn compact(n: u64) -> String {
     } else {
         format!("**{whole}.{}{suffix}**", tenths % 10)
     }
-}
-
-fn markdown(raw: &str) -> String {
-    let mut out = String::new();
-    for c in raw.chars() {
-        if "\\*_~`|[]<>#".contains(c) {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out
 }

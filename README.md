@@ -48,14 +48,16 @@ The path contains the post ID. The server can reconstruct the destination withou
 
 For YouTube, chat crawlers receive a preview with the official YouTube player URL, thumbnail and oEmbed discovery link. YouTube serves the video. Some videos restrict embedding, and some chat clients show only a thumbnail.
 
-In a custom preview, the author links to the post. Discord can play direct video files. Instagram sometimes supplies only a poster. The gallery includes alt text when the source provides it and space permits.
+In a custom preview, the author links to the post. X and Bluesky previews also link to quoted posts when the source identifies them. Discord can play direct video files. Instagram sometimes supplies only a poster. The gallery includes alt text when the source provides it and space permits.
 
-Discord abbreviates large counts in the footer. The Open Graph description keeps exact numbers. Zero means the source reported zero. A missing count stays hidden.
+Discord allows [3,000 bytes for the whole card and up to ten gallery items](https://docs.discord.com/developers/link-previews/component-embeds). The preview uses the full caption when it fits. Longer posts keep the media and as many complete links as fit, with **Read full post** for the rest. Larger carousels link to the full gallery. To share a particular slide, use a link like `/p/CmUv48DLvxd?i=2`.
 
-- X syndication usually provides likes and replies. Set `FXTWITTER_COUNTS=true` to request missing repost, quote, bookmark and view counts from FxTwitter. This sends the post ID to `api.fxtwitter.com` on a cache miss. The optional lookup times out after two seconds.
+The footer shows ❤️ likes, 💬 replies or comments, 🔁 reposts, 🗣️ quotes, 🔖 bookmarks and 👀 views. Large counts are abbreviated. The Open Graph description keeps exact numbers. Zero means the source reported zero. A missing count stays hidden.
+
+- X syndication can supply an excerpt in place of a long post. For missing text or counts, the service checks the public post page on X for up to 1.5 seconds. Link cards can supply a preview image. The optional `FXTWITTER_COUNTS=true` setting sends the post ID to `api.fxtwitter.com` only if X still lacks repost, quote, bookmark or view counts. This extra lookup times out after two seconds.
 - Instagram's public embed can include likes, comments and Reel views. The service also checks page metadata if the embed fails.
-- For YouTube, the service requests the public watch page alongside oEmbed and waits up to 1.2 seconds for likes and views.
-- Bluesky's public post API can include likes, replies, reposts, quotes and bookmarks.
+- For YouTube, the service requests the public watch page alongside oEmbed and waits up to 1.2 seconds for the description, likes and views. The player uses standard preview metadata and has no custom footer.
+- Bluesky's public post API can include links, external card images, likes, replies, reposts, quotes and bookmarks.
 
 The server caches metadata for five minutes and failed lookups for 15 seconds. Chat apps can keep their own copies longer. The server never signs in or stores the media. Instagram gallery links redirect to the platform's servers. Share only public URLs. Anyone with the link can identify the post, and the URL can appear in server logs.
 
@@ -102,7 +104,7 @@ Forward the original path, query and User-Agent. Disable shared HTML caching for
 
 The public site uses one Rust Worker on Cloudflare. Spelter manages the production deployment. You can deploy a separate instance with Wrangler.
 
-Cloudflare hosts the site and the WebAssembly link parser as [static assets](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/). The form processes pasted links on the visitor's device. Each click, API call, preview request and Instagram gallery redirect uses one Worker request. Clicks and API calls skip provider lookups. A preview needs up to two upstream requests on a cache miss.
+Cloudflare hosts the site and the WebAssembly link parser as [static assets](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/). The form processes pasted links on the visitor's device. Each click, API call, preview request and Instagram gallery redirect uses one Worker request. Clicks and API calls skip provider lookups. A preview needs up to two upstream requests on a cache miss, or three with the optional FxTwitter fallback enabled.
 
 The [Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/) stores metadata at each Cloudflare location. Each request has a four-second lookup deadline and a 2 MiB limit per upstream response. The configuration limits CPU time to 20 milliseconds and subrequests to eight per invocation. Check the [plan limits](https://developers.cloudflare.com/workers/platform/limits/) and [pricing](https://developers.cloudflare.com/workers/platform/pricing/) for your account. Remove the `[limits]` block for Workers Free.
 

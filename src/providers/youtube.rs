@@ -21,13 +21,14 @@ pub async fn fetch(client: &Client, id: &str) -> Result<Preview> {
         .and_then(|raw| Media::new(raw, &["ytimg.com"]))
         .ok_or("missing thumbnail")?;
     image.dimensions = size(&data["thumbnail_width"], &data["thumbnail_height"]);
-    let counts = match page {
-        Ok(html) => public_counts(&html, id).unwrap_or_default(),
-        _ => Counts::default(),
-    };
+    let (counts, description) = page
+        .ok()
+        .and_then(|html| public_details(&html, id))
+        .unwrap_or_default();
+    let author = data["author_name"].as_str().unwrap_or_default();
     Ok(Preview {
         title: data["title"].as_str().ok_or("missing title")?.into(),
-        text: data["author_name"].as_str().unwrap_or_default().into(),
+        text: format!("{author}\n\n{description}").trim().into(),
         media: vec![image],
         player_size: dimensions(&data),
         counts,
@@ -44,7 +45,7 @@ struct Player {
     microformat: Value,
 }
 
-fn public_counts(html: &str, id: &str) -> Option<Counts> {
+fn public_details(html: &str, id: &str) -> Option<(Counts, String)> {
     let (_, tail) = html.split_once("ytInitialPlayerResponse = ")?;
     let player = serde_json::Deserializer::from_str(tail)
         .into_iter::<Player>()
@@ -55,11 +56,18 @@ fn public_counts(html: &str, id: &str) -> Option<Counts> {
         return None;
     }
     let metadata = &player.microformat["playerMicroformatRenderer"];
-    Some(Counts {
+    let counts = Counts {
         likes: metadata["likeCount"].as_str().and_then(|s| s.parse().ok()),
         views: details["viewCount"].as_str().and_then(|s| s.parse().ok()),
         ..Counts::default()
-    })
+    };
+    Some((
+        counts,
+        details["shortDescription"]
+            .as_str()
+            .unwrap_or_default()
+            .into(),
+    ))
 }
 
 #[cfg(test)]
@@ -69,14 +77,15 @@ mod tests {
     #[test]
     fn public_player_counts_belong_to_the_requested_video() {
         let html = r#"<script>var ytInitialPlayerResponse = {
-            "videoDetails":{"videoId":"jNQXAC9IVRw","viewCount":"12000"},
+            "videoDetails":{"videoId":"jNQXAC9IVRw","viewCount":"12000","shortDescription":"Link https://example.org"},
             "microformat":{"playerMicroformatRenderer":{"likeCount":"123"}}
         };</script>"#;
-        let counts = public_counts(html, "jNQXAC9IVRw").unwrap();
+        let (counts, description) = public_details(html, "jNQXAC9IVRw").unwrap();
+        assert_eq!(description, "Link https://example.org");
         assert_eq!(counts.likes, Some(123));
         assert_eq!(counts.views, Some(12000));
         assert_eq!(counts.replies, None);
-        assert!(public_counts(html, "other").is_none());
-        assert!(public_counts("Consent required", "jNQXAC9IVRw").is_none());
+        assert!(public_details(html, "other").is_none());
+        assert!(public_details("Consent required", "jNQXAC9IVRw").is_none());
     }
 }

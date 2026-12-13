@@ -83,7 +83,7 @@ async fn lookup(post: &Post, origin: &str, env: &Env, ctx: &Context) -> Option<P
         Post::Instagram(code) => format!("{origin}/p/{code}"),
         Post::Bluesky { actor, key } => format!("{origin}/b/{key}?actor={actor}"),
     };
-    let cache = Cache::open("previews-v2".into()).await;
+    let cache = Cache::open("previews-v3".into()).await;
     if let Ok(Some(mut response)) = cache.get(&key, false).await
         && let Ok(entry) = response.json::<Option<Preview>>().await
     {

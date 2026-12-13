@@ -81,8 +81,41 @@ test('Discord shows a linked author, inline video and small counts with no actio
   assert.equal(section.components[0].content, '## [Sam](https://x.com/sam/status/20)\n-# @sam · X · <t:1797152024:R>')
   assert.equal(section.components[1].content, 'Sky today')
   assert.deepEqual(gallery.items, [{ media: { url: video }, description: 'Clouds above the city' }])
-  assert.equal(footer.content, '-# **1.6K** likes · **0** replies')
+  assert.equal(footer.content, '-# ❤️ **1.6K** · 💬 **0**')
   assert.match(html, /1,550 likes · 0 replies/)
+})
+
+test('X notes keep their full text, expanded link, card image and counts', async t => {
+  const calls = []
+  const url = 'https://example.org/project_name#docs'
+  const note = 'For the record.\n\n' + 'More details. '.repeat(135)
+  const request = worker(t, req => {
+    const target = new URL(req.url)
+    calls.push(target.hostname)
+    if (target.hostname === 'cdn.syndication.twimg.com') return Response.json({
+      id_str: '20', user: { name: 'Sam', screen_name: 'sam' },
+      text: 'For the', note_tweet: { id: 'note' }, favorite_count: 7,
+      card: { url: 'https://t.co/doc', binding_values: {
+        photo_image_full_size_large: { image_value: { url: 'https://pbs.twimg.com/card_img/pic.jpg' } }
+      } }
+    })
+    assert.equal(req.url, 'https://x.com/sam/status/20')
+    const result = {
+      rest_id: '20', counts: { retweet_count: 3, reply_count: 5, quote_count: 1, bookmark_count: 0 },
+      views: { count: '1100' }, note_tweet: { note_tweet_results: { result: {
+        text: note + 'https://t.co/doc', entity_set: { urls: [{ url: 'https://t.co/doc', expanded_url: url }] }
+      } } }
+    }
+    const data = JSON.stringify({ data: { tweet_result_by_rest_id: { result } } })
+    return new Response(`<script>value:${JSON.stringify(data)}</script>`)
+  })
+  const html = await (await request('/x/20')).text()
+  const [, body, gallery, footer] = discord(html)
+  assert.equal(body.content, note + '<' + url + '>')
+  assert.equal(gallery.items[0].media.url, 'https://pbs.twimg.com/card_img/pic.jpg')
+  assert.equal(footer.content, '-# ❤️ **7** · 💬 **5** · 🔁 **3** · 🗣️ **1** · 🔖 **0** · 👀 **1.1K**')
+  await request('/x.com/sam/status/20?s=19')
+  assert.deepEqual(calls, ['cdn.syndication.twimg.com', 'x.com'])
 })
 
 test('clicks skip providers, aliases share a lookup, and failures are cached', async t => {
@@ -173,12 +206,13 @@ test('Discord and Slack share one YouTube lookup and get separate timestamped pl
     if (path === '/oembed') return Response.json({
       title: 'The video', author_name: 'Creator', width: 200, height: 150, thumbnail_url: 'https://i.ytimg.com/thumbnail.jpg'
     })
-    return new Response('ytInitialPlayerResponse = {"videoDetails":{"videoId":"jNQXAC9IVRw","viewCount":"321"}};')
+    return new Response('ytInitialPlayerResponse = {"videoDetails":{"videoId":"jNQXAC9IVRw","viewCount":"321","shortDescription":"Watch https://example.org/next"}};')
   })
   const first = await request('/jNQXAC9IVRw?t=5')
   assert.equal(first.status, 200)
   const html = await first.text()
   assert.match(html, /321 views/)
+  assert.ok(html.includes('Creator\n\nWatch https://example.org/next'))
   assert.match(html, /t=5s/)
   assert.ok(html.includes('property="og:type" content="video.other"'))
   assert.ok(html.includes('name="twitter:card" content="player"'))

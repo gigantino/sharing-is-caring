@@ -6,6 +6,7 @@ use html_escape::encode_double_quoted_attribute as escape;
 use std::fmt::Write;
 use unicode_segmentation::UnicodeSegmentation;
 
+mod caption;
 mod discord;
 
 pub fn page(link: &Link, preview: &Preview, origin: Option<&str>) -> String {
@@ -38,7 +39,9 @@ pub fn page(link: &Link, preview: &Preview, origin: Option<&str>) -> String {
     let title = excerpt(&name, 70, 1);
     let stats = counts_line(&link.post, &preview.counts, exact);
     // Keep room for counts even when the fallback preview crops a long caption.
-    let mut description = excerpt(&preview.text, 350usize.saturating_sub(stats.len() + 2), 18);
+    let caption = caption::Caption::new(&preview.text);
+    let mut description =
+        caption.open_graph(350usize.saturating_sub(stats.len() + 2), preview.truncated);
     if !stats.is_empty() {
         if !description.is_empty() {
             description.push_str("\n\n");
@@ -121,7 +124,7 @@ pub fn page(link: &Link, preview: &Preview, origin: Option<&str>) -> String {
     }
 
     if !matches!(link.post, Post::YouTube(_))
-        && let Some(payload) = discord::component(link, preview, &media, origin, accent)
+        && let Some(payload) = discord::component(link, preview, &media, origin, accent, &caption)
     {
         writeln!(
             html,
@@ -138,38 +141,38 @@ pub fn page(link: &Link, preview: &Preview, origin: Option<&str>) -> String {
     html
 }
 
-fn counts_line(post: &Post, counts: &Counts, number: fn(u64) -> String) -> String {
+fn counts_line(post: &Post, counts: &Counts, format: fn(u64, &str, &str) -> String) -> String {
     let (reply, replies) = if matches!(post, Post::Instagram(_) | Post::YouTube(_)) {
         ("comment", "comments")
     } else {
         ("reply", "replies")
     };
     [
-        (counts.likes, "like", "likes"),
-        (counts.replies, reply, replies),
-        (counts.reposts, "repost", "reposts"),
-        (counts.quotes, "quote", "quotes"),
-        (counts.bookmarks, "bookmark", "bookmarks"),
-        (counts.views, "view", "views"),
+        (counts.likes, "like", "likes", "❤️"),
+        (counts.replies, reply, replies, "💬"),
+        (counts.reposts, "repost", "reposts", "🔁"),
+        (counts.quotes, "quote", "quotes", "🗣️"),
+        (counts.bookmarks, "bookmark", "bookmarks", "🔖"),
+        (counts.views, "view", "views", "👀"),
     ]
     .into_iter()
-    .filter_map(|(value, singular, plural)| {
+    .filter_map(|(value, singular, plural, icon)| {
         let n = value?;
         let label = if n == 1 { singular } else { plural };
-        Some(format!("{} {label}", number(n)))
+        Some(format(n, label, icon))
     })
     .collect::<Vec<_>>()
     .join(" · ")
 }
 
-fn exact(n: u64) -> String {
+fn exact(n: u64, label: &str, _: &str) -> String {
     let mut digits = n.to_string();
     let mut pos = digits.len();
     while pos > 3 {
         pos -= 3;
         digits.insert(pos, ',');
     }
-    digits
+    format!("{digits} {label}")
 }
 
 // Limits are UTF-8 bytes. Prefer the last whole word, falling back to whole

@@ -45,7 +45,7 @@ impl MediaRequest {
             return None;
         }
         let (index, ext) = file.split_once('.')?;
-        let index = index.parse().ok().filter(|&i| i < 10)?;
+        let index = index.parse().ok().filter(|&i| i < 20)?;
         let video = match ext {
             "mp4" => true,
             "jpg" => false,

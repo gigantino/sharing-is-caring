@@ -3,7 +3,7 @@ mod instagram;
 mod x;
 mod youtube;
 
-use crate::link::Post;
+use crate::link::{Link, Post};
 use http::{Client, get};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -16,6 +16,8 @@ pub struct Preview {
     pub avatar: Option<String>,
     pub published: Option<i64>,
     pub text: String,
+    #[serde(default)]
+    pub truncated: bool,
     pub media: Vec<Media>,
     pub player_size: Option<(u32, u32)>,
     pub counts: Counts,
@@ -76,6 +78,18 @@ impl Media {
     }
 }
 
+fn web_url(raw: &str) -> Option<&str> {
+    if raw.len() > 4096 || raw.contains(['<', '>']) || raw.contains(char::is_whitespace) {
+        return None;
+    }
+    let url = Url::parse(raw).ok()?;
+    (matches!(url.scheme(), "https" | "http")
+        && url.has_host()
+        && url.username().is_empty()
+        && url.password().is_none())
+    .then_some(raw)
+}
+
 fn cdn_url(raw: &str, hosts: &[&str]) -> Option<String> {
     let url = Url::parse(raw).ok()?;
     let domain = url.domain()?;
@@ -126,6 +140,60 @@ pub async fn fetch(client: &Client, post: &Post, fxtwitter_counts: bool) -> Resu
     preview.ok_or("missing post")
 }
 
+fn bluesky_text(record: &Value, external: &Value) -> Option<String> {
+    let raw = record["text"].as_str()?;
+    let mut text = String::new();
+    let mut offset = 0;
+    for facet in record["facets"].as_array().into_iter().flatten() {
+        let index = &facet["index"];
+        let Some(start) = index["byteStart"].as_u64().map(|n| n as usize) else {
+            continue;
+        };
+        let Some(end) = index["byteEnd"].as_u64().map(|n| n as usize) else {
+            continue;
+        };
+        if start < end
+            && let Some(prefix) = raw.get(offset..start)
+            && let Some(label) = raw.get(start..end)
+            && let Some(url) = facet["features"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find_map(|f| f["uri"].as_str().and_then(web_url))
+        {
+            text.push_str(prefix);
+            if !url.contains(label.trim_end_matches('…')) {
+                text.push_str(label);
+                text.push(' ');
+            }
+            text.push_str(url);
+            offset = end;
+        }
+    }
+    text.push_str(&raw[offset..]);
+    if let Some(url) = external["uri"]
+        .as_str()
+        .and_then(web_url)
+        .filter(|url| !text.contains(url))
+    {
+        text.push_str("\n\n");
+        text.push_str(url);
+    }
+    let quote = &record["embed"]["record"];
+    if let Some(uri) = quote["uri"]
+        .as_str()
+        .or_else(|| quote["record"]["uri"].as_str())
+        && let Some(path) = uri.strip_prefix("at://")
+        && let Some((actor, key)) = path.split_once("/app.bsky.feed.post/")
+        && let Some(link) = Link::parse(&format!("/b/{actor}/{key}"))
+        && !text.contains(&link.original)
+    {
+        text.push_str("\n\n");
+        text.push_str(&link.original);
+    }
+    Some(text)
+}
+
 fn bluesky(data: &Value) -> Option<Preview> {
     let post = &data["thread"]["post"];
     let author = &post["author"];
@@ -134,7 +202,10 @@ fn bluesky(data: &Value) -> Option<Preview> {
     let mut media = Vec::new();
     if let Some(images) = embed["images"].as_array() {
         for photo in images.iter().take(4) {
-            if let Some(mut item) = Media::new(photo["fullsize"].as_str()?, &["cdn.bsky.app"]) {
+            if let Some(mut item) = photo["fullsize"]
+                .as_str()
+                .and_then(|url| Media::new(url, &["cdn.bsky.app"]))
+            {
                 item.alt = photo["alt"].as_str().unwrap_or_default().into();
                 item.dimensions = dimensions(&photo["aspectRatio"]);
                 media.push(item);
@@ -151,7 +222,7 @@ fn bluesky(data: &Value) -> Option<Preview> {
             .as_str()
             .and_then(|v| cdn_url(v, &["cdn.bsky.app"])),
         published: timestamp(&post["record"]["createdAt"]),
-        text: post["record"]["text"].as_str()?.into(),
+        text: bluesky_text(&post["record"], &embed["external"])?,
         media,
         counts: Counts {
             likes: post["likeCount"].as_u64(),
@@ -186,6 +257,37 @@ mod tests {
         assert_eq!(preview.counts.quotes, Some(5));
         assert_eq!(preview.counts.bookmarks, Some(6));
         assert_eq!(preview.counts.views, None);
+    }
+
+    #[test]
+    fn bluesky_links_use_byte_offsets_and_keep_the_card_once() {
+        let url = "https://example.org/hello_world";
+        let record = json!({"text":"🌊 docs v1.0", "facets":[
+            {"index":{"byteStart":1,"byteEnd":3},"features":[{"uri":"https://bad.test/"}]},
+            {"index":{"byteStart":5,"byteEnd":14},"features":[{"uri":url}]}
+        ]});
+        assert_eq!(
+            bluesky_text(&record, &json!({"uri":url})).unwrap(),
+            format!("🌊 docs v1.0 {url}")
+        );
+        let post = json!({"thread":{"post":{"author":{"handle":"a.test"},
+            "record":{"text":"Hello"},"embed":{"external":{"uri":url,
+                "thumb":"https://cdn.bsky.app/img/test.jpg"}}}}});
+        let p = bluesky(&post).unwrap();
+        assert_eq!(p.text, format!("Hello\n\n{url}"));
+        assert_eq!(p.media[0].image, "https://cdn.bsky.app/img/test.jpg");
+    }
+
+    #[test]
+    fn bluesky_quotes_preserve_the_link_with_or_without_attached_media() {
+        let quote = json!({"uri":"at://did:plc:abc/app.bsky.feed.post/xyz"});
+        for record in [quote.clone(), json!({"record":quote})] {
+            let post = json!({"text":"Look", "embed":{"record":record}});
+            assert_eq!(
+                bluesky_text(&post, &Value::Null).unwrap(),
+                "Look\n\nhttps://bsky.app/profile/did:plc:abc/post/xyz"
+            );
+        }
     }
 
     #[test]
