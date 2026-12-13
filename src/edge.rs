@@ -1,6 +1,7 @@
 use crate::{
-    FAILURE_TTL, LINK_LIMIT, MediaRequest, PREVIEW_TTL, crawler,
+    FAILURE_TTL, LINK_LIMIT, MediaRequest, PREVIEW_TTL,
     link::{Link, Post},
+    needs_preview,
     providers::{
         self, Preview,
         http::{Client, read_text},
@@ -52,7 +53,7 @@ async fn fetch(mut req: Request, env: Env, ctx: Context) -> Result<Response> {
         .headers()
         .get("User-Agent")?
         .as_deref()
-        .is_some_and(crawler)
+        .is_some_and(|agent| needs_preview(agent, &link.post))
         && let Some(data) = lookup(&link.post, origin, &env, &ctx).await
     {
         Response::from_html(render::page(&link, &data, Some(origin)))?

@@ -8,6 +8,7 @@ pub(super) fn component(
     preview: &Preview,
     media: &[(usize, &Media)],
     origin: Option<&str>,
+    accent: u32,
 ) -> Option<String> {
     let mut avatar = preview.avatar.as_deref();
     let mut items = gallery(link, media, origin);
@@ -24,7 +25,7 @@ pub(super) fn component(
         if !stats.is_empty() {
             parts.push(display(format!("-# {stats}")));
         }
-        let payload = json!({"component":{"type":17, "components":parts}})
+        let payload = json!({"component":{"type":17, "accent_color":accent, "components":parts}})
             .to_string()
             .replace('<', "\\u003c");
         if payload.len() <= MAX_BYTES {
@@ -75,7 +76,7 @@ fn byline(
 ) -> Vec<Value> {
     let mut parts = vec![header(link, preview)];
     let text = preview.text.trim();
-    if !matches!(link.post, Post::YouTube(_)) && !text.is_empty() {
+    if !text.is_empty() {
         let caption = excerpt(text, limit, if has_media { 3 } else { 10 });
         let mut content = match caption.split_once("\n\n") {
             Some((lead, _)) if has_media && caption != text => markdown(lead),
@@ -112,23 +113,13 @@ fn header(link: &Link, preview: &Preview) -> Value {
     let mut meta = Vec::new();
     if let Some(handle) = &preview.handle {
         meta.push(markdown(&excerpt(handle, 72, 1)));
-    } else if matches!(link.post, Post::YouTube(_)) && !preview.text.trim().is_empty() {
-        meta.push(markdown(&excerpt(&preview.text, 72, 1)));
     }
     meta.push(link.post.site().to_owned());
     if let Some(time) = preview.published {
         meta.push(format!("<t:{time}:R>"));
     }
-    if let Some(t) = link.start_seconds {
-        let (hours, minutes, seconds) = (t / 3600, t / 60 % 60, t % 60);
-        meta.push(if hours > 0 {
-            format!("at {hours}:{minutes:02}:{seconds:02}")
-        } else {
-            format!("at {minutes}:{seconds:02}")
-        });
-    }
     display(format!(
-        "**[{title}]({})**\n-# {}",
+        "## [{title}]({})\n-# {}",
         link.original,
         meta.join(" · ")
     ))

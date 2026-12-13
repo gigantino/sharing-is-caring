@@ -195,3 +195,39 @@ async fn discovery_files_use_the_configured_origin_and_example() {
         operation["responses"]["200"]["content"]["text/plain"]["example"]
     );
 }
+
+#[tokio::test]
+async fn discord_youtube_links_skip_even_cached_posters() {
+    let app = Arc::new(App::new(None));
+    let video = Post::YouTube("jNQXAC9IVRw".into());
+    app.cache.insert(video, example()).await;
+    let path = "/jNQXAC9IVRw?t=5";
+    for ua in [
+        "Discordbot/2.0",
+        "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)",
+    ] {
+        let response = get_path(&app, path, ua).await;
+        assert_eq!(response.status(), StatusCode::TEMPORARY_REDIRECT);
+        assert_eq!(
+            response.headers()[header::LOCATION],
+            "https://www.youtube.com/watch?v=jNQXAC9IVRw&t=5s"
+        );
+        assert_eq!(response.headers()[header::VARY], "User-Agent");
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    }
+    let html = body(get_path(&app, path, "Slackbot").await).await;
+    assert!(html.contains("https://www.youtube.com/embed/jNQXAC9IVRw?start=5"));
+    assert!(!html.contains("discord:component-embed"));
+}
+
+#[tokio::test]
+async fn homepage_keeps_agent_links_in_the_head() {
+    let app = Arc::new(App::new(None));
+    let page = body(get_path(&app, "/", "Mozilla/5.0").await).await;
+    let (head, content) = page.split_once("<body>").unwrap();
+    for path in ["/llms.txt", "/openapi.json"] {
+        assert!(head.contains(path));
+        assert!(!content.contains(path));
+    }
+    assert!(content.contains("github.com/notes-supply/sharing-is-caring"));
+}

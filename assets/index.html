@@ -84,9 +84,8 @@
     .shortcut code { overflow-wrap: anywhere; font-size: .95em }
     #prefix { max-width: 100%; padding: 6px 9px; gap: 5px; background: #e4e6ff; color: #4034be; border-radius: 7px; vertical-align: middle }
     #prefix:hover { background: #d7d9ff }
-    nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 20px; margin-top: 28px; font-size: .88rem }
-    nav a { padding: 6px 0; color: var(--muted); text-underline-offset: 3px; text-decoration-color: #b6b7cd }
-    nav a:hover, nav a:focus-visible { color: var(--violet); text-decoration-color: currentColor }
+    .source { display: inline-flex; gap: 6px; align-items: center; margin-top: 24px; padding: 8px; color: var(--muted); font-size: .86rem; text-decoration: none }
+    .source:hover, .source:focus-visible { color: var(--violet); text-decoration: underline; text-underline-offset: 3px }
     @media (max-width: 350px) {
       output { min-height: 2lh }
     }
@@ -135,11 +134,10 @@
       </button>
       after <code id="scheme">https://</code>
     </p>
-    <nav aria-label="Project links">
-      <a href="/llms.txt">For agents</a>
-      <a href="/openapi.json">OpenAPI</a>
-      <a href="https://github.com/notes-supply/sharing-is-caring">GitHub</a>
-    </nav>
+    <a class="source" href="https://github.com/notes-supply/sharing-is-caring">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5m-3-13-4 16"/></svg>
+      Source on GitHub
+    </a>
   </main>
   <script type="module">
     import { registerShareTool, shareLink } from '/share.js'

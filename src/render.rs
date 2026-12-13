@@ -24,7 +24,7 @@ pub fn page(link: &Link, preview: &Preview, origin: Option<&str>) -> String {
         .take(10)
         .collect();
     let video = media.first().and_then(|(_, item)| item.video.as_deref());
-    let (kind, card) = if video.is_some() {
+    let (kind, card) = if video.is_some() || matches!(link.post, Post::YouTube(_)) {
         ("video.other", "player")
     } else if media.is_empty() {
         ("article", "summary")
@@ -74,6 +74,25 @@ pub fn page(link: &Link, preview: &Preview, origin: Option<&str>) -> String {
             escape(video)
         )
         .unwrap();
+    } else if let Post::YouTube(id) = &link.post {
+        let mut player = format!("https://www.youtube.com/embed/{id}");
+        if let Some(start) = link.start_seconds {
+            write!(player, "?start={start}").unwrap();
+        }
+        let (width, height) = preview.player_size.unwrap_or((640, 360));
+        writeln!(
+            html,
+            r#"<meta property="og:video" content="{player}">
+<meta property="og:video:url" content="{player}">
+<meta property="og:video:secure_url" content="{player}">
+<meta property="og:video:type" content="text/html">
+<meta property="og:video:width" content="{width}">
+<meta property="og:video:height" content="{height}">
+<meta name="twitter:player" content="{player}">
+<meta name="twitter:player:width" content="{width}">
+<meta name="twitter:player:height" content="{height}">"#
+        )
+        .unwrap();
     }
     for (_, item) in media.iter().take(if video.is_some() { 1 } else { 4 }) {
         writeln!(
@@ -100,7 +119,9 @@ pub fn page(link: &Link, preview: &Preview, origin: Option<&str>) -> String {
         }
     }
 
-    if let Some(payload) = discord::component(link, preview, &media, origin) {
+    if !matches!(link.post, Post::YouTube(_))
+        && let Some(payload) = discord::component(link, preview, &media, origin, accent)
+    {
         writeln!(
             html,
             r#"<script id="discord:component-embed" type="application/json">{payload}</script>"#

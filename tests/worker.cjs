@@ -54,6 +54,7 @@ function discord(html) {
   assert.ok(Buffer.byteLength(raw) <= 3000)
   const { component } = JSON.parse(raw)
   assert.equal(component.type, 17)
+  assert.ok(Number.isInteger(component.accent_color))
   assert.doesNotMatch(raw, /"type":[12]\b/)
   return component.components
 }
@@ -77,7 +78,7 @@ test('Discord shows a linked author, inline video and small counts with no actio
   const [section, gallery, footer] = parts
   assert.equal(section.accessory.type, 11)
   assert.equal(section.accessory.media.url, 'https://pbs.twimg.com/profile_images/sam_200x200.jpg')
-  assert.equal(section.components[0].content, '**[Sam](https://x.com/sam/status/20)**\n-# @sam · X · <t:1797152024:R>')
+  assert.equal(section.components[0].content, '## [Sam](https://x.com/sam/status/20)\n-# @sam · X · <t:1797152024:R>')
   assert.equal(section.components[1].content, 'Sky today')
   assert.deepEqual(gallery.items, [{ media: { url: video }, description: 'Clouds above the city' }])
   assert.equal(footer.content, '-# **1.6K** likes · **0** replies')
@@ -133,7 +134,7 @@ test('gallery items share the post cache and redirect to the validated CDN', asy
   })
   const html = await (await request('/p/abc')).text()
   assert.match(html, /https:\/\/sharing.sh\/media\/instagram\/abc\/1.jpg/)
-  assert.equal(discord(html)[0].content, '**[@test](https://www.instagram.com/p/abc/)**\n-# Instagram')
+  assert.equal(discord(html)[0].content, '## [@test](https://www.instagram.com/p/abc/)\n-# Instagram')
   assert.doesNotMatch(html, /other.example/)
   const item = await request('/media/instagram/abc/1.jpg')
   assert.equal(item.status, 307)
@@ -146,24 +147,47 @@ test('gallery items share the post cache and redirect to the validated CDN', asy
   assert.deepEqual(calls, ['https://www.instagram.com/p/abc/embed/captioned/'])
 })
 
-test('YouTube timestamps reuse metadata without reusing the wrong watch link', async t => {
+test('Discord gets the YouTube watch URL without any metadata requests', async t => {
+  const request = worker(t, () => assert.fail('Discord should go directly to YouTube'))
+  for (const [path, suffix] of [
+    ['/jNQXAC9IVRw?t=5', '&t=5s'],
+    ['/jNQXAC9IVRw', ''],
+    ['/youtu.be/jNQXAC9IVRw?t=1m5s&si=discard', '&t=65s'],
+    ['/youtube.com/shorts/jNQXAC9IVRw', ''],
+    ['/youtube.com/embed/jNQXAC9IVRw?start=5', '&t=5s']
+  ]) {
+    const response = await request(path)
+    assert.equal(response.status, 307)
+    assert.equal(response.headers.get('Location'), 'https://www.youtube.com/watch?v=jNQXAC9IVRw' + suffix)
+    assert.equal(response.headers.get('Vary'), 'User-Agent')
+    assert.equal(response.headers.get('Cache-Control'), 'no-store')
+    assert.equal(await response.text(), '')
+  }
+})
+
+test('other chat crawlers get the right YouTube player even on cache hits', async t => {
   const calls = []
   const request = worker(t, req => {
     const path = new URL(req.url).pathname
     calls.push(path)
     if (path === '/oembed') return Response.json({
-      title: 'The video', author_name: 'Creator', thumbnail_url: 'https://i.ytimg.com/thumbnail.jpg'
+      title: 'The video', author_name: 'Creator', width: 200, height: 150, thumbnail_url: 'https://i.ytimg.com/thumbnail.jpg'
     })
     return new Response('ytInitialPlayerResponse = {"videoDetails":{"videoId":"jNQXAC9IVRw","viewCount":"321"}};')
   })
-  const first = await (await request('/jNQXAC9IVRw?t=5')).text()
+  const slack = { headers: { 'User-Agent': 'Slackbot-LinkExpanding 1.0' } }
+  const first = await (await request('/jNQXAC9IVRw?t=5', slack)).text()
   assert.match(first, /321 views/)
   assert.match(first, /t=5s/)
-  const later = await (await request('/youtu.be/jNQXAC9IVRw?t=1m5s')).text()
-  const [title, gallery] = discord(later)
-  assert.equal(title.content, '**[The video](https://www.youtube.com/watch?v=jNQXAC9IVRw&t=65s)**\n-# Creator · YouTube · at 1:05')
-  assert.equal(gallery.type, 12)
+  assert.ok(first.includes('property="og:video" content="https://www.youtube.com/embed/jNQXAC9IVRw?start=5"'))
+  assert.ok(first.includes('name="twitter:player:height" content="150"'))
+  assert.doesNotMatch(first, /discord:component-embed/)
+  const later = await (await request('/youtu.be/jNQXAC9IVRw?t=1m5s', slack)).text()
+  assert.ok(later.includes('name="twitter:player" content="https://www.youtube.com/embed/jNQXAC9IVRw?start=65"'))
   assert.doesNotMatch(later, /t=5s/)
+  const discordResponse = await request('/jNQXAC9IVRw?t=65')
+  assert.equal(discordResponse.status, 307)
+  assert.equal(discordResponse.headers.get('Location'), 'https://www.youtube.com/watch?v=jNQXAC9IVRw&t=65s')
   assert.deepEqual(calls.sort(), ['/oembed', '/watch'])
 })
 

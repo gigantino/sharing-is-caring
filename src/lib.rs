@@ -6,10 +6,14 @@ pub mod render;
 #[cfg(target_arch = "wasm32")]
 mod edge;
 
-pub fn crawler(user_agent: &str) -> bool {
+pub fn needs_preview(user_agent: &str, post: &link::Post) -> bool {
     let ua = user_agent.to_ascii_lowercase();
+    if ua.contains("discordbot") {
+        // A component gallery would replace Discord's YouTube player with a still image.
+        // Let Discord follow the same timestamped watch URL as a browser.
+        return !matches!(post, link::Post::YouTube(_));
+    }
     [
-        "discordbot",
         "telegrambot",
         "slackbot",
         "whatsapp",

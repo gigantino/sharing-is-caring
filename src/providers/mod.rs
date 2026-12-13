@@ -17,6 +17,7 @@ pub struct Preview {
     pub published: Option<i64>,
     pub text: String,
     pub media: Vec<Media>,
+    pub player_size: Option<(u32, u32)>,
     pub counts: Counts,
 }
 

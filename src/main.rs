@@ -1,5 +1,5 @@
 use sharing_is_caring::{
-    FAILURE_TTL, LINK_LIMIT, MediaRequest, PREVIEW_TTL, crawler, link, providers, render,
+    FAILURE_TTL, LINK_LIMIT, MediaRequest, PREVIEW_TTL, link, needs_preview, providers, render,
 };
 #[cfg(test)]
 mod tests;
@@ -244,7 +244,7 @@ async fn share(
     let mut response = if headers
         .get(header::USER_AGENT)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(crawler)
+        .is_some_and(|agent| needs_preview(agent, &link.post))
         && let Some(data) = app.lookup(&link.post).await
     {
         Html(render::page(&link, &data, app.origin.as_deref())).into_response()

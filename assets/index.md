@@ -33,6 +33,6 @@ The API accepts a UTF-8 text body up to 4,096 bytes. It returns HTTP 200 with a 
 
 Shortening a link checks its format. It does not fetch the post or verify access. The path identifies the post, so anyone with the link can see which post you shared. Only send public URLs.
 
-Browsers get an HTTP 307 redirect to the original post. A recognized chat crawler gets preview metadata if the platform makes it available. Discord can play direct video files. YouTube previews link to the watch page. Private, deleted or rate-limited posts may have no preview.
+Browsers get an HTTP 307 redirect to the original post. For YouTube, Discord gets the same watch URL and start time as a browser. Discord and YouTube control whether the video plays inline. Other chat crawlers get a YouTube player URL and thumbnail. For X, Instagram and Bluesky, Discord can show a gallery and play direct video files. Private, deleted or rate-limited posts may have no preview.
 
 See the [OpenAPI description](/openapi.json) or [run your own copy](https://github.com/notes-supply/sharing-is-caring).

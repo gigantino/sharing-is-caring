@@ -1,4 +1,4 @@
-use super::{Client, Counts, Media, Preview, Result, get_json, http::get_for, size};
+use super::{Client, Counts, Media, Preview, Result, dimensions, get_json, http::get_for, size};
 use serde::Deserialize;
 use serde_json::Value;
 use url::Url;
@@ -24,6 +24,7 @@ pub async fn fetch(client: &Client, id: &str) -> Result<Preview> {
         title: data["title"].as_str().ok_or("missing title")?.into(),
         text: data["author_name"].as_str().unwrap_or_default().into(),
         media: vec![image],
+        player_size: dimensions(&data),
         counts,
         ..Preview::default()
     })

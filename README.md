@@ -19,7 +19,7 @@ For a shorter link, paste the URL into [sharing.sh](https://sharing.sh/) and cho
 | --- | --- | --- |
 | X / Twitter | `/x/20` | Author, text, photos and direct video files |
 | Instagram | `/p/CmUv48DLvxd` or `/r/Da0nIK8pENz` | Captions, photos, carousels and Reels |
-| YouTube | `/jNQXAC9IVRw?t=5` | Thumbnail, linked video title, channel and start time |
+| YouTube | `/jNQXAC9IVRw?t=5` | YouTube watch link with the requested start time |
 | Bluesky | `/b/bsky.app/3n4dna47nzk2g` | Author, text, photos and video posters |
 
 The parser removes tracking parameters. It keeps YouTube timestamps and selected media. For example, `?img_index=2` becomes `?i=2` on Instagram. An X link to a specific video keeps the account name, as in `/x/elonmusk/1585341984679469056/v1`.
@@ -42,15 +42,17 @@ The response is `/jNQXAC9IVRw?t=65`. Prepend `https://sharing.sh` to get the com
 
 ## How previews work
 
-The path contains the post ID. The server can reconstruct the destination without a database. Browsers get an HTTP 307 redirect. A chat crawler gets a [Discord component embed](https://docs.discord.com/developers/link-previews/component-embeds) and [Open Graph tags](https://docs.discord.com/developers/link-previews/overview). Private, deleted or rate-limited posts can fall back to the original URL.
+The path contains the post ID. The server can reconstruct the destination without a database. Browsers get an HTTP 307 redirect. The server builds [Discord component embeds](https://docs.discord.com/developers/link-previews/component-embeds) for X, Instagram and Bluesky. Other chat apps can read [Open Graph tags](https://docs.discord.com/developers/link-previews/overview). Private, deleted or rate-limited posts can fall back to the original URL.
 
-The author or video title links to the post. Discord can play direct video files. YouTube supplies a web player, so the title opens the watch page at the requested time. Instagram sometimes supplies only a poster. The gallery includes alt text when the source provides it and space permits.
+For YouTube, Discord gets the same redirect as a browser. This lets Discord handle the video with its own YouTube integration. A custom gallery would show a static thumbnail. Discord and YouTube control playback, and some videos restrict embedding. Other crawlers get the YouTube player URL with the start time and a thumbnail.
+
+In a custom preview, the author links to the post. Discord can play direct video files. Instagram sometimes supplies only a poster. The gallery includes alt text when the source provides it and space permits.
 
 Discord abbreviates large counts in the footer. The Open Graph description keeps exact numbers. Zero means the source reported zero. A missing count stays hidden.
 
 - X syndication usually provides likes and replies. Set `FXTWITTER_COUNTS=true` to request missing repost, quote, bookmark and view counts from FxTwitter. This sends the post ID to `api.fxtwitter.com` on a cache miss. The optional lookup times out after two seconds.
 - Instagram's public embed can include likes, comments and Reel views. The service also checks page metadata if the embed fails.
-- YouTube's public watch page can include likes and views. The service requests it alongside oEmbed and waits up to 1.2 seconds for counts.
+- For YouTube previews outside Discord, the service requests the public watch page alongside oEmbed and waits up to 1.2 seconds for likes and views.
 - Bluesky's public post API can include likes, replies, reposts, quotes and bookmarks.
 
 The server caches metadata for five minutes and failed lookups for 15 seconds. Chat apps can keep their own copies longer. The server never signs in or stores the media. Instagram gallery links redirect to the platform's servers. Share only public URLs. Anyone with the link can identify the post, and the URL can appear in server logs.
