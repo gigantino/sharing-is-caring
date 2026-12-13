@@ -1,0 +1,406 @@
+use url::Url;
+
+/// Only fields that change the upstream response belong in the cache key.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub enum Post {
+    X(String),
+    Instagram(String),
+    YouTube(String),
+    Bluesky { actor: String, key: String },
+}
+
+impl Post {
+    pub fn site(&self) -> &'static str {
+        match self {
+            Self::X(_) => "X",
+            Self::Instagram(_) => "Instagram",
+            Self::YouTube(_) => "YouTube",
+            Self::Bluesky { .. } => "Bluesky",
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Link {
+    pub post: Post,
+    pub original: String,
+    pub share_path: String,
+    pub media_index: Option<usize>,
+}
+
+impl Link {
+    /// Accept a full URL, a domain and path, or a path after replacing the domain.
+    pub fn parse(input: &str) -> Option<Self> {
+        let input = input.trim();
+        if input.len() > 4096 || input.contains(['\\', '\r', '\n', '\t']) {
+            return None;
+        }
+        let url = if let Some(rest) = input.strip_prefix('/') {
+            let path = rest.split('?').next()?.trim_end_matches('/');
+            let segments = path.split('/').collect::<Vec<_>>();
+            // Match the replaced-domain form without treating unknown domains as post handles.
+            match segments.as_slice() {
+                [host, ..] if host.contains('.') || host.ends_with(':') => {
+                    return Self::parse(rest);
+                }
+                ["x", id] => return Self::x(&["status", id]),
+                ["x", user, id, suffix] => {
+                    let (kind, n) = suffix.split_at_checked(1)?;
+                    let kind = match kind {
+                        "p" => "photo",
+                        "v" => "video",
+                        _ => return None,
+                    };
+                    return Self::x(&[user, "status", id, kind, n]);
+                }
+                ["b", actor, key] if actor.contains('.') || actor.starts_with("did:plc:") => {
+                    return Self::bluesky(&["profile", actor, "post", key]);
+                }
+                ["r", _] => Url::parse(&format!("https://instagram.com/reel/{}", &rest[2..])),
+                ["watch"] | ["shorts" | "live" | "embed", _] => {
+                    Url::parse(&format!("https://youtube.com{input}"))
+                }
+                [id] if video_id(id) => Url::parse(&format!("https://youtu.be{input}")),
+                ["profile", _, "post", _] => Url::parse(&format!("https://bsky.app{input}")),
+                [_, "status" | "statuses", _, ..] | ["i", "web", "status", _] | ["status", _] => {
+                    Url::parse(&format!("https://x.com{input}"))
+                }
+                ["p" | "reel" | "reels" | "tv", _] | [_, "p" | "reel" | "reels" | "tv", _] => {
+                    Url::parse(&format!("https://instagram.com{input}"))
+                }
+                _ => return None,
+            }
+        } else if input.split('/').next()?.ends_with(':') {
+            Url::parse(input)
+        } else {
+            Url::parse(&format!("https://{input}"))
+        }
+        .ok()?;
+        if !matches!(url.scheme(), "http" | "https")
+            || url.port().is_some()
+            || !url.username().is_empty()
+            || url.password().is_some()
+        {
+            return None;
+        }
+        let host = url.domain()?;
+        let host = host.strip_prefix("www.").unwrap_or(host);
+        let path = url
+            .path()
+            .trim_end_matches('/')
+            .strip_prefix('/')?
+            .split('/')
+            .collect::<Vec<_>>();
+        match host {
+            "x.com" | "twitter.com" | "mobile.twitter.com" | "mobile.x.com" | "fixupx.com"
+            | "fixvx.com" | "vxtwitter.com" | "fxtwitter.com" => Self::x(&path),
+            "instagram.com" | "ddinstagram.com" | "uuinstagram.com" => Self::instagram(&path, &url),
+            "youtube.com"
+            | "youtu.be"
+            | "m.youtube.com"
+            | "music.youtube.com"
+            | "youtube-nocookie.com" => Self::youtube(host, &path, &url),
+            "bsky.app" | "fxbsky.app" => Self::bluesky(&path),
+            _ => None,
+        }
+    }
+
+    fn x(path: &[&str]) -> Option<Self> {
+        let (user, id, rest) = match path {
+            ["i", "web", "status", id, tail @ ..] | ["status", id, tail @ ..] => ("i", *id, tail),
+            [user, "status" | "statuses", id, tail @ ..] if handle(user, 15, "_") => {
+                (*user, *id, tail)
+            }
+            _ => return None,
+        };
+        if id.len() > 20
+            || id.starts_with('0')
+            || !id.bytes().all(|b| b.is_ascii_digit())
+            || id.parse::<u64>().is_err()
+        {
+            return None;
+        }
+        let mut original = format!("https://x.com/{user}/status/{id}");
+        let mut share_path = format!("/x/{id}");
+        let mut media_index = None;
+        match rest {
+            [] => {}
+            [kind @ ("photo" | "video"), number] => {
+                let n = index(number, 4)?;
+                media_index = Some(n - 1);
+                // X's ID-only /i/status redirect does not support media suffixes.
+                let account = if user == "i" { "i/web" } else { user };
+                original = format!("https://x.com/{account}/status/{id}/{kind}/{n}");
+                let selector = if *kind == "photo" { "p" } else { "v" };
+                share_path = format!("/x/{user}/{id}/{selector}{n}");
+            }
+            _ => return None,
+        };
+        Some(Self {
+            post: Post::X(id.into()),
+            original,
+            share_path,
+            media_index,
+        })
+    }
+
+    fn instagram(path: &[&str], url: &Url) -> Option<Self> {
+        let (kind, code) = match path {
+            [kind, code] => (*kind, *code),
+            [user, kind, code] if handle(user, 30, "._") => (*kind, *code),
+            _ => return None,
+        };
+        let kind = match kind {
+            "reels" | "reel" => "reel",
+            "p" | "tv" => kind,
+            _ => return None,
+        };
+        if !handle(code, 32, "_-") {
+            return None;
+        }
+        let mut original = format!("https://www.instagram.com/{kind}/{code}/");
+        let short_kind = if kind == "reel" { "r" } else { kind };
+        let mut share_path = format!("/{short_kind}/{code}");
+        let mut media_index = None;
+        if let Some(number) = query(url, "img_index").or_else(|| query(url, "i")) {
+            let n = index(&number, 20)?;
+            media_index = Some(n - 1);
+            original.push_str(&format!("?img_index={n}"));
+            share_path.push_str(&format!("?i={n}"));
+        }
+        Some(Self {
+            post: Post::Instagram(code.into()),
+            original,
+            share_path,
+            media_index,
+        })
+    }
+
+    fn youtube(host: &str, path: &[&str], url: &Url) -> Option<Self> {
+        let id = match (host, path) {
+            ("youtu.be", [id]) => id.to_string(),
+            ("youtu.be", _) => return None,
+            (_, ["watch"]) => query(url, "v")?,
+            (_, ["shorts" | "live" | "embed", id]) => id.to_string(),
+            _ => return None,
+        };
+        if !video_id(&id) {
+            return None;
+        }
+        let mut original = format!("https://www.youtube.com/watch?v={id}");
+        let mut share_path = format!("/{id}");
+        if let Some(t) = query(url, "t")
+            .or_else(|| query(url, "start"))
+            .or_else(|| url.fragment()?.strip_prefix("t=").map(String::from))
+            .and_then(|v| timestamp(&v))
+            .filter(|&t| t > 0)
+        {
+            original.push_str(&format!("&t={t}s"));
+            share_path.push_str(&format!("?t={t}"));
+        }
+        Some(Self {
+            post: Post::YouTube(id),
+            original,
+            share_path,
+            media_index: None,
+        })
+    }
+
+    fn bluesky(path: &[&str]) -> Option<Self> {
+        let ["profile", actor, "post", key] = path else {
+            return None;
+        };
+        let actor = actor.to_ascii_lowercase();
+        let valid = actor.strip_prefix("did:plc:").map_or_else(
+            || actor.contains('.') && handle(&actor, 253, ".-"),
+            |did| handle(did, 24, ""),
+        );
+        if !valid || !handle(key, 32, "_-") {
+            return None;
+        }
+        let original = format!("https://bsky.app/profile/{actor}/post/{key}");
+        let share_path = format!("/b/{actor}/{key}");
+        Some(Self {
+            post: Post::Bluesky {
+                actor,
+                key: key.to_string(),
+            },
+            original,
+            share_path,
+            media_index: None,
+        })
+    }
+}
+
+fn query(url: &Url, key: &str) -> Option<String> {
+    url.query_pairs()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.into_owned())
+}
+
+fn handle(s: &str, max: usize, extra: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= max
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || extra.contains(c))
+}
+
+fn video_id(id: &str) -> bool {
+    id.len() == 11 && handle(id, 11, "-_")
+}
+
+fn index(s: &str, max: usize) -> Option<usize> {
+    s.parse().ok().filter(|n| (1..=max).contains(n))
+}
+
+fn timestamp(s: &str) -> Option<u32> {
+    let mut remaining = s;
+    let mut total = 0u32;
+    for (unit, multiplier) in [('h', 3600), ('m', 60), ('s', 1)] {
+        if let Some((digits, rest)) = remaining.split_once(unit) {
+            total = total.checked_add(digits.parse::<u32>().ok()?.checked_mul(multiplier)?)?;
+            remaining = rest;
+            if unit == 's' && !remaining.is_empty() {
+                return None;
+            }
+        }
+    }
+    if remaining.is_empty() {
+        Some(total)
+    } else {
+        total.checked_add(remaining.parse().ok()?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canonical_links_round_trip() {
+        for (input, expected) in [
+            (
+                "https://mobile.twitter.com/jack/status/20?s=20",
+                "x.com/jack/status/20",
+            ),
+            ("/i/web/status/20", "x.com/i/status/20"),
+            ("/https://x.com/jack/status/20", "x.com/jack/status/20"),
+            (
+                "/jNQXAC9IVRw?t=5",
+                "www.youtube.com/watch?v=jNQXAC9IVRw&t=5s",
+            ),
+            (
+                "fixvx.com/jack/status/20/photo/2",
+                "x.com/jack/status/20/photo/2",
+            ),
+            (
+                "www.instagram.com/name/reels/abc-_/?igsh=x",
+                "www.instagram.com/reel/abc-_/",
+            ),
+            (
+                "/p/abc/?img_index=2&igsh=abc",
+                "www.instagram.com/p/abc/?img_index=2",
+            ),
+            (
+                "/watch?v=jNQXAC9IVRw&si=1&t=1m2s",
+                "www.youtube.com/watch?v=jNQXAC9IVRw&t=62s",
+            ),
+            (
+                "https://youtu.be/jNQXAC9IVRw#t=23",
+                "www.youtube.com/watch?v=jNQXAC9IVRw&t=23s",
+            ),
+            (
+                "m.youtube.com/shorts/jNQXAC9IVRw?start=1h2m",
+                "www.youtube.com/watch?v=jNQXAC9IVRw&t=3720s",
+            ),
+            (
+                "/profile/BSky.app/post/abc",
+                "bsky.app/profile/bsky.app/post/abc",
+            ),
+        ] {
+            let link = Link::parse(input).unwrap();
+            assert_eq!(link.original, format!("https://{expected}"));
+            let parsed = Link::parse(&link.share_path).unwrap();
+            assert_eq!(parsed.post, link.post);
+            assert_eq!(parsed.share_path, link.share_path);
+            if !matches!(link.post, Post::X(_)) {
+                assert_eq!(parsed.original, link.original);
+            }
+            assert_eq!(parsed.media_index, link.media_index);
+        }
+    }
+
+    #[test]
+    fn compact_paths_keep_the_post_and_selected_media() {
+        for (input, short, target) in [
+            ("x.com/jack/status/20", "/x/20", "x.com/i/status/20"),
+            (
+                "x.com/name/status/123/photo/2",
+                "/x/name/123/p2",
+                "x.com/name/status/123/photo/2",
+            ),
+            (
+                "x.com/name/status/123/video/1",
+                "/x/name/123/v1",
+                "x.com/name/status/123/video/1",
+            ),
+            (
+                "instagram.com/reel/abc/",
+                "/r/abc",
+                "www.instagram.com/reel/abc/",
+            ),
+            (
+                "instagram.com/p/abc/?img_index=2",
+                "/p/abc?i=2",
+                "www.instagram.com/p/abc/?img_index=2",
+            ),
+            (
+                "youtube.com/shorts/jNQXAC9IVRw?t=1m5s",
+                "/jNQXAC9IVRw?t=65",
+                "www.youtube.com/watch?v=jNQXAC9IVRw&t=65s",
+            ),
+            (
+                "bsky.app/profile/bsky.app/post/abc",
+                "/b/bsky.app/abc",
+                "bsky.app/profile/bsky.app/post/abc",
+            ),
+        ] {
+            let from = Link::parse(input).unwrap();
+            let to = Link::parse(short).unwrap();
+            assert_eq!(from.share_path, short);
+            assert_eq!(to.original, format!("https://{target}"));
+            assert_eq!(to.post, from.post);
+            assert_eq!(to.media_index, from.media_index);
+            assert_eq!(to.share_path, short);
+        }
+    }
+
+    #[test]
+    fn reject_unknown_or_malformed_links() {
+        for input in [
+            "https://x.com.example.org/user/status/4",
+            "https://localhost/p/abc",
+            "https://me@x.com/user/status/4",
+            "https://instagram.com:8000/p/abc",
+            "file:///etc/hosts",
+            "//example.com",
+            "/example.com/p/post",
+            "/jack/status/000000000000000000000020",
+            "/user/status/2/photo/5",
+            "/x/name/12/v0",
+            "/x/name/12/p5",
+            "/x/notanid",
+            "/x/name/12/p2/extra",
+            "/r/abc?i=21",
+            "/b/unknown/abc",
+            "/p/a?img_index=0",
+            "https://x.com/name/status/not-a-number",
+            "/watch?v=hello",
+            "/reel/abc%2Fdef",
+            "https://youtu.be/abcdefghijk/extra",
+            "bsky.app/profile/bob/post/123",
+        ] {
+            assert!(Link::parse(input).is_none(), "{input}");
+        }
+    }
+}

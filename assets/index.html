@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sharing is Caring</title>
+  <meta name="description" content="Make a preview link for Discord, Slack, Telegram and other chats.">
+  <link rel="icon" href="/icon.svg">
+  <style>
+    * { box-sizing: border-box }
+    :root { --ink: #222248; --violet: #5146de; --muted: #56577b }
+    body {
+      margin: 0; min-height: 100svh; padding: 32px 20px;
+      display: grid; place-items: center;
+      color: var(--ink); font: 1rem/1.5 system-ui, sans-serif;
+      background: radial-gradient(circle, #dce0f4 1px, transparent 1.2px) center / 20px 20px #f4f5ff;
+    }
+    main { width: min(100%, 660px); min-width: 0; text-align: center }
+    img { width: clamp(112px, 30vw, 154px); display: block; margin: auto }
+    h1 { font-size: clamp(2rem, 8.5vw, 4.1rem); line-height: 1.12; letter-spacing: -.066em; font-weight: 850; margin: 16px 0 }
+    p { margin: auto; font-size: 1.1rem; color: var(--muted); text-wrap: balance }
+    form { margin: 36px 0 18px; display: flex; padding: 7px; gap: 8px; align-items: center; border: 2px solid var(--ink); border-radius: 20px; box-shadow: 0 5px var(--ink); background: white }
+    input, button { font: inherit; color: inherit; min-width: 0; border: none; background: none }
+    input { flex: 1; width: 100%; padding: 12px; font-size: 1.05rem }
+    input::placeholder { color: #777890 }
+    input:focus { outline: none }
+    form:focus-within { outline: 4px solid #c3bdff; outline-offset: 5px }
+    button { display: inline-flex; cursor: pointer; align-items: center; justify-content: center; gap: 8px; font-weight: 650; border-radius: 12px }
+    button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px }
+    button[type=submit] { background: var(--violet); padding: 14px 22px; color: white; white-space: nowrap }
+    button[type=submit]:hover { background: #4034be }
+    button[type=submit]:active { transform: translateY(1px) }
+    svg { width: 1.1em; height: 1.1em; flex: none }
+    output { display: block; font-size: .92rem; color: var(--violet); font-weight: 600 }
+    output.error { color: #a42c46 }
+    .examples { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 6px; color: var(--muted); margin: 24px auto 0; font-size: .9rem }
+    .examples button { padding: 10px 8px; gap: 6px }
+    .examples button:hover { color: var(--violet); background: #e4e6ff }
+    .shortcut { margin-top: 22px; font-size: .94rem }
+    .shortcut code { overflow-wrap: anywhere; font-size: .95em }
+    #prefix { max-width: 100%; padding: 6px 9px; gap: 5px; background: #e4e6ff; color: #4034be; border-radius: 7px; vertical-align: middle }
+    #prefix:hover { background: #d7d9ff }
+    @media (max-width: 560px) {
+      p { font-size: 1rem }
+      form { flex-direction: column; align-items: stretch; margin-top: 28px }
+      .examples { gap: 0 2px }
+      .examples span { width: 100% }
+      .examples button { padding: 10px 6px; font-size: .84rem }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="/icon.svg" width="154" alt="">
+    <h1>Sharing is Caring</h1>
+    <p>Paste a post to make a short link with a preview for Discord and other chats.</p>
+    <form>
+      <input type="text" inputmode="url" aria-label="Post URL" placeholder="Paste a post or video link" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="4096" required>
+      <button type="submit">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></svg>
+        Copy link
+      </button>
+    </form>
+    <output role="status"></output>
+    <div class="examples">
+      <span>Try an example</span>
+      <button data-link="https://x.com/jack/status/20">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 2h6l5.2 7.1L19.4 2h2.5l-7.5 8.6L22.5 22h-6.2l-5.7-7.8L3.8 22H1.3l8.1-9.3zm3.3 1.8 12 16.4h1.9L7.1 3.8z"/></svg>X
+      </button>
+      <button data-link="https://www.instagram.com/p/CmUv48DLvxd/">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="2.5" y="2.5" width="19" height="19" rx="5.5"/><circle cx="12" cy="12" r="4.3"/><circle cx="17.6" cy="6.5" r=".45"/></svg>Instagram
+      </button>
+      <button data-link="https://youtu.be/jNQXAC9IVRw?t=5">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M1 12C1 4 2 4 12 4s11 0 11 8-1 8-11 8S1 20 1 12Zm9-4v8l6-4Z"/></svg>YouTube
+      </button>
+      <button data-link="https://bsky.app/profile/bsky.app/post/3n4dna47nzk2g">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 11C9 5 1-1 1 5c0 8 1 9 7 8-10 2 1 15 4 3 3 12 14-1 4-3 6 1 7 0 7-8 0-6-8 0-11 6Z"/></svg>Bluesky
+      </button>
+    </div>
+    <p class="shortcut">
+      Already in chat? Insert
+      <button id="prefix" type="button" aria-label="Copy link prefix" title="Copy link prefix">
+        <code></code>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></svg>
+      </button>
+      after <code id="scheme"></code>
+    </p>
+  </main>
+  <script>
+    const field = document.querySelector('input')
+    const status = document.querySelector('output')
+    const prefix = location.host + '/'
+    const scheme = location.protocol + '//'
+    const prefixText = document.querySelector('#prefix code')
+    prefixText.textContent = prefix
+    document.querySelector('#scheme').textContent = scheme
+    document.querySelector('#prefix').onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(prefix)
+        report('Prefix copied. Paste it just before the original domain.')
+      } catch {
+        const range = document.createRange()
+        range.selectNodeContents(prefixText)
+        const selection = window.getSelection()
+        selection.removeAllRanges()
+        selection.addRange(range)
+        report('Copy the selected prefix and insert it before the original domain.')
+      }
+    }
+    function report(message = '', error = false) {
+      status.classList.toggle('error', error)
+      status.textContent = message
+    }
+    field.oninput = () => report()
+    document.querySelectorAll('[data-link]').forEach(button => {
+      button.onclick = () => {
+        field.value = button.dataset.link
+        field.focus()
+        field.select()
+        report()
+      }
+    })
+    document.querySelector('form').onsubmit = async event => {
+      event.preventDefault()
+      const raw = field.value.trim()
+      const input = raw.startsWith(location.origin + '/') ? raw.slice(location.origin.length) : raw
+      report()
+      try {
+        const response = await fetch('/link', { method: 'POST', body: input })
+        const path = await response.text()
+        if (field.value.trim() !== raw) return
+        if (!response.ok) return report('Use a public post or video from one of the sites below.', true)
+        field.value = location.origin + path
+        try {
+          await navigator.clipboard.writeText(field.value)
+          report('Link copied. Paste it into your chat.')
+        } catch {
+          field.focus()
+          field.select()
+          report('Your link is ready. Copy the selected text to share it.')
+        }
+      } catch {
+        report('Couldn’t reach the link service. Try again.', true)
+      }
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,155 @@
+use super::*;
+use axum::{
+    body::{Body, to_bytes},
+    http::Request,
+};
+use providers::Media;
+use tower::ServiceExt;
+
+fn example() -> Entry {
+    Some(Arc::new(Preview {
+        title: "Test author".into(),
+        text: "Public caption".into(),
+        counts: providers::Counts::default(),
+        media: vec![Media {
+            image: "https://s.cdninstagram.com/photo.jpg".into(),
+            video: None,
+            dimensions: None,
+            alt: String::new(),
+        }],
+    }))
+}
+
+async fn get_path(app: &Arc<App>, path: &str, agent: &str) -> Response {
+    let request = Request::get(path)
+        .header(header::USER_AGENT, agent)
+        .body(Body::empty())
+        .unwrap();
+    router(app.clone()).oneshot(request).await.unwrap()
+}
+
+async fn body(response: Response) -> String {
+    let data = to_bytes(response.into_body(), 64 * 1024).await.unwrap();
+    String::from_utf8(data.to_vec()).unwrap()
+}
+
+#[tokio::test]
+async fn people_skip_lookups_and_bots_get_shared_metadata() {
+    let app = Arc::new(App::new(None));
+    let key = Post::X("20".into());
+    let response = get_path(&app, "/jack/status/20?ref=discard", "Mozilla/5.0").await;
+    assert_eq!(response.status(), StatusCode::TEMPORARY_REDIRECT);
+    assert_eq!(
+        response.headers()[header::LOCATION],
+        "https://x.com/jack/status/20"
+    );
+    assert_eq!(response.headers()[header::VARY], "User-Agent");
+    assert!(!app.cache.contains_key(&key));
+
+    app.cache.insert(key, example()).await;
+    for (path, ua) in [
+        (
+            "/x.com/jack/status/20",
+            "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)",
+        ),
+        (
+            "/https://twitter.com/jack/status/20?s=20",
+            "Slackbot-LinkExpanding 1.0",
+        ),
+        ("/i/web/status/20", "TelegramBot"),
+        ("/x/20", "Discordbot/2.0"),
+    ] {
+        let response = get_path(&app, path, ua).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::VARY], "User-Agent");
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        let text = body(response).await;
+        assert!(text.contains("discord:component-embed"));
+        assert!(text.contains(r#"property="og:description" content="Public caption""#));
+    }
+}
+
+#[tokio::test]
+async fn prefix_accepts_the_unedited_query_and_keeps_it_out_of_previews() {
+    let app = Arc::new(App::new(None));
+    let post = "x.com/kitlangton/status/2132036234663109088";
+    let target = format!("https://{post}");
+    app.cache
+        .insert(Post::X("2132036234663109088".into()), example())
+        .await;
+    for path in [
+        format!("/{post}?a=tracking&s=19"),
+        format!("/{target}?a=tracking&s=19"),
+    ] {
+        let click = get_path(&app, &path, "Mozilla/5.0").await;
+        assert_eq!(click.headers()[header::LOCATION], target);
+        let card = get_path(&app, &path, "Discordbot/2.0").await;
+        assert_eq!(card.status(), StatusCode::OK);
+        let html = body(card).await;
+        assert!(html.contains(&target));
+        assert!(!html.contains("tracking"));
+        assert!(!html.contains("s=19"));
+    }
+}
+
+#[tokio::test]
+async fn unavailable_post_falls_back_to_original_and_unknown_hosts_fail() {
+    let app = Arc::new(App::new(None));
+    app.cache.insert(Post::Instagram("abc".into()), None).await;
+    let response = get_path(&app, "/reel/abc?igsh=discard", "Discordbot").await;
+    assert_eq!(response.status(), StatusCode::TEMPORARY_REDIRECT);
+    assert_eq!(
+        response.headers()[header::LOCATION],
+        "https://www.instagram.com/reel/abc/"
+    );
+    let response = get_path(&app, "/example.org/p/abc", "Discordbot").await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert!(response.headers().get(header::LOCATION).is_none());
+}
+
+#[tokio::test]
+async fn media_route_only_serves_existing_items() {
+    let app = Arc::new(App::new(Some("https://s.test".into())));
+    app.cache
+        .insert(Post::Instagram("abc".into()), example())
+        .await;
+    let image = get_path(&app, "/media/instagram/abc/0.jpg", "Discordbot").await;
+    assert_eq!(
+        image.headers()[header::LOCATION],
+        "https://s.cdninstagram.com/photo.jpg"
+    );
+    for file in ["0.mp4", "1.jpg", "0.txt", "10.jpg"] {
+        let path = format!("/media/instagram/abc/{file}");
+        assert_eq!(
+            get_path(&app, &path, "Discordbot").await.status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+}
+
+#[tokio::test]
+async fn link_builder_and_redirect_agree_on_timestamps() {
+    let app = Arc::new(App::new(None));
+    let request = Request::post("/link")
+        .body(Body::from("https://youtu.be/jNQXAC9IVRw?si=discard&t=1m5s"))
+        .unwrap();
+    let response = router(app.clone()).oneshot(request).await.unwrap();
+    let path = body(response).await;
+    assert_eq!(path, "/jNQXAC9IVRw?t=65");
+    let response = get_path(&app, &path, "Mozilla/5.0").await;
+    assert_eq!(
+        response.headers()[header::LOCATION],
+        "https://www.youtube.com/watch?v=jNQXAC9IVRw&t=65s"
+    );
+}
+
+#[test]
+fn public_origin_cannot_include_paths_or_credentials() {
+    assert_eq!(
+        public_origin("https://share.example/").unwrap(),
+        "https://share.example"
+    );
+    for url in ["https://a@b", "https://a/path", "https://a?q", "file:///"] {
+        assert!(public_origin(url).is_none());
+    }
+}

@@ -1,4 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#4f46e5"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="26" font-weight="600" fill="#ffffff">SI</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 170 116" fill="none" stroke="#222248" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+  <g transform="rotate(-10 64 54)">
+    <path d="M37 18h53q19 0 19 19v32q0 19-19 19H60l-25 16 3-16h-1q-19 0-19-19V37q0-19 19-19Z" fill="#222248"/>
+    <path d="M37 13h53q19 0 19 19v32q0 19-19 19H60L35 99l3-16h-1q-19 0-19-19V32q0-19 19-19Z" fill="#635aff"/>
+    <g transform="rotate(-36 62 48)" stroke="white" stroke-width="6">
+      <path d="M57 37h-7a11 11 0 0 0 0 22h7M67 37h7a11 11 0 0 1 0 22h-7M53 48h18"/>
+    </g>
+  </g>
+  <g transform="rotate(10 116 72)">
+    <path d="M98 44h36q16 0 16 16v18q0 15-15 16l3 13-21-13H98q-16 0-16-16V60q0-16 16-16Z" fill="#222248"/>
+    <path d="M98 40h36q16 0 16 16v18q0 15-15 16l3 13-21-13H98q-16 0-16-16V56q0-16 16-16Z" fill="#ffda66"/>
+    <path d="M116 79C86 61 108 45 116 58 125 45 146 61 116 79Z" fill="#222248" stroke-width="2"/>
+  </g>
+  <path d="m125 23 3-12m7 18 10-7m-2 17 10 1M9 33l-5-3m11-6-4-7"/>
 </svg>
