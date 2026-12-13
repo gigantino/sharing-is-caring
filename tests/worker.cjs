@@ -147,8 +147,8 @@ test('gallery items share the post cache and redirect to the validated CDN', asy
   assert.deepEqual(calls, ['https://www.instagram.com/p/abc/embed/captioned/'])
 })
 
-test('Discord gets the YouTube watch URL without any metadata requests', async t => {
-  const request = worker(t, () => assert.fail('Discord should go directly to YouTube'))
+test('people go straight to YouTube without any metadata requests', async t => {
+  const request = worker(t, () => assert.fail('no provider calls for a click'))
   for (const [path, suffix] of [
     ['/jNQXAC9IVRw?t=5', '&t=5s'],
     ['/jNQXAC9IVRw', ''],
@@ -156,7 +156,7 @@ test('Discord gets the YouTube watch URL without any metadata requests', async t
     ['/youtube.com/shorts/jNQXAC9IVRw', ''],
     ['/youtube.com/embed/jNQXAC9IVRw?start=5', '&t=5s']
   ]) {
-    const response = await request(path)
+    const response = await request(path, { headers: { 'User-Agent': 'Mozilla/5.0' } })
     assert.equal(response.status, 307)
     assert.equal(response.headers.get('Location'), 'https://www.youtube.com/watch?v=jNQXAC9IVRw' + suffix)
     assert.equal(response.headers.get('Vary'), 'User-Agent')
@@ -165,7 +165,7 @@ test('Discord gets the YouTube watch URL without any metadata requests', async t
   }
 })
 
-test('other chat crawlers get the right YouTube player even on cache hits', async t => {
+test('Discord and Slack share one YouTube lookup and get separate timestamped players', async t => {
   const calls = []
   const request = worker(t, req => {
     const path = new URL(req.url).pathname
@@ -175,19 +175,27 @@ test('other chat crawlers get the right YouTube player even on cache hits', asyn
     })
     return new Response('ytInitialPlayerResponse = {"videoDetails":{"videoId":"jNQXAC9IVRw","viewCount":"321"}};')
   })
+  const first = await request('/jNQXAC9IVRw?t=5')
+  assert.equal(first.status, 200)
+  const html = await first.text()
+  assert.match(html, /321 views/)
+  assert.match(html, /t=5s/)
+  assert.ok(html.includes('property="og:type" content="video.other"'))
+  assert.ok(html.includes('name="twitter:card" content="player"'))
+  assert.ok(html.includes('property="og:image" content="https://i.ytimg.com/thumbnail.jpg"'))
+  for (const tag of ['og:video:url', 'og:video:secure_url', 'twitter:player']) {
+    assert.ok(html.includes(`"${tag}" content="https://www.youtube.com/embed/jNQXAC9IVRw?start=5"`))
+  }
+  assert.ok(html.includes('name="twitter:player:height" content="150"'))
+  assert.ok(html.includes('type="application/json+oembed" href="https://www.youtube.com/oembed?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DjNQXAC9IVRw&amp;format=json"'))
+  assert.doesNotMatch(html, /discord:component-embed|og:video:type|video\/mp4/)
   const slack = { headers: { 'User-Agent': 'Slackbot-LinkExpanding 1.0' } }
-  const first = await (await request('/jNQXAC9IVRw?t=5', slack)).text()
-  assert.match(first, /321 views/)
-  assert.match(first, /t=5s/)
-  assert.ok(first.includes('property="og:video" content="https://www.youtube.com/embed/jNQXAC9IVRw?start=5"'))
-  assert.ok(first.includes('name="twitter:player:height" content="150"'))
-  assert.doesNotMatch(first, /discord:component-embed/)
   const later = await (await request('/youtu.be/jNQXAC9IVRw?t=1m5s', slack)).text()
   assert.ok(later.includes('name="twitter:player" content="https://www.youtube.com/embed/jNQXAC9IVRw?start=65"'))
   assert.doesNotMatch(later, /t=5s/)
-  const discordResponse = await request('/jNQXAC9IVRw?t=65')
-  assert.equal(discordResponse.status, 307)
-  assert.equal(discordResponse.headers.get('Location'), 'https://www.youtube.com/watch?v=jNQXAC9IVRw&t=65s')
+  const zero = await (await request('/youtube.com/shorts/jNQXAC9IVRw')).text()
+  assert.ok(zero.includes('property="og:video:url" content="https://www.youtube.com/embed/jNQXAC9IVRw"'))
+  assert.doesNotMatch(zero, /start=/)
   assert.deepEqual(calls.sort(), ['/oembed', '/watch'])
 })
 
@@ -219,12 +227,12 @@ test('the WebMCP tool returns a full URL and accepts an existing share link', as
   assert.equal(tool.name, 'create_share_link')
   assert.equal(tool.annotations.readOnlyHint, true)
   const result = await tool.execute({ url: 'https://youtu.be/jNQXAC9IVRw?t=1m5s' })
-  assert.deepEqual(result, { url: 'https://youtu.be/jNQXAC9IVRw?t=65' })
+  assert.deepEqual(result, { url: origin + '/jNQXAC9IVRw?t=65' })
   assert.deepEqual(await tool.execute(result), result)
   await assert.rejects(tool.execute({ url: 'https://example.org/' }), /Unsupported/)
 })
 
-test('copying a YouTube post gives Discord the native URL even for old sharing.sh links', async t => {
+test('YouTube keeps the share domain and timestamp for full, shortened and prefixed URLs', async t => {
   const calls = serveBrowserParser(t)
   const { shareLink } = await import('../assets/share.js')
   const origin = 'https://sharing.sh'
@@ -232,6 +240,7 @@ test('copying a YouTube post gives Discord the native URL even for old sharing.s
   for (const [input, suffix] of [
     [origin + '/youtu.be/jNQXAC9IVRw?t=5', '?t=5'],
     [origin + '/jNQXAC9IVRw?t=5', '?t=5'],
+    [origin + '/jNQXAC9IVRw?t=5&v=3', '?t=5'],
     [origin + '/https://www.youtube.com/watch?v=jNQXAC9IVRw&t=5s', '?t=5'],
     ['https://youtube.com/shorts/jNQXAC9IVRw?si=discard', ''],
     ['https://www.youtube.com/embed/jNQXAC9IVRw?start=5', '?t=5'],
@@ -239,10 +248,12 @@ test('copying a YouTube post gives Discord the native URL even for old sharing.s
     [video + '?si=discard&t=0', ''],
     [video + '#t=5', '?t=5']
   ]) {
-    assert.equal(await shareLink(input, origin), video + suffix, input)
+    const link = await shareLink(input, origin)
+    assert.equal(link, origin + '/jNQXAC9IVRw' + suffix, input)
   }
   assert.equal(await shareLink('https://x.com/jack/status/20', origin), origin + '/x/20')
-  assert.equal(await shareLink('instagram.com/p/jNQXAC9IVRw', origin), origin + '/p/jNQXAC9IVRw')
+  const post = await shareLink('instagram.com/p/jNQXAC9IVRw', origin)
+  assert.equal(post, origin + '/p/jNQXAC9IVRw')
   assert.equal(await shareLink('https://bsky.app/profile/a.test/post/xyz', origin), origin + '/b/a.test/xyz')
   assert.equal(await shareLink('https://example.org/jNQXAC9IVRw', origin), undefined)
   assert.ok(calls.every(url => url.pathname.endsWith('/links_bg.wasm')))

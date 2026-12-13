@@ -53,7 +53,7 @@ async fn fetch(mut req: Request, env: Env, ctx: Context) -> Result<Response> {
         .headers()
         .get("User-Agent")?
         .as_deref()
-        .is_some_and(|agent| needs_preview(agent, &link.post))
+        .is_some_and(needs_preview)
         && let Some(data) = lookup(&link.post, origin, &env, &ctx).await
     {
         Response::from_html(render::page(&link, &data, Some(origin)))?

@@ -127,7 +127,7 @@
       </button>
     </div>
     <p class="shortcut">
-      For X, Instagram or Bluesky, insert
+      Already in chat? Insert
       <button id="prefix" type="button" aria-label="Copy link prefix" title="Copy link prefix">
         <code>sharing.sh/</code>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></svg>
@@ -140,7 +140,7 @@
     </a>
   </main>
   <script type="module">
-    import { registerShareTool, shareLink } from '/share.js?v=2'
+    import { registerShareTool, shareLink } from '/share.js?v=3'
 
     const field = document.querySelector('input')
     const status = document.querySelector('output')
@@ -186,7 +186,7 @@
         field.value = link
         try {
           await navigator.clipboard.writeText(field.value)
-          report(link.startsWith('https://youtu.be/') ? 'YouTube link copied.' : 'Link copied.')
+          report('Link copied.')
         } catch {
           field.focus()
           field.select()

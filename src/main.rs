@@ -244,7 +244,7 @@ async fn share(
     let mut response = if headers
         .get(header::USER_AGENT)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|agent| needs_preview(agent, &link.post))
+        .is_some_and(needs_preview)
         && let Some(data) = app.lookup(&link.post).await
     {
         Html(render::page(&link, &data, app.origin.as_deref())).into_response()

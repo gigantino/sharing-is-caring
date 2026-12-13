@@ -6,9 +6,9 @@ In a browser with WebMCP, call `create_share_link` with `{"url":"https://x.com/j
 
 For HTTP clients, send one URL as the raw text body of `POST https://sharing.sh/link` with `Content-Type: text/plain`. No sign-in or API key is required. The request parses the URL without fetching the post.
 
-On HTTP 200, the API returns a path. For YouTube, prepend `https://youtu.be` and share the resulting URL as plain text. For example, `/jNQXAC9IVRw?t=5` becomes `https://youtu.be/jNQXAC9IVRw?t=5`. A redirect can leave Discord showing a static image.
+On HTTP 200, prepend `https://sharing.sh` to the returned path. For example, `https://x.com/jack/status/20?s=19` returns `/x/20`. Share `https://sharing.sh/x/20` as a plain URL. Following it will redirect you to X.
 
-For X, Instagram and Bluesky, prepend `https://sharing.sh` to the returned path. For example, `https://x.com/jack/status/20?s=19` returns `/x/20`. Share `https://sharing.sh/x/20` as a plain URL. Following it will redirect you to X.
+For YouTube, keep the timestamp in the returned path. For example, `https://youtu.be/jNQXAC9IVRw?t=5` becomes `https://sharing.sh/jNQXAC9IVRw?t=5`. Share the complete URL as plain text so Discord can show the player.
 
 HTTP 400 means the link is missing or unsupported. HTTP 413 means the body exceeds 4,096 bytes. A valid path does not guarantee that the post is public or still available.
 

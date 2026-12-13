@@ -5,7 +5,12 @@ use url::Url;
 
 pub async fn fetch(client: &Client, id: &str) -> Result<Preview> {
     let url = format!("https://www.youtube.com/watch?v={id}");
-    let params = [("url", url.as_str()), ("format", "json")];
+    let params = [
+        ("url", url.as_str()),
+        ("format", "json"),
+        ("maxwidth", "960"),
+        ("maxheight", "960"),
+    ];
     let metadata = get_json(client, "https://www.youtube.com/oembed", &params);
     // Keep the lightweight oEmbed card if the public watch page is slow or unavailable.
     let watch = get_for(client, Url::parse(&url).unwrap(), 1200);

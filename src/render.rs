@@ -75,6 +75,7 @@ pub fn page(link: &Link, preview: &Preview, origin: Option<&str>) -> String {
         )
         .unwrap();
     } else if let Post::YouTube(id) = &link.post {
+        // Advertise the external player without declaring a direct video file.
         let mut player = format!("https://www.youtube.com/embed/{id}");
         if let Some(start) = link.start_seconds {
             write!(player, "?start={start}").unwrap();
@@ -85,12 +86,12 @@ pub fn page(link: &Link, preview: &Preview, origin: Option<&str>) -> String {
             r#"<meta property="og:video" content="{player}">
 <meta property="og:video:url" content="{player}">
 <meta property="og:video:secure_url" content="{player}">
-<meta property="og:video:type" content="text/html">
 <meta property="og:video:width" content="{width}">
 <meta property="og:video:height" content="{height}">
 <meta name="twitter:player" content="{player}">
 <meta name="twitter:player:width" content="{width}">
-<meta name="twitter:player:height" content="{height}">"#
+<meta name="twitter:player:height" content="{height}">
+<link rel="alternate" type="application/json+oembed" href="https://www.youtube.com/oembed?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3D{id}&amp;format=json">"#
         )
         .unwrap();
     }
