@@ -52,7 +52,9 @@ In a custom preview, the author links to the post. X and Bluesky previews also l
 
 Discord allows [3,000 bytes for the whole card and up to ten gallery items](https://docs.discord.com/developers/link-previews/component-embeds). The preview uses the full caption when it fits. Longer posts keep the media and as many complete links as fit, with **Read full post** for the rest. Larger carousels link to the full gallery. To share a particular slide, use a link like `/p/CmUv48DLvxd?i=2`.
 
-The footer shows ❤️ likes, 💬 replies or comments, 🔁 reposts, 🗣️ quotes, 🔖 bookmarks and 👀 views. Large counts are abbreviated. The Open Graph description keeps exact numbers. Zero means the source reported zero. A missing count stays hidden.
+The Discord footer uses a small colour PNG for likes, replies or comments, reposts, quotes, bookmarks and views. Its alt text and the Open Graph description give the exact counts. A missing count stays hidden. Zero means the source reported zero.
+
+The footer gets its own gallery below the post. When the post uses all ten media slots, or a full caption only fits with a smaller footer, the counts appear as text. YouTube keeps its native player.
 
 - X syndication can supply an excerpt in place of a long post. For missing text or counts, the service checks the public post page on X for up to 1.5 seconds. Link cards can supply a preview image. The optional `FXTWITTER_COUNTS=true` setting sends the post ID to `api.fxtwitter.com` only if X still lacks repost, quote, bookmark or view counts. This extra lookup times out after two seconds.
 - Instagram's public embed can include likes, comments and Reel views. The service also checks page metadata if the embed fails.
@@ -93,7 +95,7 @@ PUBLIC_ORIGIN=https://share.example docker compose up -d --build
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `PUBLIC_ORIGIN` | unset | Set your public origin without a path. This updates site metadata and API examples and enables short Instagram gallery URLs. |
+| `PUBLIC_ORIGIN` | unset | Set your public origin without a path. This updates site metadata and API examples and enables colour footers and short Instagram gallery URLs. Without it, the standalone server uses text for counts. |
 | `FXTWITTER_COUNTS` | `false` | Request extra X counts from FxTwitter. |
 | `PORT` | `8080` | Choose the local port that Compose publishes. |
 | `BIND` | `127.0.0.1:8080` | Set the standalone listen address. The container listens on `0.0.0.0:8080` internally. |
@@ -105,6 +107,8 @@ Forward the original path, query and User-Agent. Disable shared HTML caching for
 The public site uses one Rust Worker on Cloudflare. Spelter manages the production deployment. You can deploy a separate instance with Wrangler.
 
 Cloudflare hosts the site and the WebAssembly link parser as [static assets](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/). The form processes pasted links on the visitor's device. Each click, API call, preview request and Instagram gallery redirect uses one Worker request. Clicks and API calls skip provider lookups. A preview needs up to two upstream requests on a cache miss, or three with the optional FxTwitter fallback enabled.
+
+Each footer image fetch adds one Worker request. Its URL encodes the public counts, so the Worker can draw the PNG without a provider request. The image is immutable and cacheable for a year. A new set of counts gets a new URL. The server never proxies video or photo bytes.
 
 The [Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/) stores metadata at each Cloudflare location. Each request has a four-second lookup deadline and a 2 MiB limit per upstream response. The configuration limits CPU time to 20 milliseconds and subrequests to eight per invocation. Check the [plan limits](https://developers.cloudflare.com/workers/platform/limits/) and [pricing](https://developers.cloudflare.com/workers/platform/pricing/) for your account. Remove the `[limits]` block for Workers Free.
 
@@ -130,7 +134,9 @@ npm run dev
 
 ### Deploy your own instance
 
-Change the route in [wrangler.toml](wrangler.toml) to a hostname in your Cloudflare zone. Replace `sharing.sh` in the text files under `assets/` and in [scripts/site-images.sh](scripts/site-images.sh). Run `sh scripts/site-images.sh` with librsvg and Adwaita Sans installed to rebuild the social card and icon. The Worker derives Instagram gallery links from the request origin.
+Change the route in [wrangler.toml](wrangler.toml) to a hostname in your Cloudflare zone. Replace `sharing.sh` in the text files under `assets/` and in [scripts/site-images.sh](scripts/site-images.sh). The Worker derives footer and Instagram gallery URLs from the request origin.
+
+The repository includes the rendered artwork. To change it, run `sh scripts/site-images.sh` with librsvg, ImageMagick and Adwaita Sans installed. This rebuilds the social card, site icon and the mask for [the footer icons and digits](scripts/footer.svg). Bump the footer URL version when changing its appearance so clients fetch a fresh image.
 
 Authenticate with the account that owns the zone. Deployment attaches the custom domain and can change its DNS.
 

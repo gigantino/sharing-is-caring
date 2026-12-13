@@ -8,6 +8,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 mod caption;
 mod discord;
+pub mod footer;
 
 pub fn page(link: &Link, preview: &Preview, origin: Option<&str>) -> String {
     let site = link.post.site();
@@ -141,31 +142,31 @@ pub fn page(link: &Link, preview: &Preview, origin: Option<&str>) -> String {
     html
 }
 
-fn counts_line(post: &Post, counts: &Counts, format: fn(u64, &str, &str) -> String) -> String {
+fn counts_line(post: &Post, counts: &Counts, format: fn(u64, &str) -> String) -> String {
     let (reply, replies) = if matches!(post, Post::Instagram(_) | Post::YouTube(_)) {
         ("comment", "comments")
     } else {
         ("reply", "replies")
     };
     [
-        (counts.likes, "like", "likes", "❤️"),
-        (counts.replies, reply, replies, "💬"),
-        (counts.reposts, "repost", "reposts", "🔁"),
-        (counts.quotes, "quote", "quotes", "🗣️"),
-        (counts.bookmarks, "bookmark", "bookmarks", "🔖"),
-        (counts.views, "view", "views", "👀"),
+        (counts.likes, "like", "likes"),
+        (counts.replies, reply, replies),
+        (counts.reposts, "repost", "reposts"),
+        (counts.quotes, "quote", "quotes"),
+        (counts.bookmarks, "bookmark", "bookmarks"),
+        (counts.views, "view", "views"),
     ]
     .into_iter()
-    .filter_map(|(value, singular, plural, icon)| {
+    .filter_map(|(value, singular, plural)| {
         let n = value?;
         let label = if n == 1 { singular } else { plural };
-        Some(format(n, label, icon))
+        Some(format(n, label))
     })
     .collect::<Vec<_>>()
     .join(" · ")
 }
 
-fn exact(n: u64, label: &str, _: &str) -> String {
+fn exact(n: u64, label: &str) -> String {
     let mut digits = n.to_string();
     let mut pos = digits.len();
     while pos > 3 {

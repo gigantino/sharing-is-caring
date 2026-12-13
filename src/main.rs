@@ -222,8 +222,24 @@ fn router(app: Arc<App>) -> Router {
             post(make_link).layer(DefaultBodyLimit::max(LINK_LIMIT)),
         )
         .route("/media/instagram/{code}/{file}", get(instagram_media))
+        .route("/stats/v1/{file}", get(stats_image))
         .route("/{*link}", get(share))
         .with_state(app)
+}
+
+async fn stats_image(Path(file): Path<String>) -> Result<Response, StatusCode> {
+    let footer = render::footer::Footer::parse(&file).ok_or(StatusCode::NOT_FOUND)?;
+    let png = footer
+        .png()
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            (header::CACHE_CONTROL, render::footer::CACHE_CONTROL),
+        ],
+        png,
+    )
+        .into_response())
 }
 
 async fn make_link(raw: String) -> Result<String, StatusCode> {

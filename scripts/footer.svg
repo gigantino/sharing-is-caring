@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="864" color="white">
+  <!-- One 36px tile per icon, glyph or rounded background. See src/render/footer.rs. -->
+  <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.1">
+    <g transform="translate(1 1) scale(1.42)">
+      <path fill="currentColor" stroke="none" d="M12 21.3C10 19.9 1.4 14.4 1.4 8.3A5.87 5.87 0 0 1 12 4.77 5.87 5.87 0 0 1 22.6 8.3C22.6 14.4 14 19.9 12 21.3Z"/>
+    </g>
+    <g transform="translate(1 37) scale(1.42)">
+      <path d="M11.5 3c5.9 0 10 3.4 10 8.2s-4.2 8.2-9.9 8.2c-1.3 0-2.5-.16-3.65-.51l-5.06 2.3 1.38-4.6C2.77 15.18 2 13.41 2 11.25 2 6.44 5.93 3 11.5 3Z"/>
+    </g>
+    <g transform="translate(1 73) scale(1.42)">
+      <path d="m1.45 8.6 4-4.3 4 4.3M5.45 5v10a3.75 3.75 0 0 0 3.75 3.75h3.05M22.55 15.4l-4 4.3-4-4.3M18.55 19V9a3.75 3.75 0 0 0-3.75-3.75h-3.1"/>
+    </g>
+    <g transform="translate(1 109) scale(1.42)">
+      <path d="M5 4h14a2.5 2.5 0 0 1 2.5 2.5v11A2.5 2.5 0 0 1 19 20H5a2.5 2.5 0 0 1-2.5-2.5v-11A2.5 2.5 0 0 1 5 4Z"/>
+      <path fill="currentColor" stroke="none" d="M7.25 8.7h3.9v3.35c0 2.5-1.4 3.76-3.9 4.15v-1.76c1.23-.39 1.56-.95 1.56-1.88H7.25Zm5.72 0h3.9v3.35c0 2.5-1.4 3.76-3.9 4.15v-1.76c1.23-.39 1.56-.95 1.56-1.88h-1.56Z"/>
+    </g>
+    <g transform="translate(1 145) scale(1.42)">
+      <path d="M5.15 5a2.17 2.17 0 0 1 2.2-2.15h9.3A2.17 2.17 0 0 1 18.85 5v16.1L12 16.8l-6.85 4.3V5Z"/>
+    </g>
+    <g transform="translate(1 181) scale(1.42)">
+      <path stroke-width="2.85" d="M3.3 19.5v-7m5.8 7V4.1m5.8 15.4V8.3m5.8 11.2V13"/>
+    </g>
+  </g>
+  <g font-family="Adwaita Sans" font-size="27.6" font-weight="570">
+    <text x="0" y="244">0</text>
+    <text x="0" y="280">1</text>
+    <text x="0" y="316">2</text>
+    <text x="0" y="352">3</text>
+    <text x="0" y="388">4</text>
+    <text x="0" y="424">5</text>
+    <text x="0" y="460">6</text>
+    <text x="0" y="496">7</text>
+    <text x="0" y="532">8</text>
+    <text x="0" y="568">9</text>
+    <text x="0" y="604">.</text>
+    <text x="0" y="640">K</text>
+    <text x="0" y="676">M</text>
+    <text x="0" y="712">B</text>
+    <text x="0" y="748">T</text>
+    <text x="0" y="784">Q</text>
+    <text x="0" y="820">E</text>
+  </g>
+  <rect y="828" width="36" height="36" rx="17"/>
+</svg>

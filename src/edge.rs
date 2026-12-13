@@ -34,6 +34,30 @@ async fn fetch(mut req: Request, env: Env, ctx: Context) -> Result<Response> {
     }
 
     let origin = &url[..Position::BeforePath];
+    if let Some(file) = url.path().strip_prefix("/stats/v1/") {
+        let Some(footer) = render::footer::Footer::parse(file) else {
+            return Response::error("Unknown footer.", 404);
+        };
+        let key = url[..Position::AfterPath].to_string();
+        let cache = Cache::default();
+        if let Ok(Some(response)) = cache.get(&key, false).await {
+            return Ok(response);
+        }
+        let Ok(bytes) = footer.png() else {
+            return Response::error("Image unavailable.", 500);
+        };
+        let mut response = Response::from_bytes(bytes)?;
+        response.headers_mut().set("Content-Type", "image/png")?;
+        response
+            .headers_mut()
+            .set("Cache-Control", render::footer::CACHE_CONTROL)?;
+        if let Ok(copy) = response.cloned() {
+            ctx.wait_until(async move {
+                let _ = cache.put(key, copy).await;
+            });
+        }
+        return Ok(response);
+    }
     if let Some(path) = url.path().strip_prefix("/media/instagram/") {
         let media = path
             .split_once('/')

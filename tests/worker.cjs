@@ -59,7 +59,7 @@ function discord(html) {
   return component.components
 }
 
-test('Discord shows a linked author, inline video and small counts with no actions', async t => {
+test('Discord keeps the video and the colour footer in separate galleries', async t => {
   const avatar = 'https://pbs.twimg.com/profile_images/sam_normal.jpg'
   const video = 'https://video.twimg.com/clouds.mp4'
   const request = worker(t, () => Response.json({
@@ -74,14 +74,17 @@ test('Discord shows a linked author, inline video and small counts with no actio
   }))
   const html = await (await request('/x.com/sam/status/20?s=19')).text()
   const parts = discord(html)
-  assert.deepEqual(parts.map(p => p.type), [9, 12, 10])
+  assert.deepEqual(parts.map(p => p.type), [9, 12, 12])
   const [section, gallery, footer] = parts
   assert.equal(section.accessory.type, 11)
   assert.equal(section.accessory.media.url, 'https://pbs.twimg.com/profile_images/sam_200x200.jpg')
   assert.equal(section.components[0].content, '## [Sam](https://x.com/sam/status/20)\n-# @sam · X · <t:1797152024:R>')
   assert.equal(section.components[1].content, 'Sky today')
   assert.deepEqual(gallery.items, [{ media: { url: video }, description: 'Clouds above the city' }])
-  assert.equal(footer.content, '-# ❤️ **1.6K** · 💬 **0**')
+  assert.deepEqual(footer.items, [{
+    media: { url: 'https://sharing.sh/stats/v1/1550.0.-.-.-.-.png' },
+    description: '1,550 likes · 0 replies'
+  }])
   assert.match(html, /1,550 likes · 0 replies/)
 })
 
@@ -113,9 +116,36 @@ test('X notes keep their full text, expanded link, card image and counts', async
   const [, body, gallery, footer] = discord(html)
   assert.equal(body.content, note + '<' + url + '>')
   assert.equal(gallery.items[0].media.url, 'https://pbs.twimg.com/card_img/pic.jpg')
-  assert.equal(footer.content, '-# ❤️ **7** · 💬 **5** · 🔁 **3** · 🗣️ **1** · 🔖 **0** · 👀 **1.1K**')
+  assert.deepEqual(footer.items, [{
+    media: { url: 'https://sharing.sh/stats/v1/7.5.3.1.0.1100.png' },
+    description: '7 likes · 5 replies · 3 reposts · 1 quote · 0 bookmarks · 1,100 views'
+  }])
+  const strip = await request(new URL(footer.items[0].media.url).pathname)
+  assert.equal(strip.status, 200)
+  assert.equal(strip.headers.get('Content-Type'), 'image/png')
   await request('/x.com/sam/status/20?s=19')
   assert.deepEqual(calls, ['cdn.syndication.twimg.com', 'x.com'])
+})
+
+test('standalone footer URLs are immutable, small PNGs with no provider requests', async t => {
+  const request = worker(t, () => assert.fail('stats images must never fetch a provider'))
+  const path = '/stats/v1/77.7.1.5.18.3700.png'
+  const first = await request(path, { headers: { 'User-Agent': 'Discord image proxy' } })
+  assert.equal(first.status, 200)
+  assert.equal(first.headers.get('Content-Type'), 'image/png')
+  assert.equal(first.headers.get('Cache-Control'), 'public, max-age=31536000, immutable')
+  const png = Buffer.from(await first.arrayBuffer())
+  assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
+  assert.equal(png.readUInt32BE(16), 576)
+  assert.equal(png.readUInt32BE(20), 68)
+  assert.ok(png.length < 5000)
+  const again = await request(path)
+  assert.deepEqual(Buffer.from(await again.arrayBuffer()), png)
+  const changed = await request('/stats/v1/78.7.1.5.18.3700.png')
+  assert.notDeepEqual(Buffer.from(await changed.arrayBuffer()), png)
+  assert.equal((await request('/stats/v1/1.2.3.png')).status, 404)
+  assert.equal((await request('/stats/v1/-.-.-.-.-.-.png')).status, 404)
+  assert.equal((await request(path, { method: 'POST' })).status, 405)
 })
 
 test('clicks skip providers, aliases share a lookup, and failures are cached', async t => {

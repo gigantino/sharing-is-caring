@@ -64,7 +64,7 @@ fn counts_appear_in_both_previews_only_when_provided() {
     let doc = component_from(&html);
     assert_eq!(
         doc["component"]["components"][2]["content"],
-        "-# ❤️ **12.3M** · 💬 **1** · 👀 **0**"
+        "-# **12.3M** likes · **1** comment · **0** views"
     );
     assert!(!html.contains("reposts"));
     assert_eq!(
@@ -180,7 +180,7 @@ fn long_caption_reserves_room_for_counts_and_all_photos() {
             .unwrap()
             .starts_with("An accessible")
     );
-    assert_eq!(parts[3]["content"], "-# ❤️ **1M**");
+    assert_eq!(parts[3]["content"], "-# **1M** likes");
 }
 
 #[test]
@@ -283,4 +283,55 @@ fn json_and_markdown_escaping_still_leave_room_for_the_last_link() {
         .unwrap();
     assert!(caption.len() > 900);
     assert!(caption.ends_with("\n<https://example.org/a_b#footer>"));
+}
+
+#[test]
+fn the_footer_never_takes_a_slot_from_a_photo() {
+    let link = Link::parse("/p/code").unwrap();
+    let mut p = gallery();
+    p.counts.likes = Some(10);
+    p.counts.replies = Some(0);
+    let render = |p: &Preview| component_from(&page(&link, p, Some("https://s.test")));
+    let doc = render(&p);
+    let parts = doc["component"]["components"].as_array().unwrap();
+    assert_eq!(gallery_items(&doc).as_array().unwrap().len(), 10);
+    assert_eq!(
+        parts.last().unwrap()["content"],
+        "-# **10** likes · **0** comments"
+    );
+    assert!(!doc.to_string().contains("/stats/"));
+    p.media.pop();
+    let doc = render(&p);
+    assert_eq!(gallery_items(&doc).as_array().unwrap().len(), 9);
+    let footer = &doc["component"]["components"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()["items"][0];
+    assert_eq!(
+        footer["media"]["url"],
+        "https://s.test/stats/v1/10.0.-.-.-.-.png"
+    );
+    assert_eq!(footer["description"], "10 likes · 0 comments");
+}
+
+#[test]
+fn full_caption_beats_the_footer_image_on_a_tight_budget() {
+    let link = Link::parse("/x/20").unwrap();
+    let mut p = Preview {
+        title: "Sam".into(),
+        text: "a".into(),
+        counts: Counts {
+            likes: Some(20),
+            ..Counts::default()
+        },
+        ..Preview::default()
+    };
+    // Fill the card to exactly 3,000 bytes with the plain-text footer.
+    let baseline = component_from(&page(&link, &p, None)).to_string().len();
+    p.text.push_str(&"a".repeat(3000 - baseline));
+    let doc = component_from(&page(&link, &p, Some("https://s.test")));
+    let parts = &doc["component"]["components"];
+    assert_eq!(parts[1]["content"].as_str().unwrap().len(), p.text.len());
+    assert_eq!(parts[2]["content"], "-# **20** likes");
 }
