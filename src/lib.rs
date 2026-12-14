@@ -6,27 +6,38 @@ pub mod render;
 #[cfg(target_arch = "wasm32")]
 mod edge;
 
-pub fn needs_preview(user_agent: &str) -> bool {
-    let ua = user_agent.to_ascii_lowercase();
-    [
-        "discordbot",
-        "telegrambot",
-        "slackbot",
-        "whatsapp",
-        "facebookexternalhit",
-        "twitterbot",
-        "linkedinbot",
-        "skypeuripreview",
-        "teamsbot",
-        "signalbot",
-        "redditbot",
-        "matrix.org",
-        "mattermost",
-        "embedly",
-        "bluesky cardyb",
-    ]
-    .iter()
-    .any(|name| ua.contains(name))
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Crawler {
+    Discord,
+    OpenGraph,
+}
+
+impl Crawler {
+    pub fn from_user_agent(user_agent: &str) -> Option<Self> {
+        let ua = user_agent.to_ascii_lowercase();
+        if ua.contains("discordbot") {
+            return Some(Self::Discord);
+        }
+        [
+            "telegrambot",
+            "slackbot",
+            "whatsapp",
+            "facebookexternalhit",
+            "twitterbot",
+            "linkedinbot",
+            "skypeuripreview",
+            "teamsbot",
+            "signalbot",
+            "redditbot",
+            "matrix.org",
+            "mattermost",
+            "embedly",
+            "bluesky cardyb",
+        ]
+        .iter()
+        .any(|name| ua.contains(name))
+        .then_some(Self::OpenGraph)
+    }
 }
 
 pub const PREVIEW_TTL: u64 = 300;

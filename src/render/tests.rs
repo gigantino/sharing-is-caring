@@ -1,6 +1,10 @@
 use super::*;
 use serde_json::Value;
 
+fn page(link: &Link, preview: &Preview, origin: Option<&str>) -> String {
+    super::page(link, preview, origin, Crawler::Discord)
+}
+
 fn gallery() -> Preview {
     Preview {
         title: "Sam </script><script>".into(),
@@ -64,7 +68,7 @@ fn counts_appear_in_both_previews_only_when_provided() {
     let doc = component_from(&html);
     assert_eq!(
         doc["component"]["components"][2]["content"],
-        "-# **12.3M** likes · **1** comment · **0** views"
+        "-# 12.3M likes · 1 comment · 0 views"
     );
     assert!(!html.contains("reposts"));
     assert_eq!(
@@ -180,7 +184,7 @@ fn long_caption_reserves_room_for_counts_and_all_photos() {
             .unwrap()
             .starts_with("An accessible")
     );
-    assert_eq!(parts[3]["content"], "-# **1M** likes");
+    assert_eq!(parts[3]["content"], "-# 1M likes");
 }
 
 #[test]
@@ -286,37 +290,68 @@ fn json_and_markdown_escaping_still_leave_room_for_the_last_link() {
 }
 
 #[test]
-fn the_footer_never_takes_a_slot_from_a_photo() {
+fn counts_are_text_for_every_gallery_size() {
     let link = Link::parse("/p/code").unwrap();
     let mut p = gallery();
     p.counts.likes = Some(10);
     p.counts.replies = Some(0);
-    let render = |p: &Preview| component_from(&page(&link, p, Some("https://s.test")));
-    let doc = render(&p);
-    let parts = doc["component"]["components"].as_array().unwrap();
-    assert_eq!(gallery_items(&doc).as_array().unwrap().len(), 10);
-    assert_eq!(
-        parts.last().unwrap()["content"],
-        "-# **10** likes · **0** comments"
-    );
-    assert!(!doc.to_string().contains("/stats/"));
-    p.media.pop();
-    let doc = render(&p);
-    assert_eq!(gallery_items(&doc).as_array().unwrap().len(), 9);
-    let footer = &doc["component"]["components"]
-        .as_array()
-        .unwrap()
-        .last()
-        .unwrap()["items"][0];
-    assert_eq!(
-        footer["media"]["url"],
-        "https://s.test/stats/v1/10.0.-.-.-.-.png"
-    );
-    assert_eq!(footer["description"], "10 likes · 0 comments");
+    for size in (0..=10).rev() {
+        p.media.truncate(size);
+        let html = page(&link, &p, Some("https://s.test"));
+        let doc = component_from(&html);
+        let parts = doc["component"]["components"].as_array().unwrap();
+        let stats = parts.last().unwrap();
+        assert_eq!(stats["type"], 10);
+        assert_eq!(stats["content"], "-# 10 likes · 0 comments");
+        let items: usize = parts
+            .iter()
+            .filter_map(|p| p["items"].as_array())
+            .map(Vec::len)
+            .sum();
+        assert_eq!(items, size);
+        assert!(!html.contains("/stats/"));
+    }
 }
 
 #[test]
-fn full_caption_beats_the_footer_image_on_a_tight_budget() {
+fn compact_counts_carry_into_the_next_unit() {
+    assert_eq!(compact(999), "999");
+    assert_eq!(compact(1000), "1K");
+    assert_eq!(compact(1550), "1.6K");
+    assert_eq!(compact(999_999), "1M");
+    assert_eq!(compact(u64::MAX), "18.4E");
+}
+
+#[test]
+fn youtube_player_title_keeps_available_counts_within_discords_byte_limit() {
+    let link = Link::parse("/jNQXAC9IVRw?t=5").unwrap();
+    let mut p = Preview {
+        title: "Me at the zoo".into(),
+        ..Preview::default()
+    };
+    let title = |p: &Preview| {
+        let html = page(&link, p, Some("https://s.test"));
+        let field = html
+            .split_once(r#"property="og:title" content=""#)
+            .unwrap()
+            .1;
+        field.split('"').next().unwrap().to_owned()
+    };
+    assert_eq!(title(&p), "Me at the zoo");
+    p.counts.likes = Some(0);
+    assert_eq!(title(&p), "Me at the zoo · 0 likes");
+    p.counts.views = Some(1);
+    assert_eq!(title(&p), "Me at the zoo · 1 view · 0 likes");
+    p.title = "📽️".repeat(12);
+    p.counts.likes = Some(20_183_395);
+    p.counts.views = Some(451_244_441);
+    let shown = title(&p);
+    assert!(shown.len() <= 70);
+    assert!(shown.ends_with("📽️… · 451.2M views · 20.2M likes"));
+}
+
+#[test]
+fn full_caption_and_stats_can_use_the_entire_budget() {
     let link = Link::parse("/x/20").unwrap();
     let mut p = Preview {
         title: "Sam".into(),
@@ -333,5 +368,5 @@ fn full_caption_beats_the_footer_image_on_a_tight_budget() {
     let doc = component_from(&page(&link, &p, Some("https://s.test")));
     let parts = &doc["component"]["components"];
     assert_eq!(parts[1]["content"].as_str().unwrap().len(), p.text.len());
-    assert_eq!(parts[2]["content"], "-# **20** likes");
+    assert_eq!(parts[2]["content"], "-# 20 likes");
 }

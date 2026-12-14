@@ -1,4 +1,5 @@
 use crate::{
+    Crawler,
     link::{Link, Post},
     providers::{Counts, Media, Preview},
 };
@@ -8,9 +9,10 @@ use unicode_segmentation::UnicodeSegmentation;
 
 mod caption;
 mod discord;
-pub mod footer;
 
-pub fn page(link: &Link, preview: &Preview, origin: Option<&str>) -> String {
+const TITLE_BYTES: usize = 70;
+
+pub fn page(link: &Link, preview: &Preview, origin: Option<&str>, crawler: Crawler) -> String {
     let site = link.post.site();
     let accent = match link.post {
         Post::X(_) => 0x1d9bf0,
@@ -37,7 +39,15 @@ pub fn page(link: &Link, preview: &Preview, origin: Option<&str>) -> String {
     if let Some(handle) = &preview.handle {
         write!(name, " ({handle})").unwrap();
     }
-    let title = excerpt(&name, 70, 1);
+    let title = excerpt(&name, TITLE_BYTES, 1);
+    // Discord hides player descriptions. Keep the player and oEmbed channel attribution intact.
+    let player_title = (crawler == Crawler::Discord && matches!(link.post, Post::YouTube(_)))
+        .then(|| counts_line(&link.post, &preview.counts, compact))
+        .filter(|line| !line.is_empty())
+        .map(|line| {
+            let suffix = format!(" · {line}");
+            excerpt(&name, TITLE_BYTES.saturating_sub(suffix.len()), 1) + &suffix
+        });
     let stats = counts_line(&link.post, &preview.counts, exact);
     // Keep room for counts even when the fallback preview crops a long caption.
     let caption = caption::Caption::new(&preview.text);
@@ -65,7 +75,7 @@ pub fn page(link: &Link, preview: &Preview, origin: Option<&str>) -> String {
 <meta name="theme-color" content="#{accent:06x}">
 "##,
         html_escape::encode_text(&title),
-        escape(&title),
+        escape(player_title.as_deref().unwrap_or(&title)),
         escape(&description)
     );
 
@@ -142,38 +152,65 @@ pub fn page(link: &Link, preview: &Preview, origin: Option<&str>) -> String {
     html
 }
 
-fn counts_line(post: &Post, counts: &Counts, format: fn(u64, &str) -> String) -> String {
+fn counts_line(post: &Post, counts: &Counts, number: fn(u64) -> String) -> String {
     let (reply, replies) = if matches!(post, Post::Instagram(_) | Post::YouTube(_)) {
         ("comment", "comments")
     } else {
         ("reply", "replies")
     };
-    [
+    let mut fields = [
         (counts.likes, "like", "likes"),
         (counts.replies, reply, replies),
         (counts.reposts, "repost", "reposts"),
         (counts.quotes, "quote", "quotes"),
         (counts.bookmarks, "bookmark", "bookmarks"),
         (counts.views, "view", "views"),
-    ]
-    .into_iter()
-    .filter_map(|(value, singular, plural)| {
-        let n = value?;
-        let label = if n == 1 { singular } else { plural };
-        Some(format(n, label))
-    })
-    .collect::<Vec<_>>()
-    .join(" · ")
+    ];
+    if matches!(post, Post::YouTube(_)) {
+        fields.rotate_right(1);
+    }
+    fields
+        .into_iter()
+        .filter_map(|(value, singular, plural)| {
+            let n = value?;
+            let label = if n == 1 { singular } else { plural };
+            Some(format!("{} {label}", number(n)))
+        })
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
-fn exact(n: u64, label: &str) -> String {
+fn exact(n: u64) -> String {
     let mut digits = n.to_string();
     let mut pos = digits.len();
     while pos > 3 {
         pos -= 3;
         digits.insert(pos, ',');
     }
-    format!("{digits} {label}")
+    digits
+}
+
+fn compact(n: u64) -> String {
+    if n < 1000 {
+        return format!("{n}");
+    }
+    // Round to one decimal place and carry 1000K into 1M.
+    let mut unit = 1000;
+    let mut suffix = "K";
+    for next in ["M", "B", "T", "Q", "E"] {
+        if n.saturating_add(unit / 20) < unit * 1000 {
+            break;
+        }
+        unit *= 1000;
+        suffix = next;
+    }
+    let tenths = n.saturating_add(unit / 20) / (unit / 10);
+    let whole = tenths / 10;
+    if tenths.is_multiple_of(10) {
+        format!("{whole}{suffix}")
+    } else {
+        format!("{whole}.{}{suffix}", tenths % 10)
+    }
 }
 
 // Limits are UTF-8 bytes. Prefer the last whole word, falling back to whole

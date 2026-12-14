@@ -1,4 +1,6 @@
-use super::{Client, Counts, Media, Preview, Result, dimensions, get_json, http::get_for, size};
+use super::{
+    Client, Counts, Media, Preview, Result, count, dimensions, get_json, http::get_for, size,
+};
 use serde::Deserialize;
 use serde_json::Value;
 use url::Url;
@@ -57,8 +59,8 @@ fn public_details(html: &str, id: &str) -> Option<(Counts, String)> {
     }
     let metadata = &player.microformat["playerMicroformatRenderer"];
     let counts = Counts {
-        likes: metadata["likeCount"].as_str().and_then(|s| s.parse().ok()),
-        views: details["viewCount"].as_str().and_then(|s| s.parse().ok()),
+        likes: count(&metadata["likeCount"]),
+        views: count(&details["viewCount"]).or_else(|| count(&metadata["viewCount"])),
         ..Counts::default()
     };
     Some((
@@ -73,6 +75,17 @@ fn public_details(html: &str, id: &str) -> Option<(Counts, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn falls_back_to_public_microformat_views_without_inventing_hidden_likes() {
+        let html = r#"ytInitialPlayerResponse = {
+            "videoDetails":{"videoId":"jNQXAC9IVRw"},
+            "microformat":{"playerMicroformatRenderer":{"viewCount":1234}}
+        };"#;
+        let (counts, _) = public_details(html, "jNQXAC9IVRw").unwrap();
+        assert_eq!(counts.views, Some(1234));
+        assert_eq!(counts.likes, None);
+    }
 
     #[test]
     fn public_player_counts_belong_to_the_requested_video() {

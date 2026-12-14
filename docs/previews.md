@@ -10,6 +10,10 @@ The [link builder](https://sharing.sh/) gives you a complete URL. [`POST /link`]
 | YouTube | `/jNQXAC9IVRw?t=65` | The YouTube player at 1:05 if the video allows embedding |
 | Bluesky | `/b/bsky.app/3n4dna47nzk2g` | Post text, photos, link cards and video thumbnails |
 
+## What survives shortening
+
+The browser form and API rebuild the link from the post ID, any required account name and the options below. This drops tracking parameters such as `si`, `s`, `igsh`, `cnvx` and `utm_source`. It also drops unrelated options such as YouTube playlists. Opening a link still takes you to the original platform, where its usual cookies and analytics apply.
+
 Keep the query string when you paste a link. The shortener converts `t=1m5s` to `t=65` and `img_index=2` to `i=2`. An X link to a specific attachment keeps the account name, as in `/x/elonmusk/1585341984679469056/v1`.
 
 You can also replace the hostname with `sharing.sh` or paste a full URL after `https://sharing.sh/`. The shortener accepts FixupX, FixVX, FxTwitter, VxTwitter, ddInstagram, uuInstagram and FxBluesky links.
@@ -20,9 +24,9 @@ In browsers with WebMCP, [`create_share_link`](https://sharing.sh/llms.txt) retu
 
 [Discord limits custom previews](https://docs.discord.com/developers/link-previews/component-embeds) to 3,000 bytes and ten gallery items. For longer posts, the server keeps the media and as many complete links as fit. **Read full post** opens the rest. X and Bluesky cards also link to quoted posts when available.
 
-The colour footer abbreviates large counts. Its alt text gives exact numbers. The server omits missing counts and shows zero only when the source reports zero.
+On X, Instagram and Bluesky, Discord shows public counts below the post as text. For example, `610 likes · 27 replies · 20 reposts · 5 quotes · 195 bookmarks · 41.5K views`. Missing counts stay hidden. [X omits views on some posts](https://help.x.com/en/using-x/view-counts), including older ones.
 
-Counts appear as text if the gallery needs all ten slots or the caption needs the space. YouTube uses its own player without a footer.
+[Discord hides the description on video players](https://docs.discord.com/developers/link-previews/overview#preview-layouts), so the YouTube title includes available views and likes. A long title may end in an ellipsis to fit Discord's 70-byte limit. Other chat apps get the original title and exact counts in the description.
 
 ## Where the data comes from
 

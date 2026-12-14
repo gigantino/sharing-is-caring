@@ -1,5 +1,5 @@
 #!/bin/sh
-# Regenerate the site artwork with librsvg, ImageMagick and Adwaita Sans.
+# Regenerate the site artwork with librsvg and Adwaita Sans.
 set -eu
 cd "$(dirname "$0")/../assets"
 
@@ -19,6 +19,3 @@ rsvg-convert -o social.png <<SVG
   </g>
 </svg>
 SVG
-
-# Pack the Discord footer artwork into a single-channel mask for Rust and WebAssembly.
-rsvg-convert ../scripts/footer.svg | magick png:- -alpha extract -depth 8 gray:../src/render/footer.alpha

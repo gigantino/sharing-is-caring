@@ -1,7 +1,6 @@
 use crate::{
-    FAILURE_TTL, LINK_LIMIT, MediaRequest, PREVIEW_TTL,
+    Crawler, FAILURE_TTL, LINK_LIMIT, MediaRequest, PREVIEW_TTL,
     link::{Link, Post},
-    needs_preview,
     providers::{
         self, Preview,
         http::{Client, read_text},
@@ -34,30 +33,6 @@ async fn fetch(mut req: Request, env: Env, ctx: Context) -> Result<Response> {
     }
 
     let origin = &url[..Position::BeforePath];
-    if let Some(file) = url.path().strip_prefix("/stats/v1/") {
-        let Some(footer) = render::footer::Footer::parse(file) else {
-            return Response::error("Unknown footer.", 404);
-        };
-        let key = url[..Position::AfterPath].to_string();
-        let cache = Cache::default();
-        if let Ok(Some(response)) = cache.get(&key, false).await {
-            return Ok(response);
-        }
-        let Ok(bytes) = footer.png() else {
-            return Response::error("Image unavailable.", 500);
-        };
-        let mut response = Response::from_bytes(bytes)?;
-        response.headers_mut().set("Content-Type", "image/png")?;
-        response
-            .headers_mut()
-            .set("Cache-Control", render::footer::CACHE_CONTROL)?;
-        if let Ok(copy) = response.cloned() {
-            ctx.wait_until(async move {
-                let _ = cache.put(key, copy).await;
-            });
-        }
-        return Ok(response);
-    }
     if let Some(path) = url.path().strip_prefix("/media/instagram/") {
         let media = path
             .split_once('/')
@@ -73,14 +48,14 @@ async fn fetch(mut req: Request, env: Env, ctx: Context) -> Result<Response> {
     let Some(link) = Link::parse(&url[Position::BeforePath..]) else {
         return Response::error("Unsupported post URL.", 404);
     };
-    let mut response = if req
+    let mut response = if let Some(crawler) = req
         .headers()
         .get("User-Agent")?
         .as_deref()
-        .is_some_and(needs_preview)
+        .and_then(Crawler::from_user_agent)
         && let Some(data) = lookup(&link.post, origin, &env, &ctx).await
     {
-        Response::from_html(render::page(&link, &data, Some(origin)))?
+        Response::from_html(render::page(&link, &data, Some(origin), crawler))?
     } else {
         redirect(&link.original)?
     };

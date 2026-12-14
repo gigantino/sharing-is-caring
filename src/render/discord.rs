@@ -1,6 +1,5 @@
 use super::caption::{Caption, encoded_len, markdown};
-use super::footer::{Footer, compact};
-use super::{Link, Media, Post, Preview, counts_line, exact, excerpt};
+use super::{Link, Media, Post, Preview, compact, counts_line, excerpt};
 use serde_json::{Value, json};
 
 const MAX_BYTES: usize = 3000;
@@ -16,21 +15,13 @@ pub(super) fn component(
     let mut avatar = preview.avatar.as_deref();
     let mut short_urls = media.len() > 1;
     let mut items = gallery(link, media, origin.filter(|_| short_urls));
-    let stats = counts_line(&link.post, &preview.counts, |n, label| {
-        format!("**{}** {label}", compact(n))
-    });
-    // Keep the footer in its own gallery, never alongside a photo or a video.
-    let mut image = origin.filter(|_| media.len() < 10).and_then(|base| {
-        let url = Footer::new(&preview.counts)?.url(base);
-        let description = counts_line(&link.post, &preview.counts, exact);
-        Some(json!({"type":12, "items":[{"media":{"url":url}, "description":description}]}))
-    });
+    let stats = counts_line(&link.post, &preview.counts, compact);
     let full = caption.full.as_str();
     let full_size = encoded_len(full);
     let mut compact_alt = false;
 
     loop {
-        let render = |text: Option<&str>, avatar: Option<&str>, footer: Option<&Value>| {
+        let render = |text: Option<&str>, avatar: Option<&str>| {
             let mut parts = byline(link, preview, avatar, text);
             if !items.is_empty() {
                 parts.push(json!({"type":12, "items":items}));
@@ -42,9 +33,7 @@ pub(super) fn component(
                     link.original
                 )));
             }
-            if let Some(footer) = footer {
-                parts.push(footer.clone());
-            } else if !stats.is_empty() {
+            if !stats.is_empty() {
                 parts.push(display(format!("-# {stats}")));
             }
             json!({"component":{"type":17, "accent_color":accent, "components":parts}})
@@ -53,17 +42,16 @@ pub(super) fn component(
         };
 
         if !preview.truncated && full_size <= MAX_BYTES {
-            let payload = render((!full.is_empty()).then_some(full), avatar, image.as_ref());
+            let payload = render((!full.is_empty()).then_some(full), avatar);
             if payload.len() <= MAX_BYTES {
                 return Some(payload);
             }
         }
-        let available = MAX_BYTES.saturating_sub(render(Some(""), avatar, image.as_ref()).len());
+        let available = MAX_BYTES.saturating_sub(render(Some(""), avatar).len());
         if avatar.is_some_and(|url| {
             available < 512
                 || url.len() > 350
-                || (!preview.truncated
-                    && full_size + render(Some(""), None, image.as_ref()).len() <= MAX_BYTES)
+                || (!preview.truncated && full_size + render(Some(""), None).len() <= MAX_BYTES)
         }) {
             avatar = None;
             continue;
@@ -95,17 +83,8 @@ pub(super) fn component(
             }
             continue;
         }
-        // Prefer a complete caption or gallery over the decorative strip.
-        if image.is_some()
-            && (available < 512
-                || (!preview.truncated
-                    && full_size + render(Some(""), avatar, None).len() <= MAX_BYTES))
-        {
-            image = None;
-            continue;
-        }
         if let Some(text) = caption.fit(available, &link.original) {
-            let payload = render(Some(&text), avatar, image.as_ref());
+            let payload = render(Some(&text), avatar);
             if payload.len() <= MAX_BYTES {
                 return Some(payload);
             }

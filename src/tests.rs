@@ -200,7 +200,11 @@ async fn discovery_files_use_the_configured_origin_and_example() {
 async fn discord_youtube_previews_use_the_player_at_the_requested_time() {
     let app = Arc::new(App::new(None));
     let video = Post::YouTube("jNQXAC9IVRw".into());
-    app.cache.insert(video, example()).await;
+    let mut data = example().unwrap();
+    let counts = &mut Arc::get_mut(&mut data).unwrap().counts;
+    counts.views = Some(1300);
+    counts.likes = Some(1);
+    app.cache.insert(video, Some(data)).await;
     let path = "/jNQXAC9IVRw?t=5";
     for ua in [
         "Discordbot/2.0",
@@ -216,6 +220,13 @@ async fn discord_youtube_previews_use_the_player_at_the_requested_time() {
             r#"property="og:video:url" content="https://www.youtube.com/embed/jNQXAC9IVRw?start=5""#
         ));
         assert!(!html.contains("discord:component-embed"));
+        if ua == "Slackbot" {
+            assert!(html.contains(r#"property="og:title" content="Test author""#));
+        } else {
+            assert!(
+                html.contains(r#"property="og:title" content="Test author · 1.3K views · 1 like""#)
+            );
+        }
     }
 }
 
@@ -229,25 +240,4 @@ async fn homepage_keeps_agent_links_in_the_head() {
         assert!(!content.contains(path));
     }
     assert!(content.contains("github.com/notes-supply/sharing-is-caring"));
-}
-
-#[tokio::test]
-async fn footer_image_is_cacheable_and_independent_of_post_lookups() {
-    let app = Arc::new(App::new(None));
-    let image = get_path(&app, "/stats/v1/77.7.1.5.18.3700.png", "Discord").await;
-    assert_eq!(image.status(), StatusCode::OK);
-    assert_eq!(image.headers()[header::CONTENT_TYPE], "image/png");
-    assert_eq!(
-        image.headers()[header::CACHE_CONTROL],
-        render::footer::CACHE_CONTROL
-    );
-    let png = to_bytes(image.into_body(), 5000).await.unwrap();
-    assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
-    assert_eq!(app.cache.entry_count(), 0);
-    assert_eq!(
-        get_path(&app, "/stats/v1/hello.png", "Discord")
-            .await
-            .status(),
-        StatusCode::NOT_FOUND
-    );
 }

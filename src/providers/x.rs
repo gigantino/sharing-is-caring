@@ -1,5 +1,6 @@
 use super::{
-    Client, Counts, Media, Preview, Result, cdn_url, dimensions, get_json, http::get_for, web_url,
+    Client, Counts, Media, Preview, Result, cdn_url, count, dimensions, get_json, http::get_for,
+    web_url,
 };
 use crate::link::Link;
 use linkify::{LinkFinder, LinkKind};
@@ -35,6 +36,10 @@ fn missing_counts(counts: &Counts) -> bool {
         || counts.quotes.is_none()
         || counts.bookmarks.is_none()
         || counts.views.is_none()
+}
+
+fn views(post: &Value) -> Option<u64> {
+    count(&post["views"]["count"]).or_else(|| count(&post["view_count"]))
 }
 
 // Syndication can return only the first 280 characters and a note ID.
@@ -80,10 +85,7 @@ fn enrich(preview: &mut Preview, tweet: &Value, post: &Value) {
     c.reposts = counts["retweet_count"].as_u64().or(c.reposts);
     c.quotes = counts["quote_count"].as_u64().or(c.quotes);
     c.bookmarks = counts["bookmark_count"].as_u64().or(c.bookmarks);
-    c.views = post["views"]["count"]
-        .as_str()
-        .and_then(|v| v.parse().ok())
-        .or(c.views);
+    c.views = views(post).or(c.views);
     let note = &post["note_tweet"]["note_tweet_results"]["result"];
     if let Some(full) = note["text"].as_str().filter(|s| !s.trim().is_empty()) {
         preview.text = caption(tweet, full, &note["entity_set"]["urls"]);
@@ -188,7 +190,7 @@ fn supplement(counts: &mut Counts, id: &str, tweet: &Value) {
     counts.reposts = counts.reposts.or(tweet["retweets"].as_u64());
     counts.quotes = counts.quotes.or(tweet["quotes"].as_u64());
     counts.bookmarks = counts.bookmarks.or(tweet["bookmarks"].as_u64());
-    counts.views = counts.views.or(tweet["views"].as_u64());
+    counts.views = counts.views.or_else(|| count(&tweet["views"]));
 }
 
 fn parse(tweet: &Value) -> Option<Preview> {
@@ -261,7 +263,7 @@ fn parse(tweet: &Value) -> Option<Preview> {
             reposts: tweet["retweet_count"].as_u64(),
             quotes: tweet["quote_count"].as_u64(),
             bookmarks: tweet["bookmark_count"].as_u64(),
-            views: tweet["view_count"].as_u64(),
+            views: views(tweet),
         },
         ..Preview::author(user["name"].as_str(), user["screen_name"].as_str()?)
     })
@@ -271,6 +273,20 @@ fn parse(tweet: &Value) -> Option<Preview> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn post_views_can_be_strings_or_numbers_but_never_come_from_attached_media() {
+        let tweet = json!({"user":{"screen_name":"sam"}, "text":"Hi", "view_count":"1024"});
+        let mut p = parse(&tweet).unwrap();
+        assert_eq!(p.counts.views, Some(1024));
+        enrich(&mut p, &tweet, &json!({"views":{"count":1200}}));
+        assert_eq!(p.counts.views, Some(1200));
+        enrich(&mut p, &tweet, &json!({"views":{}}));
+        assert_eq!(p.counts.views, Some(1200));
+        assert_eq!(views(&json!({"views":{"count":"0"}})), Some(0));
+        assert_eq!(views(&json!({"mediaDetails":[{"view_count":123}]})), None);
+        assert_eq!(views(&json!({"views":{"count":"unknown"}})), None);
+    }
 
     #[test]
     fn extra_counts_only_fill_missing_values_for_the_same_post() {

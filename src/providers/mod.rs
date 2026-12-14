@@ -59,6 +59,11 @@ pub struct Counts {
     pub views: Option<u64>,
 }
 
+// X and YouTube both send some counters as decimal strings.
+fn count(value: &Value) -> Option<u64> {
+    value.as_u64().or_else(|| value.as_str()?.parse().ok())
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Media {
     pub image: String,

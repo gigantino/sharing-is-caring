@@ -23,7 +23,7 @@ npm run dev
 
 1. Set the custom domain in [wrangler.toml](../wrangler.toml) to a hostname in your Cloudflare zone. For Workers Free, remove the `[limits]` block.
 2. Replace `sharing.sh` in the text files under [assets](../assets/) and in [scripts/site-images.sh](../scripts/site-images.sh).
-3. Install librsvg, ImageMagick and Adwaita Sans. Run `sh scripts/site-images.sh` to rebuild the social card, site icon and footer artwork.
+3. Install librsvg and Adwaita Sans. Run `sh scripts/site-images.sh` to rebuild the social card and site icon.
 
 Log in and check the account before deploying. Wrangler attaches the domain to your Worker and can change its DNS records.
 
@@ -33,16 +33,16 @@ npx wrangler whoami
 CLOUDFLARE_ACCOUNT_ID="your-account-id" npm run deploy
 ```
 
-[Check the deployment](self-hosting.md#check-a-deployment) with your public URL. The Worker uses the request hostname for footer images and Instagram gallery links.
+[Check the deployment](self-hosting.md#check-a-deployment) with your public URL. The Worker uses the request hostname for Instagram gallery links.
 
 ## Requests and costs
 
 Cloudflare serves the site and WebAssembly parser as [static assets](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/). The browser shortens pasted URLs locally.
 
-Each click, API call, preview request, Instagram gallery redirect or footer image fetch uses one Worker request. Only previews and Instagram gallery redirects need post data. The [Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/) stores metadata at each Cloudflare location.
+Each click, API call, preview request or Instagram gallery redirect uses one Worker request. Only previews and Instagram gallery redirects need post data. The [Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/) stores metadata at each Cloudflare location.
 
 On a cache miss the Worker makes up to two requests to the original platform. The [optional FxTwitter lookup](self-hosting.md#settings) can add a third. The Worker allows four seconds per lookup and two mebibytes per response. [wrangler.toml](../wrangler.toml) sets [limits](https://developers.cloudflare.com/workers/platform/limits/) of 20 milliseconds of CPU time and eight subrequests per invocation.
 
-The original platform serves photos and videos. The Worker draws the footer using the counts in its URL. Clients can cache the image for a year. If you change the [footer artwork](../scripts/footer.svg), update the footer URL version.
+The original platform serves photos and videos. Counts are text in the preview and require no separate image request.
 
 Check requests and CPU time under **Workers & Pages** in the **Metrics** tab. All Workers on the account share the [included usage](https://developers.cloudflare.com/workers/platform/pricing/). On Workers Paid, set [spending alerts](https://developers.cloudflare.com/billing/manage/spend-management/) with **Block usage** off for email only. These alerts cover account-wide Workers overages and exclude the subscription fee.

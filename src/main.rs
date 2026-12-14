@@ -1,5 +1,5 @@
 use sharing_is_caring::{
-    FAILURE_TTL, LINK_LIMIT, MediaRequest, PREVIEW_TTL, link, needs_preview, providers, render,
+    Crawler, FAILURE_TTL, LINK_LIMIT, MediaRequest, PREVIEW_TTL, link, providers, render,
 };
 #[cfg(test)]
 mod tests;
@@ -222,24 +222,8 @@ fn router(app: Arc<App>) -> Router {
             post(make_link).layer(DefaultBodyLimit::max(LINK_LIMIT)),
         )
         .route("/media/instagram/{code}/{file}", get(instagram_media))
-        .route("/stats/v1/{file}", get(stats_image))
         .route("/{*link}", get(share))
         .with_state(app)
-}
-
-async fn stats_image(Path(file): Path<String>) -> Result<Response, StatusCode> {
-    let footer = render::footer::Footer::parse(&file).ok_or(StatusCode::NOT_FOUND)?;
-    let png = footer
-        .png()
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    Ok((
-        [
-            (header::CONTENT_TYPE, "image/png"),
-            (header::CACHE_CONTROL, render::footer::CACHE_CONTROL),
-        ],
-        png,
-    )
-        .into_response())
 }
 
 async fn make_link(raw: String) -> Result<String, StatusCode> {
@@ -257,13 +241,13 @@ async fn share(
     let Some(link) = Link::parse(path) else {
         return (StatusCode::NOT_FOUND, "Unsupported post URL.").into_response();
     };
-    let mut response = if headers
+    let mut response = if let Some(crawler) = headers
         .get(header::USER_AGENT)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(needs_preview)
+        .and_then(Crawler::from_user_agent)
         && let Some(data) = app.lookup(&link.post).await
     {
-        Html(render::page(&link, &data, app.origin.as_deref())).into_response()
+        Html(render::page(&link, &data, app.origin.as_deref(), crawler)).into_response()
     } else {
         Redirect::temporary(&link.original).into_response()
     };
