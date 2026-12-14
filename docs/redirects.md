@@ -2,7 +2,7 @@
 
 ## First click from chat
 
-The link builder keeps the author in X links. `/x/jack/20` opens `https://x.com/jack/status/20` directly. The shorter `/x/20` still works, but X usually redirects again to add the handle. When Discord fetches a preview, sharing.sh can use the author from that response to point the preview title straight to the post, even for an ID-only link.
+The link builder keeps the author in X links. `/x/jack/20` opens `https://x.com/jack/status/20` directly. If you paste a URL like `x.com/i/status/20`, there's no handle to keep. X usually adds it in a second redirect. Discord's preview title can skip that step because the preview already includes the author.
 
 YouTube usually redirects phone browsers from `www.youtube.com` to `m.youtube.com`. We send Android and iOS browsers that identify themselves to the mobile site directly. Other browsers get `www.youtube.com`. Both keep the timestamp. The Discord player URL stays the same.
 

@@ -28,7 +28,7 @@ With this shortcut, `?s=19` is still visible in your message. The preview and re
 
 ## How it works
 
-In `/x/jack/20`, the handle lets X skip a redirect. The post ID alone still works at `/x/20`. Both links contain enough information to open the post without a database lookup.
+Each link contains enough information to open the post without a database lookup. In `/x/jack/20`, keeping `jack` saves a redirect at X.
 
 After you visit [sharing.sh](https://sharing.sh/), a supported browser can open even a brand-new share link without waiting for sharing.sh. [How redirects work and how to measure them](docs/redirects.md)
 
@@ -48,7 +48,7 @@ The response is `/jNQXAC9IVRw?t=5`. Prepend `https://sharing.sh` to get the full
 
 ## Self-hosting
 
-Run `docker compose up --build` or `cargo run --release --locked` and open [localhost:8080](http://127.0.0.1:8080).
+Run `docker compose up --build` or `cargo run --release --locked`, then open `http://127.0.0.1:8080`.
 
 You can [run the Rust server behind a reverse proxy](docs/self-hosting.md) or [deploy a Cloudflare Worker](docs/cloudflare.md). Pushes to `main` deploy sharing.sh with [Spelter](docs/spelter.md).
 

@@ -264,8 +264,8 @@ fn over_budget_captions_keep_distinct_links_and_show_gallery_overflow() {
 }
 
 #[test]
-fn legacy_x_cards_link_to_the_validated_author_and_keep_the_post_id() {
-    let link = Link::parse("/x/20").unwrap();
+fn x_urls_without_a_handle_use_the_preview_author_and_keep_the_post_id() {
+    let link = Link::parse("https://x.com/i/status/20").unwrap();
     let mut preview = Preview {
         title: "@jack".into(),
         text: "Post".into(),

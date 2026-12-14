@@ -136,8 +136,8 @@ test('X notes keep their full text, expanded link, card image and counts', async
     return new Response(`<script>value:${JSON.stringify(data)}</script>`)
   })
   const html = await (await request('/x/20')).text()
-  const [, body, gallery, footer] = discord(html)
-  assert.ok(discord(html)[0].content.includes('(https://x.com/sam/status/20)'))
+  const [header, body, gallery, footer] = discord(html)
+  assert.ok(header.content.includes('(https://x.com/sam/status/20)'))
   assert.ok(html.includes('property="og:url" content="https://x.com/sam/status/20"'))
   assert.equal(body.content, note + '<' + url + '>')
   assert.equal(gallery.items[0].media.url, 'https://pbs.twimg.com/card_img/pic.jpg')
@@ -294,7 +294,7 @@ test('Discord and Slack share one YouTube lookup and get separate timestamped pl
   assert.deepEqual(calls.sort(), ['/oembed', '/watch'])
 })
 
-test('the published API examples work without any provider requests', async t => {
+test('the README and API examples shorten and redirect without provider requests', async t => {
   const request = worker(t, () => assert.fail('shortening should not fetch the post'))
   const spec = JSON.parse(readFileSync('assets/openapi.json', 'utf8'))
   const operation = spec.paths['/link'].post
@@ -303,12 +303,19 @@ test('the published API examples work without any provider requests', async t =>
   for (const [, input, path] of guide.matchAll(/^\| `(https:\/\/[^`]+)` \| `(\/[^`]+)` \|$/gm)) {
     examples.push([input, path])
   }
-  assert.equal(examples.length, 5)
+  const readme = readFileSync('README.md', 'utf8')
+  for (const [, input, path] of readme.matchAll(/^\| `(https:\/\/[^`]+)` \| \[.*?\]\(https:\/\/sharing\.sh(\/[^)]+)\)/gm)) {
+    examples.push([input, path])
+  }
+  assert.equal(examples.length, 9)
   for (const [body, path] of examples) {
     const response = await request('/link', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body })
     assert.equal(response.status, 200)
     assert.match(response.headers.get('Content-Type'), /^text\/plain/)
     assert.equal(await response.text(), path)
+    const click = await request(path, { headers: { 'User-Agent': 'Mozilla' } })
+    assert.equal(click.status, 307, path)
+    assert.match(click.headers.get('Location'), /^https:\/\//)
   }
 })
 
