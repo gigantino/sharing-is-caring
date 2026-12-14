@@ -1,6 +1,6 @@
 # Cloudflare Workers
 
-[sharing.sh](https://sharing.sh/) runs on one Rust Worker. We deploy it with Spelter. Use Wrangler to deploy a separate instance on your domain.
+Use Wrangler to deploy your own copy on Cloudflare. For the production site at [sharing.sh](https://sharing.sh/), see [how we deploy with Spelter](spelter.md).
 
 ## Build and test
 
