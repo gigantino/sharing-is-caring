@@ -47,7 +47,7 @@ On X, Instagram and Bluesky, Discord shows public counts below the post as text.
 - **YouTube** supplies the title and thumbnail through oEmbed. The server also checks the watch page for a description, likes and views. If that takes longer than 1.8 seconds, the player still works without counts.
 - **Bluesky** publishes posts, attachments and counts through its public API.
 
-Browsers get an HTTP 307 redirect. Chat crawlers get HTML with Open Graph tags. The original platforms serve all photos and videos.
+Browsers follow a [local or server redirect](redirects.md). Chat crawlers get HTML with Open Graph tags. The original platforms serve all photos and videos.
 
 Share only public URLs. The path identifies the post and may appear in server logs.
 

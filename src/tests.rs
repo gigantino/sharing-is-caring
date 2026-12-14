@@ -44,6 +44,10 @@ async fn people_skip_lookups_and_bots_get_shared_metadata() {
         "https://x.com/jack/status/20"
     );
     assert_eq!(response.headers()[header::VARY], "User-Agent");
+    assert_eq!(
+        response.headers()[header::CACHE_CONTROL],
+        "private, max-age=86400"
+    );
     assert!(!app.cache.contains_key(&key));
 
     app.cache.insert(key, example()).await;
@@ -98,6 +102,7 @@ async fn unavailable_post_falls_back_to_original_and_unknown_hosts_fail() {
     app.cache.insert(Post::Instagram("abc".into()), None).await;
     let response = get_path(&app, "/reel/abc?igsh=discard", "Discordbot").await;
     assert_eq!(response.status(), StatusCode::TEMPORARY_REDIRECT);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
     assert_eq!(
         response.headers()[header::LOCATION],
         "https://www.instagram.com/reel/abc/"

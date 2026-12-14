@@ -29,6 +29,9 @@ def verify():
             raise SystemExit(f"{path} returned different bytes")
         if location and response.getheader("Location") != location:
             raise SystemExit(f"{path} returned a different redirect")
+        if location and (response.getheader("Cache-Control") != "private, max-age=86400"
+                         or "user-agent" not in response.getheader("Vary", "").lower()):
+            raise SystemExit(f"{path} has the wrong redirect cache policy")
         if mime and response.headers.get_content_type() != mime:
             raise SystemExit(f"{path} returned the wrong content type")
         return data

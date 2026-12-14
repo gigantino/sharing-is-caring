@@ -8,6 +8,12 @@ pub fn shorten(input: &str) -> Option<String> {
     Link::parse(input).map(|link| link.share_path)
 }
 
+/// Resolve the same path in a browser service worker and on the server.
+#[cfg_attr(feature = "browser", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn destination(path: &str) -> Option<String> {
+    Link::parse(path).map(|link| link.original)
+}
+
 /// Only fields that change the upstream response belong in the cache key.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum Post {
@@ -69,7 +75,7 @@ impl Link {
             && !path.starts_with("statuses/")
             && let Some(languages) = targets(prefix)
         {
-            let mut link = Self::source(&format!("/{path}"))?;
+            let mut link = Self::source(&input[1 + prefix.len()..])?;
             link.share_path
                 .insert_str(0, &format!("/{}", prefix.to_ascii_lowercase()));
             link.languages = languages;
@@ -79,15 +85,19 @@ impl Link {
     }
 
     fn source(input: &str) -> Option<Self> {
-        let url = if let Some(rest) = input.strip_prefix('/') {
-            let path = rest.split('?').next()?.trim_end_matches('/');
-            let segments = path.split('/').collect::<Vec<_>>();
-            // Match the replaced-domain form without treating unknown domains as post handles.
-            match segments.as_slice() {
-                [host, ..] if host.contains('.') || host.ends_with(':') => {
-                    return Self::parse(rest);
+        if let Some(rest) = input.strip_prefix('/') {
+            let (rest_path, fragment) = rest
+                .split_once('#')
+                .map_or((rest, None), |(p, f)| (p, Some(f)));
+            let (path, params) = rest_path.split_once('?').unwrap_or((rest_path, ""));
+            let segments = path.trim_end_matches('/').split('/').collect::<Vec<_>>();
+            // Match known hosts and compact paths directly. Full URLs and unusual
+            // spellings still go through URL normalization and host validation.
+            return match segments.as_slice() {
+                [host, tail @ ..] if host.contains('.') || host.ends_with(':') => {
+                    Self::platform(host, tail, params, fragment).or_else(|| Self::source(rest))
                 }
-                ["x", id] => return Self::x(&["status", id]),
+                ["x", id] => Self::x(&["status", id]),
                 ["x", user, id, suffix] => {
                     let (kind, n) = suffix.split_at_checked(1)?;
                     let kind = match kind {
@@ -95,26 +105,25 @@ impl Link {
                         "v" => "video",
                         _ => return None,
                     };
-                    return Self::x(&[user, "status", id, kind, n]);
+                    Self::x(&[user, "status", id, kind, n])
                 }
-                ["b", actor, key] if actor.contains('.') || actor.starts_with("did:plc:") => {
-                    return Self::bluesky(&["profile", actor, "post", key]);
-                }
-                ["r", _] => Url::parse(&format!("https://instagram.com/reel/{}", &rest[2..])),
+                ["b", actor, key] => Self::bluesky(&["profile", actor, "post", key]),
+                ["r", code] => Self::instagram(&["reel", code], params),
                 ["watch"] | ["shorts" | "live" | "embed", _] => {
-                    Url::parse(&format!("https://youtube.com{input}"))
+                    Self::youtube("youtube.com", &segments, params, fragment)
                 }
-                [id] if video_id(id) => Url::parse(&format!("https://youtu.be{input}")),
-                ["profile", _, "post", _] => Url::parse(&format!("https://bsky.app{input}")),
+                [id] if video_id(id) => Self::youtube("youtu.be", &segments, params, fragment),
+                ["profile", _, "post", _] => Self::bluesky(&segments),
                 [_, "status" | "statuses", _, ..] | ["i", "web", "status", _] | ["status", _] => {
-                    Url::parse(&format!("https://x.com{input}"))
+                    Self::x(&segments)
                 }
                 ["p" | "reel" | "reels" | "tv", _] | [_, "p" | "reel" | "reels" | "tv", _] => {
-                    Url::parse(&format!("https://instagram.com{input}"))
+                    Self::instagram(&segments, params)
                 }
-                _ => return None,
-            }
-        } else if input.split('/').next()?.ends_with(':') {
+                _ => None,
+            };
+        }
+        let url = if input.split('/').next()?.ends_with(':') {
             Url::parse(input)
         } else {
             Url::parse(&format!("https://{input}"))
@@ -127,24 +136,34 @@ impl Link {
         {
             return None;
         }
-        let host = url.domain()?;
-        let host = host.strip_prefix("www.").unwrap_or(host);
         let path = url
             .path()
             .trim_end_matches('/')
             .strip_prefix('/')?
             .split('/')
             .collect::<Vec<_>>();
+        Self::platform(
+            url.domain()?,
+            &path,
+            url.query().unwrap_or_default(),
+            url.fragment(),
+        )
+    }
+
+    fn platform(host: &str, path: &[&str], params: &str, fragment: Option<&str>) -> Option<Self> {
+        let host = host.strip_prefix("www.").unwrap_or(host);
         match host {
             "x.com" | "twitter.com" | "mobile.twitter.com" | "mobile.x.com" | "fixupx.com"
-            | "fixvx.com" | "vxtwitter.com" | "fxtwitter.com" => Self::x(&path),
-            "instagram.com" | "ddinstagram.com" | "uuinstagram.com" => Self::instagram(&path, &url),
+            | "fixvx.com" | "vxtwitter.com" | "fxtwitter.com" => Self::x(path),
+            "instagram.com" | "ddinstagram.com" | "uuinstagram.com" => {
+                Self::instagram(path, params)
+            }
             "youtube.com"
             | "youtu.be"
             | "m.youtube.com"
             | "music.youtube.com"
-            | "youtube-nocookie.com" => Self::youtube(host, &path, &url),
-            "bsky.app" | "fxbsky.app" => Self::bluesky(&path),
+            | "youtube-nocookie.com" => Self::youtube(host, path, params, fragment),
+            "bsky.app" | "fxbsky.app" => Self::bluesky(path),
             _ => None,
         }
     }
@@ -190,7 +209,7 @@ impl Link {
         })
     }
 
-    fn instagram(path: &[&str], url: &Url) -> Option<Self> {
+    fn instagram(path: &[&str], params: &str) -> Option<Self> {
         let (kind, code) = match path {
             [kind, code] => (*kind, *code),
             [user, kind, code] if handle(user, 30, "._") => (*kind, *code),
@@ -208,7 +227,7 @@ impl Link {
         let short_kind = if kind == "reel" { "r" } else { kind };
         let mut share_path = format!("/{short_kind}/{code}");
         let mut media_index = None;
-        if let Some(number) = query(url, "img_index").or_else(|| query(url, "i")) {
+        if let Some(number) = query(params, "img_index").or_else(|| query(params, "i")) {
             let n = index(&number, 20)?;
             media_index = Some(n - 1);
             original.push_str(&format!("?img_index={n}"));
@@ -224,11 +243,11 @@ impl Link {
         })
     }
 
-    fn youtube(host: &str, path: &[&str], url: &Url) -> Option<Self> {
+    fn youtube(host: &str, path: &[&str], params: &str, fragment: Option<&str>) -> Option<Self> {
         let id = match (host, path) {
             ("youtu.be", [id]) => id.to_string(),
             ("youtu.be", _) => return None,
-            (_, ["watch"]) => query(url, "v")?,
+            (_, ["watch"]) => query(params, "v")?,
             (_, ["shorts" | "live" | "embed", id]) => id.to_string(),
             _ => return None,
         };
@@ -237,9 +256,9 @@ impl Link {
         }
         let mut original = format!("https://www.youtube.com/watch?v={id}");
         let mut share_path = format!("/{id}");
-        let start_seconds = query(url, "t")
-            .or_else(|| query(url, "start"))
-            .or_else(|| url.fragment()?.strip_prefix("t=").map(String::from))
+        let start_seconds = query(params, "t")
+            .or_else(|| query(params, "start"))
+            .or_else(|| fragment?.strip_prefix("t=").map(String::from))
             .and_then(|v| timestamp(&v))
             .filter(|&t| t > 0);
         if let Some(t) = start_seconds {
@@ -294,8 +313,8 @@ fn targets(prefix: &str) -> Option<Vec<Language>> {
     (first != second && parts.next().is_none()).then(|| vec![first, second])
 }
 
-fn query(url: &Url, key: &str) -> Option<String> {
-    url.query_pairs()
+fn query(params: &str, key: &str) -> Option<String> {
+    url::form_urlencoded::parse(params.as_bytes())
         .find(|(k, _)| k == key)
         .map(|(_, v)| v.into_owned())
 }

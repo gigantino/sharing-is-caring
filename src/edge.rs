@@ -32,15 +32,22 @@ mod runtime {
             http::{Client, read_text},
             translation::{self, Translations},
         },
-        render,
+        render, share_cache_control,
     };
-    use url::Position;
     use worker::{Cache, Context, Method, Request, Response, Result};
 
     impl spelter_worker::Fetch for Sharing {
         async fn fetch(&self, mut req: Request, ctx: Context) -> Result<Response> {
-            let url = req.url()?;
-            if url.path() == "/link" {
+            // workerd has serialized the URL already. Keep the query for start
+            // times and gallery selections without parsing the whole URL again.
+            let url = req.inner().url();
+            let Some((_, rest)) = url.split_once("://") else {
+                return Response::error("Invalid URL.", 400);
+            };
+            let start = url.len() - rest.len() + rest.find('/').unwrap_or(rest.len());
+            let (origin, path_and_query) = url.split_at(start);
+            let path = path_and_query.split('?').next().unwrap_or_default();
+            if path == "/link" {
                 if req.method() != Method::Post {
                     return Response::error("Use POST.", 405);
                 }
@@ -59,8 +66,7 @@ mod runtime {
                 return Response::error("Use GET or HEAD.", 405);
             }
 
-            let origin = &url[..Position::BeforePath];
-            if let Some(path) = url.path().strip_prefix("/media/instagram/") {
+            if let Some(path) = path.strip_prefix("/media/instagram/") {
                 let media = path
                     .split_once('/')
                     .and_then(|(code, file)| MediaRequest::parse(code, file));
@@ -72,14 +78,15 @@ mod runtime {
                 }
                 return Response::error("Media unavailable.", 404);
             }
-            let Some(link) = Link::parse(&url[Position::BeforePath..]) else {
+            let Some(link) = Link::parse(path_and_query) else {
                 return Response::error("Unsupported post URL.", 404);
             };
-            let mut response = if let Some(crawler) = req
+            let crawler = req
                 .headers()
                 .get("User-Agent")?
                 .as_deref()
-                .and_then(Crawler::from_user_agent)
+                .and_then(Crawler::from_user_agent);
+            let mut response = if let Some(crawler) = crawler
                 && let Some(data) = self.lookup(&link.post, origin, &ctx).await
             {
                 let translations = translations(&link, &data, origin, &ctx).await;
@@ -94,7 +101,9 @@ mod runtime {
                 redirect(&link.original)?
             };
             response.headers_mut().set("Vary", "User-Agent")?;
-            response.headers_mut().set("Cache-Control", "no-store")?;
+            response
+                .headers_mut()
+                .set("Cache-Control", share_cache_control(crawler))?;
             Ok(response)
         }
     }

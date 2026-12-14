@@ -1,11 +1,13 @@
-use sharing_is_caring::{Crawler, LINK_LIMIT, MediaRequest, link, preview_ttl, providers, render};
+use sharing_is_caring::{
+    Crawler, LINK_LIMIT, MediaRequest, link, preview_ttl, providers, render, share_cache_control,
+};
 #[cfg(test)]
 mod tests;
 
 use axum::{
     Router,
     extract::{DefaultBodyLimit, OriginalUri, Path, State},
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{Html, IntoResponse, Redirect, Response},
     routing::{get, post},
 };
@@ -267,10 +269,11 @@ async fn share(
     let Some(link) = Link::parse(path) else {
         return (StatusCode::NOT_FOUND, "Unsupported post URL.").into_response();
     };
-    let mut response = if let Some(crawler) = headers
+    let crawler = headers
         .get(header::USER_AGENT)
         .and_then(|v| v.to_str().ok())
-        .and_then(Crawler::from_user_agent)
+        .and_then(Crawler::from_user_agent);
+    let mut response = if let Some(crawler) = crawler
         && let Some(data) = app.lookup(&link.post).await
     {
         let translations = app.translate(&link, &data).await;
@@ -287,10 +290,11 @@ async fn share(
     };
     response
         .headers_mut()
-        .insert(header::VARY, "User-Agent".parse().unwrap());
-    response
-        .headers_mut()
-        .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+        .insert(header::VARY, HeaderValue::from_static("User-Agent"));
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static(share_cache_control(crawler)),
+    );
     response
 }
 

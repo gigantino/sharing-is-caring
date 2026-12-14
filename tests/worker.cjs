@@ -159,6 +159,7 @@ test('clicks skip providers, aliases share a lookup, and failures are cached', a
   const human = { headers: { 'User-Agent': 'Mozilla/5.0' } }
   const click = await request('/x.com/jack/status/20?ref=discard', human)
   assert.equal(click.status, 307)
+  assert.equal(click.headers.get('Cache-Control'), 'private, max-age=86400')
   assert.equal(click.headers.get('Location'), 'https://x.com/jack/status/20')
   assert.equal((await request('/example.org/a')).status, 404)
   assert.equal((await request('/link', { method: 'POST', body: 'x'.repeat(4097) })).status, 413)
@@ -177,7 +178,9 @@ test('clicks skip providers, aliases share a lookup, and failures are cached', a
   assert.match(html, /https:\/\/x.com\/jack\/status\/20/)
   assert.doesNotMatch(html, /discard/)
   assert.equal((await request('/x/20', human)).status, 307)
-  assert.equal((await request('/x/21')).status, 307)
+  const unavailable = await request('/x/21')
+  assert.equal(unavailable.status, 307)
+  assert.equal(unavailable.headers.get('Cache-Control'), 'no-store')
   assert.equal((await request('/x/21')).status, 307)
   assert.deepEqual(calls, ['cdn.syndication.twimg.com/20', 'cdn.syndication.twimg.com/21'])
 })
@@ -237,7 +240,7 @@ test('people go straight to YouTube without any metadata requests', async t => {
     assert.equal(response.status, 307)
     assert.equal(response.headers.get('Location'), 'https://www.youtube.com/watch?v=jNQXAC9IVRw' + suffix)
     assert.equal(response.headers.get('Vary'), 'User-Agent')
-    assert.equal(response.headers.get('Cache-Control'), 'no-store')
+    assert.equal(response.headers.get('Cache-Control'), 'private, max-age=86400')
     assert.equal(await response.text(), '')
   }
 })
@@ -447,4 +450,63 @@ test('translation preserves a timestamped YouTube player and the channel name', 
   assert.match(html, /og:description" content="jawed/)
   assert.ok(html.includes('property="og:video:url" content="https://www.youtube.com/embed/jNQXAC9IVRw?start=5"'))
   assert.doesNotMatch(html, /discord:component-embed/)
+})
+
+test('the service worker resolves new navigation URLs locally with the same targets as the edge', async t => {
+  const edge = worker(t, () => assert.fail('clicks must skip providers'))
+  const origin = 'https://sharing.sh'
+  let onFetch, stored, reads = 0
+  globalThis.self = {
+    location: new URL(origin),
+    addEventListener(type, handler) {
+      assert.equal(type, 'fetch')
+      onFetch = handler
+    }
+  }
+  globalThis.caches = {
+    async match(path, options) {
+      assert.equal(path, '/pkg/links_bg.wasm')
+      assert.equal(options.cacheName, 'sharing-parser')
+      reads++
+      return stored
+    }
+  }
+  t.after(() => {
+    delete globalThis.self
+    delete globalThis.caches
+  })
+  const network = t.mock.method(globalThis, 'fetch', async () => new Response('fallback'))
+  await import('../assets/redirect.js')
+  function open(path, overrides = {}) {
+    let response
+    const request = { url: origin + path, method: 'GET', mode: 'navigate', ...overrides }
+    onFetch({ request, respondWith(promise) { response = promise } })
+    return response
+  }
+  assert.equal(open('/'), undefined)
+  assert.equal(open('/media/instagram/abc/1.jpg'), undefined)
+  assert.equal(open('/x/20', { mode: 'cors' }), undefined)
+  assert.equal(open('/link', { method: 'POST' }), undefined)
+  assert.equal(open('/x/20', { url: 'https://example.org/x/20' }), undefined)
+  assert.equal(reads, 0)
+  assert.equal(await (await open('/x/20')).text(), 'fallback')
+  stored = new Response(await readFile('assets/pkg/links_bg.wasm'), {
+    headers: { 'Content-Type': 'application/wasm' }
+  })
+  for (const path of [
+    '/x/20', '/sv,es/x.com/jack/status/20?s=19', '/x/sam/123/v1',
+    '/sv/jNQXAC9IVRw?t=5', '/https://youtu.be/jNQXAC9IVRw?si=a&t=1m5s',
+    '/b/bsky.app/3n4dna47nzk2g', '/p/CmUv48DLvxd?i=2',
+    '/www.instagram.com/reel/Dg4LBFxBQFx/?cnvx=discard'
+  ]) {
+    const local = await open(path)
+    const remote = await edge(path, { headers: { 'User-Agent': 'Mozilla' } })
+    assert.equal(local.status, 307)
+    assert.equal(remote.status, 307)
+    assert.equal(local.headers.get('Location'), remote.headers.get('Location'), path)
+  }
+  assert.equal(reads, 2)
+  assert.equal(network.mock.callCount(), 1)
+  assert.equal(await (await open('/example.org/a')).text(), 'fallback')
+  assert.equal(network.mock.callCount(), 2)
 })

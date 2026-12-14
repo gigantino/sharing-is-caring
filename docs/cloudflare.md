@@ -39,7 +39,7 @@ CLOUDFLARE_ACCOUNT_ID="your-account-id" npm run deploy
 
 Cloudflare serves the site and WebAssembly parser as [static assets](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/). The browser shortens pasted URLs locally.
 
-Each click, API call, preview request or Instagram gallery redirect uses one Worker request. Only previews and Instagram gallery redirects need post data. The [Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/) stores metadata at each Cloudflare location.
+Each click that reaches the Worker, API call, preview request or Instagram gallery redirect uses one Worker request. [Local redirects](redirects.md) skip the Worker. Only previews and Instagram gallery redirects need post data. The [Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/) stores metadata at each Cloudflare location.
 
 On a cache miss the Worker makes up to two requests to the original platform. The [optional FxTwitter lookup](self-hosting.md#settings) can add a third. The Worker allows four seconds per post lookup and two mebibytes per response.
 

@@ -30,6 +30,8 @@ With this shortcut, `?s=19` is still visible in your message. The preview and re
 
 The `20` in `/x/20` is the post ID. The server can reconstruct the destination from the link alone, so there's no database of short codes.
 
+After you visit [sharing.sh](https://sharing.sh/), a supported browser can open even a brand-new share link without waiting for sharing.sh. [How redirects work and how to measure them](docs/redirects.md)
+
 When a chat app asks for a preview, the server fetches the caption, media links and public counts. The original platform serves the photos and videos. [See what Discord shows for each platform](docs/previews.md).
 
 ## API

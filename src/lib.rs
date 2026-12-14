@@ -6,6 +6,16 @@ pub mod edge;
 pub mod providers;
 pub mod render;
 
+// Only the visitor's browser may reuse a deterministic redirect. Crawlers
+// must be able to retry a missing preview as soon as the source recovers.
+pub fn share_cache_control(crawler: Option<Crawler>) -> &'static str {
+    if crawler.is_some() {
+        "no-store"
+    } else {
+        "private, max-age=86400"
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Crawler {
     Discord,
