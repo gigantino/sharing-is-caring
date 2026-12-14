@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Read-only checks against production. Pass --previews to include external providers."""
 import argparse
+import hashlib
 import http.client
+from pathlib import Path
 
 
 def verify():
@@ -24,6 +26,24 @@ def verify():
             raise SystemExit(f"{path} returned the wrong content type")
         return data
 
+    expected = (Path(__file__).resolve().parents[1] / "assets/index.html").read_bytes()
+    # Report response metadata only. An error document may contain user data.
+    for agent in (None, "Spelter"):
+        headers = {"Accept-Encoding": "identity", "Cache-Control": "no-cache"}
+        if agent:
+            headers["User-Agent"] = agent
+        client.request("GET", "/", headers=headers)
+        response = client.getresponse()
+        data = response.read()
+        digest = hashlib.sha256(data).hexdigest()
+        print(f"Homepage HTTP {response.status}, {response.headers.get_content_type()}, "
+              f"{len(data)} bytes, SHA-256 {digest}, "
+              f"cache {response.getheader('CF-Cache-Status')}, "
+              f"edge {response.getheader('CF-Ray', '').split('-')[-1]}, "
+              f"challenge {response.getheader('CF-Mitigated')}, "
+              f"analytics {b'static.cloudflareinsights.com/beacon' in data}")
+        if agent and (response.status != 200 or data != expected):
+            raise SystemExit(f"Expected {len(expected)} homepage bytes, SHA-256 {hashlib.sha256(expected).hexdigest()}")
     check("/healthz", 200, expected=b"ok\n")
     check("/x.com/jack/status/20?ref=discard", 307, location="https://x.com/jack/status/20")
     check("/link", 200, body="https://youtu.be/jNQXAC9IVRw?si=discard&t=5", expected=b"/jNQXAC9IVRw?t=5")

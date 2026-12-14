@@ -71,6 +71,10 @@ cargo spelter outputs --stage prod
 python3 scripts/verify.py --previews
 ```
 
+To run a public check from GitHub without deployment credentials, choose
+**Run workflow** in Sharing and select **Check the live site without building
+or deploying**. It compares the homepage with the selected revision.
+
 Expect `unchanged` for both resources after a matching deploy. The live
 check tests health, redirects, URL shortening and errors. The optional
 `--previews` requests check X and YouTube crawler metadata for Discord
