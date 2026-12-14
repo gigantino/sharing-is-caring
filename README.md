@@ -13,6 +13,8 @@ The shortener runs in your browser. It strips tracking parameters like `si`, `s`
 
 The YouTube link plays *Me at the zoo* from 0:05 in Discord. The Instagram link picks the second photo in the carousel.
 
+Choose **Translate preview** to show the caption or YouTube title in one or two languages. You can also add the language codes yourself. [sharing.sh/sv,es/x/20](https://sharing.sh/sv,es/x/20) shows Swedish and Spanish in chat and opens the original post on X. [How translation works](docs/previews.md#translations)
+
 ## Already pasted the link in chat?
 
 Insert `sharing.sh/` after `https://`.

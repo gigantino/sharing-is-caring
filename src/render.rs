@@ -1,6 +1,6 @@
 use crate::{
     Crawler,
-    link::{Link, Post},
+    link::{Language, Link, Post},
     providers::{Counts, Media, Preview},
 };
 use html_escape::encode_double_quoted_attribute as escape;
@@ -10,9 +10,17 @@ use unicode_segmentation::UnicodeSegmentation;
 mod caption;
 mod discord;
 
+pub(crate) use caption::translation_source;
+
 const TITLE_BYTES: usize = 70;
 
-pub fn page(link: &Link, preview: &Preview, origin: Option<&str>, crawler: Crawler) -> String {
+pub fn page(
+    link: &Link,
+    preview: &Preview,
+    origin: Option<&str>,
+    crawler: Crawler,
+    translations: &[Option<String>],
+) -> String {
     let site = link.post.site();
     let accent = match link.post {
         Post::X(_) => 0x1d9bf0,
@@ -39,20 +47,31 @@ pub fn page(link: &Link, preview: &Preview, origin: Option<&str>, crawler: Crawl
     if let Some(handle) = &preview.handle {
         write!(name, " ({handle})").unwrap();
     }
-    let title = excerpt(&name, TITLE_BYTES, 1);
+    let youtube = matches!(link.post, Post::YouTube(_));
+    let versions: Vec<_> = link
+        .languages
+        .iter()
+        .zip(translations)
+        .filter_map(|(lang, text)| Some((*lang, text.as_deref()?)))
+        .collect();
+    let video_titles = if youtube { versions.as_slice() } else { &[] };
+    let title = card_title(&name, video_titles, TITLE_BYTES);
     // Discord hides player descriptions. Keep the player and oEmbed channel attribution intact.
     let player_title = (crawler == Crawler::Discord && matches!(link.post, Post::YouTube(_)))
         .then(|| counts_line(&link.post, &preview.counts, compact))
         .filter(|line| !line.is_empty())
         .map(|line| {
             let suffix = format!(" · {line}");
-            excerpt(&name, TITLE_BYTES.saturating_sub(suffix.len()), 1) + &suffix
+            card_title(
+                &name,
+                video_titles,
+                TITLE_BYTES.saturating_sub(suffix.len()),
+            ) + &suffix
         });
     let stats = counts_line(&link.post, &preview.counts, exact);
     // Keep room for counts even when the fallback preview crops a long caption.
-    let caption = caption::Caption::new(&preview.text);
-    let mut description =
-        caption.open_graph(350usize.saturating_sub(stats.len() + 2), preview.truncated);
+    let caption = caption::Captions::new(preview, if youtube { &[] } else { &versions });
+    let mut description = caption.open_graph(350usize.saturating_sub(stats.len() + 2));
     if !stats.is_empty() {
         if !description.is_empty() {
             description.push_str("\n\n");
@@ -150,6 +169,21 @@ pub fn page(link: &Link, preview: &Preview, origin: Option<&str>, crawler: Crawl
     )
     .unwrap();
     html
+}
+
+fn card_title(name: &str, versions: &[(Language, &str)], budget: usize) -> String {
+    if versions.is_empty() {
+        return excerpt(name, budget, 1);
+    }
+    let per_title = budget.saturating_sub(" · ".len() * (versions.len() - 1)) / versions.len();
+    versions
+        .iter()
+        .map(|(lang, title)| {
+            let label = lang.code.to_ascii_uppercase();
+            format!("{label} {}", excerpt(title, per_title.saturating_sub(3), 1))
+        })
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 fn counts_line(post: &Post, counts: &Counts, number: fn(u64) -> String) -> String {

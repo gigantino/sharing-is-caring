@@ -20,7 +20,7 @@ async fn the_application_supplies_its_worker_to_another_stack() {
     assert_eq!(props["name"], doc["outputs"]["worker"]);
     assert_eq!(props["vars"]["FXTWITTER_COUNTS"], "false");
     assert_eq!(props["cpu_ms"], 20);
-    assert_eq!(props["subrequests"], 8);
+    assert_eq!(props["subrequests"], 9);
 }
 
 #[tokio::test]

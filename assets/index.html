@@ -75,6 +75,20 @@
     button[type=submit] { background: var(--violet); padding: 14px 22px; color: white; white-space: nowrap }
     button[type=submit]:hover { background: #4034be }
     svg { width: 1.1em; height: 1.1em; flex: none }
+    .tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 4px }
+    #translate { font-size: .92rem; padding: 8px; color: var(--muted); white-space: nowrap }
+    #translate:hover, #translate.active { background: #e4e6ff; color: #4034be }
+    #translate .arrow { width: .85em }
+    dialog { color: var(--ink); width: min(390px, 94vw); text-align: left; padding: 24px; border: 2px solid; border-radius: 20px; box-shadow: 0 5px var(--ink) }
+    dialog::backdrop { background: #16153855 }
+    dialog h2 { margin: 0 0 6px; font-size: 1.45rem; letter-spacing: -.04em }
+    dialog p { font-size: .92rem; text-wrap: pretty; margin: 0 0 20px }
+    dialog label { display: block; margin-top: 16px; font-weight: 650; font-size: .9rem }
+    dialog select { display: block; font: inherit; font-size: 1rem; color: var(--ink); background: white; border: 1px solid #acacca; border-radius: 10px; padding: 11px; margin-top: 4px; width: 100% }
+    dialog select:disabled { opacity: .5 }
+    dialog footer { margin-top: 24px; display: flex; justify-content: space-between }
+    dialog button { padding: 10px 14px; color: var(--violet) }
+    #apply { background: var(--violet); color: white; min-width: 90px }
     output { display: block; min-height: 1lh; font-size: .92rem; color: var(--violet); font-weight: 600 }
     output.error { color: #a42c46 }
     .examples { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 6px; color: var(--muted); margin: 6px auto 0; font-size: .9rem }
@@ -95,6 +109,7 @@
       .examples { gap: 0 2px }
       .examples span { width: 100% }
       .examples button { padding: 10px 6px; font-size: .84rem }
+      .tools { flex-direction: column; gap: 0 }
     }
   </style>
 </head>
@@ -110,7 +125,24 @@
         Copy link
       </button>
     </form>
-    <output role="status" aria-atomic="true"></output>
+    <div class="tools">
+      <button id="translate" type="button" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5h12M8 2v3M12 5c-1 6-5 10-10 12M5 9c1 3 3 5 6 6M12 22l5-12 5 12M14 18h6"/></svg>
+        <span>Translate preview</span>
+        <svg class="arrow" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m2 4 4 4 4-4"/></svg>
+      </button>
+      <output role="status" aria-atomic="true"></output>
+    </div>
+    <dialog aria-labelledby="dialog-title" closedby="any">
+      <h2 id="dialog-title">Translate preview</h2>
+      <p>Choose up to two languages. When a chat loads the preview, Google Translate gets the public caption or video title. The link still opens the original.</p>
+      <label>First language<select id="first"><option value="">Original language</option></select></label>
+      <label>Second language<select id="second" disabled><option value="">None</option></select></label>
+      <footer>
+        <button id="reset" type="button">Use original</button>
+        <button id="apply" type="button">Done</button>
+      </footer>
+    </dialog>
     <div class="examples">
       <span>Try an example</span>
       <button data-link="https://x.com/jack/status/20">
@@ -140,11 +172,12 @@
     </a>
   </main>
   <script type="module">
-    import { registerShareTool, shareLink } from '/share.js?v=3'
+    import { linkLanguages, registerShareTool, shareLink } from '/share.js?v=4'
 
     const field = document.querySelector('input')
     const status = document.querySelector('output')
-    const prefix = location.host + '/'
+    let languages = []
+    let prefix = location.host + '/'
     const scheme = location.protocol + '//'
     const prefixText = document.querySelector('#prefix code')
     prefixText.textContent = prefix
@@ -166,7 +199,70 @@
       status.classList.toggle('error', error)
       status.textContent = message
     }
-    field.oninput = () => report()
+    const picker = document.querySelector('dialog')
+    const translate = document.querySelector('#translate')
+    const first = document.querySelector('#first')
+    const second = document.querySelector('#second')
+    const names = Intl.DisplayNames && new Intl.DisplayNames(['en'], { type: 'language' })
+    function selectLanguages(codes) {
+      languages = codes
+      prefix = location.host + '/' + (codes.length ? codes.join(',') + '/' : '')
+      prefixText.textContent = prefix
+      translate.classList.toggle('active', !!codes.length)
+      translate.querySelector('span').textContent = codes.length
+        ? codes.map(code => names?.of(code) ?? code.toUpperCase()).join(' + ') : 'Translate preview'
+    }
+    function syncSecond() {
+      second.disabled = !first.value
+      if (!first.value || first.value === second.value) second.value = ''
+      for (const option of second.options) option.disabled = !!option.value && option.value === first.value
+    }
+    first.onchange = syncSecond
+    translate.onclick = async () => {
+      if (first.options.length === 1) {
+        try {
+          const response = await fetch('/languages.txt')
+          if (!response.ok) throw new Error()
+          const options = (await response.text()).trim().split('\n').map(line => {
+            const code = line.slice(0, 2)
+            const native = line.slice(3)
+            const name = names?.of(code) ?? native
+            return [code, name === native ? name : name + ' · ' + native]
+          })
+          if (first.options.length === 1) {
+            for (const [code, name] of options) {
+              first.add(new Option(name, code))
+              second.add(new Option(name, code))
+            }
+          }
+        } catch {
+          return report('Could not load languages.', true)
+        }
+      }
+      first.value = languages[0] || ''
+      second.value = languages[1] || ''
+      syncSecond()
+      picker.showModal()
+    }
+    function apply(codes) {
+      selectLanguages(codes)
+      picker.close()
+      report()
+      if (field.value.startsWith(location.origin + '/')) {
+        const raw = field.value
+        shareLink(raw, location.origin, codes).then(link => {
+          if (link && field.value === raw && codes === languages) field.value = link
+        }).catch(() => report('Could not update the link.', true))
+      }
+    }
+    document.querySelector('#apply').onclick = () => apply([first.value, second.value].filter(Boolean))
+    document.querySelector('#reset').onclick = () => apply([])
+    field.oninput = () => {
+      report()
+      if (field.value.trim().startsWith(location.origin + '/')) {
+        selectLanguages(linkLanguages(field.value, location.origin))
+      }
+    }
     document.querySelectorAll('[data-link]').forEach(button => {
       button.onclick = () => {
         field.value = button.dataset.link
@@ -180,8 +276,9 @@
       const raw = field.value.trim()
       report()
       try {
-        const link = await shareLink(raw, location.origin)
-        if (field.value.trim() !== raw) return
+        const selection = languages
+        const link = await shareLink(raw, location.origin, selection)
+        if (field.value.trim() !== raw || languages !== selection) return
         if (!link) return report('Use a link from a site below.', true)
         field.value = link
         try {

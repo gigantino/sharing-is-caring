@@ -16,7 +16,7 @@ impl Sharing {
             .assets("assets")
             .browser(BrowserWasm::new("sharing-links", "pkg/links").feature("browser"))
             .cpu_ms(20)
-            .subrequests(8)
+            .subrequests(9)
     }
 }
 
@@ -30,6 +30,7 @@ mod runtime {
         providers::{
             self, Preview,
             http::{Client, read_text},
+            translation::{self, Translations},
         },
         render,
     };
@@ -81,7 +82,14 @@ mod runtime {
                 .and_then(Crawler::from_user_agent)
                 && let Some(data) = self.lookup(&link.post, origin, &ctx).await
             {
-                Response::from_html(render::page(&link, &data, Some(origin), crawler))?
+                let translations = translations(&link, &data, origin, &ctx).await;
+                Response::from_html(render::page(
+                    &link,
+                    &data,
+                    Some(origin),
+                    crawler,
+                    &translations,
+                ))?
             } else {
                 redirect(&link.original)?
             };
@@ -89,6 +97,36 @@ mod runtime {
             response.headers_mut().set("Cache-Control", "no-store")?;
             Ok(response)
         }
+    }
+
+    async fn translations(
+        link: &Link,
+        preview: &Preview,
+        origin: &str,
+        ctx: &Context,
+    ) -> Translations {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let Some(request) = translation::Request::new(link, preview) else {
+            return vec![];
+        };
+        // One cache read and write for the pair keeps both languages within the request budget.
+        let mut digest = DefaultHasher::new();
+        request.hash(&mut digest);
+        let key = format!("{origin}/translations/{:016x}", digest.finish());
+        let cache = Cache::open("translations-v1".into()).await;
+        if let Ok(Some(mut response)) = cache.get(&key, false).await
+            && let Ok(entry) = response.json::<Translations>().await
+        {
+            return entry;
+        }
+        let entry = request.fetch(&Client::for_lookup()).await;
+        let ttl = if entry.iter().all(Option::is_some) {
+            3600
+        } else {
+            60
+        };
+        store(cache, key, &entry, ttl, ctx);
+        entry
     }
 
     fn redirect(target: &str) -> Result<Response> {
@@ -117,15 +155,19 @@ mod runtime {
                 .await
                 .ok();
             let ttl = preview_ttl(post, entry.as_ref());
-            let response = Response::builder()
-                .with_header("Cache-Control", &format!("public, max-age={ttl}"))
-                .and_then(|builder| builder.from_json(&entry));
-            if let Ok(response) = response {
-                ctx.wait_until(async move {
-                    let _ = cache.put(key, response).await;
-                });
-            }
+            store(cache, key, &entry, ttl, ctx);
             entry
+        }
+    }
+
+    fn store(cache: Cache, key: String, entry: &impl serde::Serialize, ttl: u64, ctx: &Context) {
+        let response = Response::builder()
+            .with_header("Cache-Control", &format!("public, max-age={ttl}"))
+            .and_then(|builder| builder.from_json(entry));
+        if let Ok(response) = response {
+            ctx.wait_until(async move {
+                let _ = cache.put(key, response).await;
+            });
         }
     }
 }

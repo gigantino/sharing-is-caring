@@ -14,7 +14,7 @@ watch_dir = ["src", "links/src", "spelter.rs"]
 
 [limits]
 cpu_ms = 20
-subrequests = 8
+subrequests = 9
 
 [vars]
 FXTWITTER_COUNTS = "false"

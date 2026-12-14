@@ -319,6 +319,8 @@ test('the WebMCP tool returns a full URL and accepts an existing share link', as
   const result = await tool.execute({ url: 'https://youtu.be/jNQXAC9IVRw?t=1m5s' })
   assert.deepEqual(result, { url: origin + '/jNQXAC9IVRw?t=65' })
   assert.deepEqual(await tool.execute(result), result)
+  assert.deepEqual(await tool.execute({ ...result, languages: ['sv', 'es'] }),
+    { url: origin + '/sv,es/jNQXAC9IVRw?t=65' })
   await assert.rejects(tool.execute({ url: 'https://example.org/' }), /Unsupported/)
 })
 
@@ -347,4 +349,102 @@ test('YouTube keeps the share domain and timestamp for full, shortened and prefi
   assert.equal(await shareLink('https://bsky.app/profile/a.test/post/xyz', origin), origin + '/b/a.test/xyz')
   assert.equal(await shareLink('https://example.org/jNQXAC9IVRw', origin), undefined)
   assert.ok(calls.every(url => url.pathname.endsWith('/links_bg.wasm')))
+})
+
+test('translation prefixes follow the language picker and can be changed or removed', async t => {
+  serveBrowserParser(t)
+  const { shareLink, linkLanguages } = await import('../assets/share.js')
+  const origin = 'https://sharing.sh'
+  const original = 'https://youtu.be/jNQXAC9IVRw?si=discard&t=5s'
+  const pair = await shareLink(original, origin, ['sv', 'es'])
+  assert.equal(pair, origin + '/sv,es/jNQXAC9IVRw?t=5')
+  assert.deepEqual(linkLanguages(pair, origin), ['sv', 'es'])
+  assert.equal(await shareLink(pair, origin), pair)
+  assert.equal(await shareLink(pair, origin, ['de']), origin + '/de/jNQXAC9IVRw?t=5')
+  assert.equal(await shareLink(pair, origin, []), origin + '/jNQXAC9IVRw?t=5')
+  assert.deepEqual(linkLanguages(origin + '/sv/status/20', origin), [])
+  assert.equal(await shareLink(origin + '/p/ABC', origin, ['xx']), undefined)
+  for (const bad of [['en','en'], ['xx'], ['sv','es','ja'], ['x/20']]) {
+    assert.equal(await shareLink(original, origin, bad), undefined)
+  }
+  for (const line of readFileSync('assets/languages.txt', 'utf8').trim().split('\n')) {
+    const code = line.slice(0, 2)
+    assert.equal(await shareLink('x.com/a/status/20', origin, [code]), origin + '/' + code + '/x/20')
+  }
+})
+
+test('bilingual previews share the media and preserve links, handles and the original redirect', async t => {
+  const calls = []
+  const request = worker(t, req => {
+    const u = new URL(req.url)
+    calls.push(u.hostname)
+    if (u.hostname === 'cdn.syndication.twimg.com') return Response.json({
+      user: { screen_name: 'sam' }, favorite_count: 7, text: 'Hi @sam https://example.org/a_b?t=5',
+      mediaDetails: [{ media_url_https: 'https://pbs.twimg.com/clouds.jpg' }]
+    })
+    assert.equal(u.hostname, 'translate.googleapis.com')
+    assert.equal(u.searchParams.get('q'), 'Hi [0] [1]')
+    assert.equal(u.searchParams.get('sl'), 'auto')
+    const greeting = u.searchParams.get('tl') === 'sv' ? 'Hej ' : 'Hola '
+    return Response.json([[[greeting], ['[0] [1]']], null, 'en'])
+  })
+  const input = '/sv,es/x.com/sam/status/20?s=19'
+  const path = await (await request('/link', { method: 'POST', body: input })).text()
+  assert.equal(path, '/sv,es/x/20')
+  const click = await request(input, { headers: { 'User-Agent': 'Mozilla' } })
+  assert.equal(click.headers.get('Location'), 'https://x.com/sam/status/20')
+  assert.deepEqual(calls, [])
+  const original = await (await request('/x/20')).text()
+  assert.deepEqual(calls, ['cdn.syndication.twimg.com'])
+  const html = await (await request(path)).text()
+  const [, body, gallery, counts] = discord(html)
+  assert.ok(body.content.includes('Svenska\nHej @sam <https://example.org/a_b?t=5>'))
+  assert.ok(body.content.includes('Español\nHola @sam <https://example.org/a_b?t=5>'))
+  assert.ok(body.content.indexOf('Svenska') < body.content.indexOf('Español'))
+  assert.equal(gallery.items.length, 1)
+  assert.equal(counts.content, '-# 7 likes')
+  const slack = await (await request(path, { headers: { 'User-Agent': 'Slackbot' } })).text()
+  assert.match(slack, /property="og:description" content="[^"]*Hej[^"]*Hola/)
+  assert.equal(await (await request('/x/20')).text(), original)
+  assert.deepEqual(calls, ['cdn.syndication.twimg.com', 'translate.googleapis.com', 'translate.googleapis.com'])
+})
+
+test('a failed translation keeps the other language or falls back to the original', async t => {
+  const request = worker(t, req => {
+    const u = new URL(req.url)
+    if (u.hostname === 'cdn.syndication.twimg.com') return Response.json({
+      user: { screen_name: 'jack' }, text: 'A new post'
+    })
+    if (u.searchParams.get('tl') === 'es') return Response.json([[['Una nueva publicación']], null, 'en'])
+    if (u.searchParams.get('tl') === 'en') return Response.json([[['Reworded by Google']], null, 'en'])
+    return new Response(null, { status: 429 })
+  })
+  const original = await (await request('/x/20')).text()
+  assert.equal(await (await request('/sv/x/20')).text(), original)
+  const partial = await (await request('/sv,es/x/20')).text()
+  assert.match(partial, /Español\nUna nueva publicación/)
+  assert.doesNotMatch(partial, /Svenska/)
+  const pair = await (await request('/en,es/x/20')).text()
+  assert.match(pair, /Original · English\nA new post/)
+  assert.match(pair, /Español\nUna nueva publicación/)
+  assert.doesNotMatch(pair, /Reworded by Google/)
+})
+
+test('translation preserves a timestamped YouTube player and the channel name', async t => {
+  const request = worker(t, req => {
+    const u = new URL(req.url)
+    if (u.hostname === 'translate.googleapis.com') {
+      assert.equal(u.searchParams.get('q'), 'Me at the zoo')
+      return Response.json([[[u.searchParams.get('tl') === 'sv' ? 'Jag på zoo' : 'Yo en el zoo']]])
+    }
+    if (u.pathname === '/oembed') return Response.json({
+      title: 'Me at the zoo', author_name: 'jawed', thumbnail_url: 'https://i.ytimg.com/thumbnail.jpg'
+    })
+    return new Response('ytInitialPlayerResponse = {"videoDetails":{"videoId":"jNQXAC9IVRw","viewCount":"321"}};')
+  })
+  const html = await (await request('/sv,es/jNQXAC9IVRw?t=5')).text()
+  assert.match(html, /og:title" content="SV Jag på zoo · ES Yo en el zoo · 321 views"/)
+  assert.match(html, /og:description" content="jawed/)
+  assert.ok(html.includes('property="og:video:url" content="https://www.youtube.com/embed/jNQXAC9IVRw?start=5"'))
+  assert.doesNotMatch(html, /discord:component-embed/)
 })

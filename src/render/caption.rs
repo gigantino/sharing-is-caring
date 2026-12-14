@@ -1,8 +1,115 @@
-use super::excerpt;
+use super::{Language, Preview, excerpt};
 use linkify::{LinkFinder, LinkKind};
 use serde_json::json;
+use std::borrow::Cow;
 
-pub(super) struct Caption<'a> {
+const SOURCE_BYTES: usize = 2000;
+const SOURCE_LINES: usize = 64;
+
+fn needs_excerpt(text: &str) -> bool {
+    text.len() > SOURCE_BYTES || text.lines().count() > SOURCE_LINES
+}
+
+pub(crate) fn translation_source(text: &str) -> String {
+    let text = text.trim();
+    if needs_excerpt(text) {
+        Caption::new(text).excerpt_with_links(SOURCE_BYTES, SOURCE_LINES)
+    } else {
+        text.to_owned()
+    }
+}
+
+pub(super) struct Captions<'a> {
+    entries: Vec<(String, Caption<'a>)>,
+    pub truncated: bool,
+}
+
+impl<'a> Captions<'a> {
+    pub fn new(preview: &'a Preview, versions: &[(Language, &'a str)]) -> Self {
+        let entries = if versions.is_empty() {
+            vec![(String::new(), Caption::new(&preview.text))]
+        } else {
+            versions
+                .iter()
+                .map(|(lang, text)| {
+                    let kind = if *text == preview.text.trim() {
+                        "Original"
+                    } else {
+                        "Translated"
+                    };
+                    (format!("{kind} · {}", lang.name), Caption::new(text))
+                })
+                .collect()
+        };
+        let truncated =
+            preview.truncated || (!versions.is_empty() && needs_excerpt(preview.text.trim()));
+        Self { entries, truncated }
+    }
+
+    pub fn full(&self) -> Cow<'_, str> {
+        if self.entries[0].0.is_empty() {
+            return Cow::Borrowed(&self.entries[0].1.full);
+        }
+        Cow::Owned(
+            self.entries
+                .iter()
+                .map(|(label, caption)| format!("-# {label}\n{}", caption.full))
+                .collect::<Vec<_>>()
+                .join("\n\n"),
+        )
+    }
+
+    // Reserve room for both languages even if the first translation alone would fill the card.
+    pub fn open_graph(&self, budget: usize) -> String {
+        let share = budget.saturating_sub(2 * (self.entries.len() - 1)) / self.entries.len();
+        self.entries
+            .iter()
+            .map(|(label, caption)| {
+                let mut section = if label.is_empty() {
+                    String::new()
+                } else {
+                    format!("{label}\n")
+                };
+                let room = share.saturating_sub(section.len());
+                let lines = if self.entries.len() > 1 { 7 } else { 18 };
+                if !self.truncated
+                    && caption.raw.len() <= room
+                    && caption.raw.lines().count() <= lines
+                {
+                    section.push_str(caption.raw);
+                } else {
+                    section.push_str(&caption.excerpt_with_links(room, lines));
+                }
+                section
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n")
+    }
+
+    pub fn fit(&self, budget: usize, original: &str) -> Option<String> {
+        let share = budget.checked_sub(4 * (self.entries.len() - 1))? / self.entries.len();
+        let mut sections = Vec::new();
+        let mut linked = false;
+        for (label, caption) in &self.entries {
+            let mut section = if label.is_empty() {
+                String::new()
+            } else {
+                format!("-# {label}\n")
+            };
+            let room = share.checked_sub(encoded_len(&section))?;
+            if !self.truncated && encoded_len(&caption.full) <= room {
+                section.push_str(&caption.full);
+            } else {
+                section.push_str(&caption.fit(room, (!linked).then_some(original))?);
+                linked = true;
+            }
+            sections.push(section);
+        }
+        Some(sections.join("\n\n"))
+    }
+}
+
+struct Caption<'a> {
     raw: &'a str,
     pub full: String,
     prose: String,
@@ -47,12 +154,8 @@ impl<'a> Caption<'a> {
         }
     }
 
-    pub fn open_graph(&self, budget: usize, truncated: bool) -> String {
-        if !truncated && self.raw.len() <= budget && self.raw.lines().count() <= 18 {
-            return self.raw.into();
-        }
+    fn excerpt_with_links(&self, budget: usize, mut lines: usize) -> String {
         let mut tail = String::new();
-        let mut lines = 18;
         for url in &self.links {
             if lines > 1 && tail.len() + 1 + url.len() + 80 <= budget {
                 tail.push('\n');
@@ -68,8 +171,9 @@ impl<'a> Caption<'a> {
         format!("{}…{tail}", text.trim_end_matches('…'))
     }
 
-    pub fn fit(&self, budget: usize, original: &str) -> Option<String> {
-        let mut tail = format!("… [Read full post]({original})");
+    fn fit(&self, budget: usize, original: Option<&str>) -> Option<String> {
+        let mut tail =
+            original.map_or_else(|| "…".into(), |url| format!("… [Read full post]({url})"));
         let mut room = budget.checked_sub(encoded_len(&tail))?;
         for url in &self.links {
             let line = format!("\n<{url}>");

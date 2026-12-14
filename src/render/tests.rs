@@ -2,7 +2,7 @@ use super::*;
 use serde_json::Value;
 
 fn page(link: &Link, preview: &Preview, origin: Option<&str>) -> String {
-    super::page(link, preview, origin, Crawler::Discord)
+    super::page(link, preview, origin, Crawler::Discord, &[])
 }
 
 fn gallery() -> Preview {
@@ -92,6 +92,36 @@ fn fits_ten_items_with_short_urls_and_escapes_markup() {
         items[9]["media"]["url"],
         "https://s.test/media/instagram/code/9.jpg"
     );
+}
+
+#[test]
+fn long_bilingual_captions_keep_both_languages_links_and_the_gallery() {
+    let mut preview = gallery();
+    let url = "https://example.org/a_b?t=5&lang=en";
+    preview.text = format!("{} {url}", "See this. ".repeat(350));
+    let source = translation_source(&preview.text);
+    assert!(source.len() <= 2000 && source.ends_with(url));
+    let versions = [
+        Some(source.replace("See this.", "Titta här.")),
+        Some(source.replace("See this.", "Mira esto.")),
+    ];
+    let link = Link::parse("/sv,es/p/code").unwrap();
+    let html = super::page(
+        &link,
+        &preview,
+        Some("https://s.test"),
+        Crawler::Discord,
+        &versions,
+    );
+    let doc = component_from(&html);
+    let body = doc["component"]["components"][1]["content"]
+        .as_str()
+        .unwrap();
+    assert!(body.contains("Svenska\nTitta här."));
+    assert!(body.contains("Español\nMira esto."));
+    assert!(body.contains(&format!("<{url}>")));
+    assert_eq!(body.matches("Read full post").count(), 1);
+    assert_eq!(gallery_items(&doc).as_array().unwrap().len(), 10);
 }
 
 #[test]

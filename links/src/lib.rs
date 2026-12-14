@@ -28,8 +28,25 @@ impl Post {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub struct Language {
+    pub code: &'static str,
+    pub name: &'static str,
+}
+
+impl Language {
+    pub fn parse(code: &str) -> Option<Self> {
+        include_str!("../../assets/languages.txt")
+            .lines()
+            .filter_map(|line| line.split_once(' '))
+            .find(|(key, _)| key.eq_ignore_ascii_case(code))
+            .map(|(code, name)| Self { code, name })
+    }
+}
+
 #[derive(Debug)]
 pub struct Link {
+    pub languages: Vec<Language>,
     pub post: Post,
     pub original: String,
     pub share_path: String,
@@ -44,6 +61,24 @@ impl Link {
         if input.len() > LINK_LIMIT || input.contains(['\\', '\r', '\n', '\t']) {
             return None;
         }
+        // The language prefix belongs to the share link, never the source URL.
+        // Keep /sv/status/20 valid for an X account named "sv".
+        if let Some((prefix, path)) = input.strip_prefix('/').and_then(|s| s.split_once('/'))
+            && (prefix.len() == 2 || prefix.contains(','))
+            && !path.starts_with("status/")
+            && !path.starts_with("statuses/")
+            && let Some(languages) = targets(prefix)
+        {
+            let mut link = Self::source(&format!("/{path}"))?;
+            link.share_path
+                .insert_str(0, &format!("/{}", prefix.to_ascii_lowercase()));
+            link.languages = languages;
+            return Some(link);
+        }
+        Self::source(input)
+    }
+
+    fn source(input: &str) -> Option<Self> {
         let url = if let Some(rest) = input.strip_prefix('/') {
             let path = rest.split('?').next()?.trim_end_matches('/');
             let segments = path.split('/').collect::<Vec<_>>();
@@ -146,6 +181,7 @@ impl Link {
             _ => return None,
         };
         Some(Self {
+            languages: Vec::new(),
             post: Post::X(id.into()),
             original,
             share_path,
@@ -179,6 +215,7 @@ impl Link {
             share_path.push_str(&format!("?i={n}"));
         }
         Some(Self {
+            languages: Vec::new(),
             post: Post::Instagram(code.into()),
             original,
             share_path,
@@ -210,6 +247,7 @@ impl Link {
             share_path.push_str(&format!("?t={t}"));
         }
         Some(Self {
+            languages: Vec::new(),
             post: Post::YouTube(id),
             original,
             share_path,
@@ -233,6 +271,7 @@ impl Link {
         let original = format!("https://bsky.app/profile/{actor}/post/{key}");
         let share_path = format!("/b/{actor}/{key}");
         Some(Self {
+            languages: Vec::new(),
             post: Post::Bluesky {
                 actor,
                 key: key.to_string(),
@@ -243,6 +282,16 @@ impl Link {
             start_seconds: None,
         })
     }
+}
+
+fn targets(prefix: &str) -> Option<Vec<Language>> {
+    let mut parts = prefix.split(',');
+    let first = Language::parse(parts.next()?)?;
+    let Some(other) = parts.next() else {
+        return Some(vec![first]);
+    };
+    let second = Language::parse(other)?;
+    (first != second && parts.next().is_none()).then(|| vec![first, second])
 }
 
 fn query(url: &Url, key: &str) -> Option<String> {
@@ -288,6 +337,42 @@ fn timestamp(s: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn translation_only_changes_the_share_path() {
+        for (input, short) in [
+            ("/sv,es/x.com/jack/status/20?s=19", "/sv,es/x/20"),
+            (
+                "/SV/https://youtu.be/jNQXAC9IVRw?si=a&t=5",
+                "/sv/jNQXAC9IVRw?t=5",
+            ),
+            ("/en/instagram.com/p/abc/?img_index=2", "/en/p/abc?i=2"),
+            (
+                "/ja,fr/bsky.app/profile/a.test/post/key",
+                "/ja,fr/b/a.test/key",
+            ),
+        ] {
+            let translated = Link::parse(input).unwrap();
+            assert_eq!(translated.share_path, short);
+            let again = Link::parse(short).unwrap();
+            let original = Link::parse(&input[input[1..].find('/').unwrap() + 1..]).unwrap();
+            assert_eq!(translated.languages, again.languages);
+            assert_eq!(translated.post, original.post);
+            assert_eq!(translated.original, original.original);
+            assert_eq!(translated.media_index, original.media_index);
+            assert_eq!(translated.start_seconds, original.start_seconds);
+        }
+        assert!(Link::parse("/sv/status/20").unwrap().languages.is_empty());
+        for path in [
+            "/xx/x/20",
+            "/fr,fr/x/20",
+            "/en,it,fr/x/20",
+            "/fr/xx/20",
+            "/fr/example.org/test",
+        ] {
+            assert!(Link::parse(path).is_none(), "{path}");
+        }
+    }
 
     #[test]
     fn canonical_links_round_trip() {

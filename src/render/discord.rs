@@ -1,4 +1,4 @@
-use super::caption::{Caption, encoded_len, markdown};
+use super::caption::{Captions, encoded_len, markdown};
 use super::{Link, Media, Post, Preview, compact, counts_line, excerpt};
 use serde_json::{Value, json};
 
@@ -10,13 +10,14 @@ pub(super) fn component(
     media: &[(usize, &Media)],
     origin: Option<&str>,
     accent: u32,
-    caption: &Caption,
+    caption: &Captions,
 ) -> Option<String> {
     let mut avatar = preview.avatar.as_deref();
     let mut short_urls = media.len() > 1;
     let mut items = gallery(link, media, origin.filter(|_| short_urls));
     let stats = counts_line(&link.post, &preview.counts, compact);
-    let full = caption.full.as_str();
+    let body = caption.full();
+    let full = body.as_ref();
     let full_size = encoded_len(full);
     let mut compact_alt = false;
 
@@ -41,7 +42,7 @@ pub(super) fn component(
                 .replace('<', "\\u003c")
         };
 
-        if !preview.truncated && full_size <= MAX_BYTES {
+        if !caption.truncated && full_size <= MAX_BYTES {
             let payload = render((!full.is_empty()).then_some(full), avatar);
             if payload.len() <= MAX_BYTES {
                 return Some(payload);
@@ -51,7 +52,7 @@ pub(super) fn component(
         if avatar.is_some_and(|url| {
             available < 512
                 || url.len() > 350
-                || (!preview.truncated && full_size + render(Some(""), None).len() <= MAX_BYTES)
+                || (!caption.truncated && full_size + render(Some(""), None).len() <= MAX_BYTES)
         }) {
             avatar = None;
             continue;

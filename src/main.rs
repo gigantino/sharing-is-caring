@@ -11,7 +11,10 @@ use axum::{
 };
 use link::{Link, Post};
 use moka::{Expiry, future::Cache};
-use providers::Preview;
+use providers::{
+    Preview,
+    translation::{self, Translations},
+};
 use reqwest::{Client, Url};
 use std::{
     env,
@@ -33,6 +36,7 @@ impl Expiry<Post, Entry> for Expiration {
 struct App {
     client: Client,
     cache: Cache<Post, Entry>,
+    translations: Cache<translation::Request, Translations>,
     slots: Semaphore,
     origin: Option<String>,
     x: providers::X,
@@ -53,6 +57,10 @@ impl App {
                 .max_capacity(1024)
                 .expire_after(Expiration)
                 .build(),
+            translations: Cache::builder()
+                .max_capacity(1024)
+                .time_to_live(Duration::from_secs(300))
+                .build(),
             slots: Semaphore::new(32),
             origin,
             x: providers::X {
@@ -62,6 +70,20 @@ impl App {
                 ),
             },
         }
+    }
+
+    async fn translate(&self, link: &Link, preview: &Preview) -> Translations {
+        let Some(request) = translation::Request::new(link, preview) else {
+            return vec![];
+        };
+        self.translations
+            .get_with(request.clone(), async {
+                let Ok(_slot) = self.slots.try_acquire() else {
+                    return vec![];
+                };
+                request.fetch(&self.client).await
+            })
+            .await
     }
 
     async fn lookup(&self, post: &Post) -> Entry {
@@ -150,6 +172,11 @@ fn router(app: Arc<App>) -> Router {
             "/llms.txt",
             "text/plain; charset=utf-8",
             include_str!("../assets/llms.txt"),
+        ),
+        (
+            "/languages.txt",
+            "text/plain; charset=utf-8",
+            include_str!("../assets/languages.txt"),
         ),
         (
             "/openapi.json",
@@ -246,7 +273,15 @@ async fn share(
         .and_then(Crawler::from_user_agent)
         && let Some(data) = app.lookup(&link.post).await
     {
-        Html(render::page(&link, &data, app.origin.as_deref(), crawler)).into_response()
+        let translations = app.translate(&link, &data).await;
+        Html(render::page(
+            &link,
+            &data,
+            app.origin.as_deref(),
+            crawler,
+            &translations,
+        ))
+        .into_response()
     } else {
         Redirect::temporary(&link.original).into_response()
     };

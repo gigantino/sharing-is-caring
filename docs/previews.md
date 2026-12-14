@@ -20,13 +20,25 @@ You can also replace the hostname with `sharing.sh` or paste a full URL after `h
 
 In browsers with WebMCP, [`create_share_link`](https://sharing.sh/llms.txt) returns the full link without changing the clipboard.
 
+## Translations
+
+Choose **Translate preview** before copying a link, or put one or two [language codes](../assets/languages.txt) after the domain.
+
+- [sharing.sh/en/p/CmUv48DLvxd?i=2](https://sharing.sh/en/p/CmUv48DLvxd?i=2) shows an English caption with the second photo.
+- [sharing.sh/sv,es/x/20](https://sharing.sh/sv,es/x/20) shows Swedish first, then Spanish. Both share the same media and counts.
+- [sharing.sh/sv/jNQXAC9IVRw?t=5](https://sharing.sh/sv/jNQXAC9IVRw?t=5) translates the title. The video keeps its original audio and starts at 0:05.
+
+Only a preview request for a link with language codes sends text to Google Translate. The server masks links, @mentions and hashtags and sends up to 2,000 bytes of the public caption or title for automatic language detection. Long posts share the available space between languages. Opening the link still takes you straight to the original.
+
+The keyless Google endpoint can rate-limit requests. If one translation fails, the preview shows the other. If neither succeeds, it shows the original. The Worker caches successful translations for an hour and incomplete results for a minute. The standalone server caches both for five minutes.
+
 ## How posts fit in Discord
 
 [Discord limits custom previews](https://docs.discord.com/developers/link-previews/component-embeds) to 3,000 bytes and ten gallery items. For longer posts, the server keeps the media and as many complete links as fit. **Read full post** opens the rest. X and Bluesky cards also link to quoted posts when available.
 
 On X, Instagram and Bluesky, Discord shows public counts below the post as text. For example, `610 likes · 27 replies · 20 reposts · 5 quotes · 195 bookmarks · 41.5K views`. Missing counts stay hidden. [X omits views on some posts](https://help.x.com/en/using-x/view-counts), including older ones.
 
-[Discord hides the description on video players](https://docs.discord.com/developers/link-previews/overview#preview-layouts), so the YouTube title includes available views and likes. A long title may end in an ellipsis to fit Discord's 70-byte limit. Other chat apps get the original title and exact counts in the description.
+[Discord hides the description on video players](https://docs.discord.com/developers/link-previews/overview#preview-layouts), so the YouTube title includes available views and likes. A long title may end in an ellipsis to fit Discord's 70-byte limit. Other chat apps get exact counts in the description.
 
 ## Where the data comes from
 

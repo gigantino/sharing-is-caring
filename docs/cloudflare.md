@@ -41,7 +41,11 @@ Cloudflare serves the site and WebAssembly parser as [static assets](https://dev
 
 Each click, API call, preview request or Instagram gallery redirect uses one Worker request. Only previews and Instagram gallery redirects need post data. The [Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/) stores metadata at each Cloudflare location.
 
-On a cache miss the Worker makes up to two requests to the original platform. The [optional FxTwitter lookup](self-hosting.md#settings) can add a third. The Worker allows four seconds per lookup and two mebibytes per response. [wrangler.toml](../wrangler.toml) sets [limits](https://developers.cloudflare.com/workers/platform/limits/) of 20 milliseconds of CPU time and eight subrequests per invocation.
+On a cache miss the Worker makes up to two requests to the original platform. The [optional FxTwitter lookup](self-hosting.md#settings) can add a third. The Worker allows four seconds per post lookup and two mebibytes per response.
+
+[Translated previews](previews.md#translations) add one Google request per language on a translation cache miss. The two requests run in parallel with a 1.8 second timeout. The Worker caches the pair together, separately from the post.
+
+The [Worker](../src/edge.rs) and [wrangler.toml](../wrangler.toml) limit each invocation to 20 milliseconds of CPU time and nine subrequests. The busiest case uses five external requests and two reads and two writes to the [Cache API](https://developers.cloudflare.com/workers/platform/limits/#cache-api-limits).
 
 The original platform serves photos and videos. Counts are text in the preview and require no separate image request.
 

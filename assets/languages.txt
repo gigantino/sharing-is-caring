@@ -1,0 +1,37 @@
+ar العربية
+bg Български
+ca Català
+zh 中文
+hr Hrvatski
+cs Čeština
+da Dansk
+nl Nederlands
+en English
+et Eesti
+fi Suomi
+fr Français
+de Deutsch
+el Ελληνικά
+he עברית
+hi हिन्दी
+hu Magyar
+id Bahasa Indonesia
+it Italiano
+ja 日本語
+ko 한국어
+lv Latviešu
+lt Lietuvių
+no Norsk
+fa فارسی
+pl Polski
+pt Português
+ro Română
+ru Русский
+sk Slovenčina
+sl Slovenščina
+es Español
+sv Svenska
+th ไทย
+tr Türkçe
+uk Українська
+vi Tiếng Việt
