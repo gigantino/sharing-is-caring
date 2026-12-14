@@ -10,7 +10,7 @@ On HTTP 200, prepend `https://sharing.sh` to the returned path. For example, `ht
 
 For YouTube, keep the timestamp in the returned path. For example, `https://youtu.be/jNQXAC9IVRw?t=5` becomes `https://sharing.sh/jNQXAC9IVRw?t=5`. Share the complete URL as plain text so Discord can show the player.
 
-For an app, use the public Claude Artifact or the homepage of the published ChatGPT Site on `name.account.chatgpt.site`. Shared ChatGPT conversations and Canvas links open the original, but may show a generic preview on sharing.sh. If the server can read a public chat, the preview can include the first answer. Do not send private chat or editor links.
+For an app, use the public Claude Artifact or the homepage of the published ChatGPT Site on `name.account.chatgpt.site`. Shared ChatGPT conversations and Canvas links open the original, but may show a generic preview when hosted on Cloudflare. If the server can read a public chat, the preview can include the first answer. Do not send private chat or editor links.
 
 Only request a translation when the user asks for one. Choose one or two [language codes](/languages.txt) in display order. In WebMCP pass `"languages":["sv","es"]`. For HTTP, send `/sv,es/https://x.com/jack/status/20` to get `/sv,es/x/jack/20`. Google Translate receives the public caption, answer excerpt or YouTube title when a chat requests a translated preview. If translation is unavailable the original appears.
 
