@@ -6,6 +6,11 @@ pub mod render;
 #[cfg(target_arch = "wasm32")]
 mod edge;
 
+#[derive(spelter_worker::WorkerBindings)]
+pub struct Settings {
+    pub fxtwitter_counts: bool,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Crawler {
     Discord,

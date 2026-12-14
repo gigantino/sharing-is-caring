@@ -1,4 +1,5 @@
 /target/
+/.spelter/
 .env
 /build/
 /.wrangler/

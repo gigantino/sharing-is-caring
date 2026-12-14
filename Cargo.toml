@@ -5,6 +5,15 @@ edition = "2024"
 license = "MIT"
 repository = "https://github.com/notes-supply/sharing-is-caring"
 publish = false
+default-run = "sharing-is-caring"
+
+[[bin]]
+name = "spelter"
+path = "spelter.rs"
+required-features = ["deploy"]
+
+[features]
+deploy = ["dep:spelter-cloudflare"]
 
 [workspace]
 members = ["links"]
@@ -14,6 +23,7 @@ default-members = [".", "links"]
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+spelter-worker = { git = "https://github.com/OneNoted/spelter", rev = "353933ddbea04047c58205e65bee47d8a10f8444" }
 chrono = { version = "0.4", default-features = false }
 futures-util = { version = "0.3", default-features = false }
 html-escape = "0.2"
@@ -29,6 +39,7 @@ url = "2"
 worker = "0.9"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+spelter-cloudflare = { git = "https://github.com/OneNoted/spelter", rev = "353933ddbea04047c58205e65bee47d8a10f8444", optional = true }
 axum = "0.8"
 moka = { version = "0.12", features = ["future"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "http2"] }

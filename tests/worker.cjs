@@ -25,7 +25,7 @@ test('the browser parser shortens URLs without sending them to the Worker', asyn
   assert.deepEqual(calls.map(url => url.pathname.split('/').pop()), ['links_bg.wasm'])
 })
 
-function worker(t, upstream) {
+function worker(t, upstream, counts = 'false') {
   const mf = new Miniflare({
     cf: false,
     workers: [{
@@ -39,7 +39,7 @@ function worker(t, upstream) {
             'index_bg.wasm': { type: 'wasm', contents: readFileSync('build/index_bg.wasm') }
           }
         },
-        env: { FXTWITTER_COUNTS: { type: 'text', value: 'false' } }
+        env: { FXTWITTER_COUNTS: { type: 'text', value: counts } }
       },
       dev: { outboundService: { type: 'fetcher', handler: upstream } }
     }]
@@ -59,6 +59,25 @@ function discord(html) {
   assert.doesNotMatch(raw, /"type":[12]\b/)
   return component.components
 }
+
+test('the typed counts binding gates the extra X provider', async t => {
+  for (const [setting, enabled] of [['false', false], ['true', true], ['1', true]]) {
+    const calls = []
+    const request = worker(t, req => {
+      const host = new URL(req.url).hostname
+      calls.push(host)
+      if (host === 'cdn.syndication.twimg.com') return Response.json({
+        id_str: '20', text: 'Morning', user: { name: 'Sam', screen_name: 'sam' }
+      })
+      if (host === 'api.fxtwitter.com') return Response.json({ tweet: { id: '20', views: 321 } })
+      return new Response('unavailable', { status: 404 })
+    }, setting)
+    const page = await request('/x/20')
+    assert.equal(page.status, 200)
+    assert.equal(calls.includes('api.fxtwitter.com'), enabled)
+    assert.equal((await page.text()).includes('321 views'), enabled)
+  }
+})
 
 test('Discord shows plain text counts under the video', async t => {
   const avatar = 'https://pbs.twimg.com/profile_images/sam_normal.jpg'

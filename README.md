@@ -46,6 +46,6 @@ The response is `/jNQXAC9IVRw?t=5`. Prepend `https://sharing.sh` to get the full
 
 Run `docker compose up --build` or `cargo run --release --locked` and open [localhost:8080](http://127.0.0.1:8080).
 
-You can [run the Rust server behind a reverse proxy](docs/self-hosting.md) or [deploy a Cloudflare Worker](docs/cloudflare.md). We use [Spelter](docs/spelter.md) to define and deploy the Worker and its custom domain in Rust.
+You can [run the Rust server behind a reverse proxy](docs/self-hosting.md) or [deploy a Cloudflare Worker](docs/cloudflare.md). Pushes to `main` deploy sharing.sh with [Spelter](docs/spelter.md).
 
 [MIT license](LICENSE)

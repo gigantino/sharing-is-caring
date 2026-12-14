@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --local",
-    "test": "sh build-worker.sh && node --test tests/worker.cjs",
+    "build": "cargo run --locked --features deploy --bin spelter -- build",
+    "test": "npm run build && node --test tests/worker.cjs",
     "check": "wrangler deploy --dry-run",
     "deploy": "wrangler deploy"
   },

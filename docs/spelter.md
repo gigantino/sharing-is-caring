@@ -1,55 +1,92 @@
-# How we deploy sharing.sh with Spelter
+# Deploying sharing.sh
 
-Spelter lets us describe Cloudflare resources in Rust. It compares that description with the current deployment and shows what would change before we publish.
+[Spelter](https://github.com/OneNoted/spelter) deploys this app from
+[spelter.rs](../spelter.rs). It builds the Rust Worker, compiles the browser
+link parser and sends both with the public files in `assets/`. The
+[Settings](../src/lib.rs) struct is shared with the [Worker](../src/edge.rs).
+The `fxtwitter_counts` boolean controls whether a preview can make one more
+request for missing counts.
 
-We use it to manage two resources on the production stage, `prod`.
+The production stage, `prod`, owns two resources.
 
 | Resource | What it manages |
 | --- | --- |
-| `Site` | The `sharing-is-caring` Worker, its JavaScript and WebAssembly modules, static assets and runtime settings |
+| `Site` | The `sharing-is-caring` Worker, its modules, public assets, bindings and limits |
 | `Apex` | The custom domain that points `sharing.sh` at the Worker |
 
-A code change usually updates only `Site`. Other stages get a separate Worker, such as `sharing-is-caring-check`, without a public domain. Deploying one still creates a real Cloudflare resource.
+Other stages have separate Worker names and no public domain. Deploying
+one still creates a real Cloudflare resource. To host your own copy,
+use [Wrangler](cloudflare.md) or the [standalone server](self-hosting.md).
 
-## Before you start
+## What happens on a push
 
-These commands require a separate, private Spelter checkout containing the deployment script (`scripts/sharing`) and Rust declaration (`examples/sharing/`). For your own domain, follow the [Wrangler guide](cloudflare.md) or [run the standalone server](self-hosting.md).
+The [Sharing workflow](../.github/workflows/deploy.yml) builds and tests
+pull requests without production credentials. Pushes to `main` and manual
+runs on `main` also deploy. A separate runner checks out a pinned version
+of Spelter, downloads the release from the same run and checks the commit
+is still current. Production deployments run one at a time.
 
-Run the commands below from the Spelter checkout. The script expects this repository at `../sharing-is-caring`. Set `SPELTER_SHARING_DIR` to its absolute path if you keep it elsewhere.
+The publisher checks the target and file digests, updates the existing
+Worker, and compares the modules and public assets with the live bytes.
+A domain change, replacement or new resource binding requires a separate
+reviewed deployment. When updating Spelter, pin the same commit in
+[Cargo.toml](../Cargo.toml) and the workflow, then update the lockfile.
 
-Install Python 3 and the [Worker build tools](cloudflare.md#build-and-test). For Cloudflare access, set `CLOUDFLARE_API_TOKEN` or sign in with Wrangler and put `wrangler` on your `PATH`. The script looks up the active `sharing.sh` zone unless you set both `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_ZONE_ID`.
+The GitHub `production` environment is limited to `main`. Its Cloudflare
+token is scoped to the existing app Worker. A separate
+[state Worker](https://github.com/OneNoted/spelter/tree/master/state-worker)
+accepts a short-lived GitHub identity for this repository, workflow,
+environment and stage. It holds the only D1 binding used by the deployment.
+Serving a request to sharing.sh does not query deployment state.
 
-Use the existing production state. A fresh clone lacks the ownership records for the live Worker and domain. Keep the state private and out of Git.
+## Inspect or build locally
 
-## Build and review
+Install the [Worker build tools](cloudflare.md#build-and-test). These
+commands run without Cloudflare credentials. Use a new directory for the
+release so an older build cannot leave stale files behind.
 
 ```sh
-scripts/sharing build
-scripts/sharing plan --stage prod
+cargo install --locked --git https://github.com/OneNoted/spelter --rev 353933ddbea04047c58205e65bee47d8a10f8444 cargo-spelter
+cargo spelter document --stage prod
+cargo spelter build --stage prod --out target/release-site
+node --test tests/worker.cjs
 ```
 
-The build copies the working files, including uncommitted changes, into `target/sharing-work`. It runs [build-worker.sh](../build-worker.sh) there and packages the modules, public assets and [wrangler.toml](../wrangler.toml) in `target/sharing`. Rebuild after editing the app. The plan reads the package.
+The same stack is also an ordinary Cargo binary. For example,
+`cargo run --locked --features deploy --bin spelter -- document --stage prod`
+prints the graph without installing the launcher. Local stacks and build
+hooks run as your user. Review changes before executing them.
 
-For a code change, look for a new `bundle.digest` on `Site`. If the plan proposes creating the production Worker or replacing `Apex`, check the account, stage and state before proceeding.
+## Maintainer checks
 
-## Deploy and verify
+Sign in with Wrangler or set `CLOUDFLARE_API_TOKEN` for direct access to
+the Worker, zone and state database. The stack selects the account by
+looking up the active zone for `sharing.sh`. Setting both
+`CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_ZONE_ID` skips enumeration.
 
 ```sh
-scripts/sharing deploy --stage prod
+cargo spelter plan --stage prod
+cargo spelter drift --stage prod --json
+cargo spelter outputs --stage prod
+python3 scripts/verify.py --previews
 ```
 
-Spelter shows the plan again and asks for approval. Use Spelter for production so its state stays in sync with Cloudflare.
+Expect `unchanged` for both resources after a matching deploy. The live
+check tests health, redirects, URL shortening and errors. The optional
+`--previews` requests check X and YouTube crawler metadata for Discord
+and Slack. Playback still depends on the client and the original platform.
 
-```sh
-scripts/sharing verify --previews --modules
-scripts/sharing drift --stage prod --json
-```
+## Recovery
 
-- `verify` always checks production at `sharing.sh`. It compares the live assets with the package and checks shortening, redirects and error responses.
-- `--previews` checks the X card and the YouTube player at 0:05. These requests check crawler metadata. Test playback in Discord itself.
-- `--modules` downloads the deployed JavaScript and WebAssembly from Cloudflare and compares each file byte for byte with the package.
-- `drift` compares Cloudflare with the recorded deployment. Expect `unchanged` for both `Site` and `Apex`.
+Revert a bad change on `main` to build and deploy the previous code.
+For a transient failure, rerun the workflow on the current head. After a
+hard interruption, confirm the prior runner has stopped, then follow
+[Spelter’s lock recovery steps](https://github.com/OneNoted/spelter/tree/master/state-worker#failure-and-recovery).
+Check drift and the plan before retrying.
 
-## Retry or roll back
-
-If a deployment stops midway, retry with the same package and stage. To roll back, set `SPELTER_SHARING_BUILD` to the absolute path of a saved package. Run the plan, deployment and verification commands again with that setting. Unset it before the next release.
+For an intentional infrastructure change, coordinate with other maintainers
+and pause automatic deploys. Back up the shared state to a private file
+with `cargo spelter state export --stage prod`. Review the plan before
+running `cargo spelter deploy --stage prod`. Check the account and state
+if the plan proposes creating `Site` or replacing `Apex`. A new checkout
+uses the shared D1 database. It needs no local state import.

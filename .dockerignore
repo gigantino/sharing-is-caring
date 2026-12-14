@@ -1,6 +1,7 @@
 *
 !Cargo.toml
 !Cargo.lock
+!spelter.rs
 !links/
 !links/**
 !src/

@@ -1,0 +1,126 @@
+name: Sharing
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SPELTER_REV: 353933ddbea04047c58205e65bee47d8a10f8444
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    outputs:
+      release: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Check the deployment SDK pin
+        run: |
+          python3 - <<'PY'
+          import os, tomllib
+          with open("Cargo.lock", "rb") as lock:
+              packages = tomllib.load(lock)["package"]
+          pins = {p["source"].split("#")[-1] for p in packages if p["name"].startswith("spelter")}
+          if pins != {os.environ["SPELTER_REV"]}:
+              raise SystemExit("Pin the deployment job and the application to the same Spelter revision")
+          PY
+      - name: Install build tools
+        run: |
+          rustup toolchain install 1.96.1 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
+          rustup default 1.96.1
+          npm ci
+          cargo install --locked --debug worker-build --version 0.9.0
+          archive=wasm-bindgen-0.2.130-x86_64-unknown-linux-musl
+          curl --retry 3 -fsSL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/$archive.tar.gz" -o "$RUNNER_TEMP/wasm-bindgen.tar.gz"
+          echo "9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f  $RUNNER_TEMP/wasm-bindgen.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/wasm-bindgen.tar.gz" -C "$RUNNER_TEMP" "$archive/wasm-bindgen"
+          echo "$RUNNER_TEMP/$archive" >> "$GITHUB_PATH"
+      - name: Test the Rust application
+        run: |
+          cargo fmt --all -- --check
+          cargo test --workspace --locked
+          cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+          cargo clippy --locked --lib --target wasm32-unknown-unknown -- -D warnings
+      - name: Build and test the release without deployment credentials
+        run: |
+          npm run build -- --stage prod --out "$RUNNER_TEMP/release"
+          node --test tests/worker.cjs
+          cmp build/index.js "$RUNNER_TEMP/release/modules/index.js"
+          cmp build/index_bg.wasm "$RUNNER_TEMP/release/modules/index_bg.wasm"
+          diff -qr assets "$RUNNER_TEMP/release/assets"
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sharing-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+          retention-days: 14
+
+  deploy:
+    needs: build
+    if: github.repository == 'notes-supply/sharing-is-caring' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production
+    concurrency:
+      group: sharing-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SPELTER_STACK: sharing-is-caring
+      SPELTER_DOMAIN: sharing.sh
+    steps:
+      # The application checkout, Cargo hooks and build cache stay on the first runner.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: OneNoted/spelter
+          ref: ${{ env.SPELTER_REV }}
+          persist-credentials: false
+      - name: Compile the pinned publisher
+        run: |
+          rustup toolchain install 1.96.1 --profile minimal
+          cargo +1.96.1 build --locked -p spelter-cloudflare --bin spelter-publish
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.release }}
+          path: ${{ runner.temp }}/release
+          merge-multiple: true
+      - name: Check this commit is still at the tip of main
+        id: tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$head" == "$GITHUB_SHA" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping a superseded release."
+          fi
+      - name: Update the Worker and verify the live bytes
+        if: steps.tip.outputs.current == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+          SPELTER_STATE_URL: ${{ vars.SPELTER_STATE_URL }}
+        run: |
+          target/debug/spelter-publish "$RUNNER_TEMP/release"
+          scripts/verify-worker "$RUNNER_TEMP/release"

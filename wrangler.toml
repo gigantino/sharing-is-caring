@@ -9,8 +9,8 @@ routes = [{ pattern = "sharing.sh", custom_domain = true }]
 directory = "./assets"
 
 [build]
-command = "sh build-worker.sh"
-watch_dir = ["src", "links/src"]
+command = "npm run build"
+watch_dir = ["src", "links/src", "spelter.rs"]
 
 [limits]
 cpu_ms = 20

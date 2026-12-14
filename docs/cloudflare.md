@@ -4,7 +4,7 @@ Use Wrangler to deploy your own copy on Cloudflare. For the production site at [
 
 ## Build and test
 
-Install stable Rust, Node.js 22.19 or newer, npm and a POSIX shell. Run these commands in the repository root. The `wasm-bindgen-cli` version must match `wasm-bindgen` in [Cargo.lock](../Cargo.lock).
+Install stable Rust, Node.js 22.19 or newer and npm. Run these commands in the repository root. The `wasm-bindgen-cli` version must match `wasm-bindgen` in [Cargo.lock](../Cargo.lock).
 
 ```sh
 rustup target add wasm32-unknown-unknown

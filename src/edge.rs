@@ -8,6 +8,7 @@ use crate::{
     },
     render,
 };
+use spelter_worker::WorkerBindings;
 use url::Position;
 use worker::{Cache, Context, Env, Method, Request, Response, Result, event};
 
@@ -33,13 +34,14 @@ async fn fetch(mut req: Request, env: Env, ctx: Context) -> Result<Response> {
         return Response::error("Use GET or HEAD.", 405);
     }
 
+    let settings = crate::Settings::from_env(&env)?;
     let origin = &url[..Position::BeforePath];
     if let Some(path) = url.path().strip_prefix("/media/instagram/") {
         let media = path
             .split_once('/')
             .and_then(|(code, file)| MediaRequest::parse(code, file));
         if let Some(media) = media
-            && let Some(data) = lookup(&media.post, origin, &env, &ctx).await
+            && let Some(data) = lookup(&media.post, origin, &settings, &ctx).await
             && let Some(target) = media.url(&data)
         {
             return redirect(target);
@@ -54,7 +56,7 @@ async fn fetch(mut req: Request, env: Env, ctx: Context) -> Result<Response> {
         .get("User-Agent")?
         .as_deref()
         .and_then(Crawler::from_user_agent)
-        && let Some(data) = lookup(&link.post, origin, &env, &ctx).await
+        && let Some(data) = lookup(&link.post, origin, &settings, &ctx).await
     {
         Response::from_html(render::page(&link, &data, Some(origin), crawler))?
     } else {
@@ -71,11 +73,13 @@ fn redirect(target: &str) -> Result<Response> {
     Ok(response)
 }
 
-async fn lookup(post: &Post, origin: &str, env: &Env, ctx: &Context) -> Option<Preview> {
-    let extra = matches!(post, Post::X(_))
-        && env
-            .var("FXTWITTER_COUNTS")
-            .is_ok_and(|v| matches!(v.to_string().as_str(), "true" | "1"));
+async fn lookup(
+    post: &Post,
+    origin: &str,
+    settings: &crate::Settings,
+    ctx: &Context,
+) -> Option<Preview> {
+    let extra = matches!(post, Post::X(_)) && settings.fxtwitter_counts;
     // Store just the post. Each link keeps its own timestamp, gallery selection and target.
     let key = match post {
         Post::X(id) => format!("{origin}/x/{id}?extra={extra}"),

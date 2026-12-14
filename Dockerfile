@@ -1,6 +1,6 @@
 FROM docker.io/library/rust:1.96-slim-bookworm AS build
 WORKDIR /app
-COPY Cargo.toml Cargo.lock ./
+COPY Cargo.toml Cargo.lock spelter.rs ./
 COPY links/ links/
 COPY src/ src/
 COPY assets/ assets/
