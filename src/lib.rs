@@ -40,8 +40,17 @@ impl Crawler {
     }
 }
 
-pub const PREVIEW_TTL: u64 = 300;
-pub const FAILURE_TTL: u64 = 15;
+pub fn preview_ttl(post: &link::Post, preview: Option<&providers::Preview>) -> u64 {
+    let Some(preview) = preview else { return 15 };
+    // A slow watch page can leave a playable oEmbed card with no counts.
+    if matches!(post, link::Post::YouTube(_))
+        && preview.counts.views.is_none()
+        && preview.counts.likes.is_none()
+    {
+        return 60;
+    }
+    300
+}
 
 pub struct MediaRequest {
     pub post: link::Post,

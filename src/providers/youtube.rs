@@ -15,7 +15,7 @@ pub async fn fetch(client: &Client, id: &str) -> Result<Preview> {
     ];
     let metadata = get_json(client, "https://www.youtube.com/oembed", &params);
     // Keep the lightweight oEmbed card if the public watch page is slow or unavailable.
-    let watch = get_for(client, Url::parse(&url).unwrap(), 1200);
+    let watch = get_for(client, Url::parse(&url).unwrap(), 1800);
     let (data, page) = futures_util::future::join(metadata, watch).await;
     let data = data?;
     let mut image = data["thumbnail_url"]

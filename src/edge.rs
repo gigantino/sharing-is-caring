@@ -1,6 +1,7 @@
 use crate::{
-    Crawler, FAILURE_TTL, LINK_LIMIT, MediaRequest, PREVIEW_TTL,
+    Crawler, LINK_LIMIT, MediaRequest,
     link::{Link, Post},
+    preview_ttl,
     providers::{
         self, Preview,
         http::{Client, read_text},
@@ -91,11 +92,7 @@ async fn lookup(post: &Post, origin: &str, env: &Env, ctx: &Context) -> Option<P
     let entry = providers::fetch(&Client::for_lookup(), post, extra)
         .await
         .ok();
-    let ttl = if entry.is_some() {
-        PREVIEW_TTL
-    } else {
-        FAILURE_TTL
-    };
+    let ttl = preview_ttl(post, entry.as_ref());
     let response = Response::builder()
         .with_header("Cache-Control", &format!("public, max-age={ttl}"))
         .and_then(|builder| builder.from_json(&entry));

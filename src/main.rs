@@ -1,6 +1,4 @@
-use sharing_is_caring::{
-    Crawler, FAILURE_TTL, LINK_LIMIT, MediaRequest, PREVIEW_TTL, link, providers, render,
-};
+use sharing_is_caring::{Crawler, LINK_LIMIT, MediaRequest, link, preview_ttl, providers, render};
 #[cfg(test)]
 mod tests;
 
@@ -27,12 +25,8 @@ type Entry = Option<Arc<Preview>>;
 struct Expiration;
 
 impl Expiry<Post, Entry> for Expiration {
-    fn expire_after_create(&self, _: &Post, entry: &Entry, _: Instant) -> Option<Duration> {
-        Some(Duration::from_secs(if entry.is_some() {
-            PREVIEW_TTL
-        } else {
-            FAILURE_TTL
-        }))
+    fn expire_after_create(&self, post: &Post, entry: &Entry, _: Instant) -> Option<Duration> {
+        Some(Duration::from_secs(preview_ttl(post, entry.as_deref())))
     }
 }
 

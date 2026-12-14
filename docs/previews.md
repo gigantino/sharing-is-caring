@@ -32,7 +32,7 @@ On X, Instagram and Bluesky, Discord shows public counts below the post as text.
 
 - **X** sometimes returns an excerpt. The server checks the public post page for missing text or counts and waits up to 1.5 seconds. [FxTwitter](self-hosting.md#settings) is optional and only supplies missing counts.
 - **Instagram** supplies captions, media and counts through its public embed. If that fails, the server checks the post's Open Graph tags.
-- **YouTube** supplies the title and thumbnail through oEmbed. The server also checks the watch page for a description, likes and views. It waits up to 1.2 seconds.
+- **YouTube** supplies the title and thumbnail through oEmbed. The server also checks the watch page for a description, likes and views. If that takes longer than 1.8 seconds, the player still works without counts.
 - **Bluesky** publishes posts, attachments and counts through its public API.
 
 Browsers get an HTTP 307 redirect. Chat crawlers get HTML with Open Graph tags. The original platforms serve all photos and videos.
@@ -43,4 +43,4 @@ Share only public URLs. The path identifies the post and may appear in server lo
 
 The shortener checks the URL format without fetching the post. The server never signs in, so private posts have no preview. Deleted posts and rate limits can also prevent a preview.
 
-The server caches metadata for five minutes and failed lookups for 15 seconds. Chat apps may keep previews longer. To see what the server returns, [request the link as a crawler](self-hosting.md#check-a-deployment) or use the [Discord Embed Debugger](https://discord.com/developers/embeds).
+The server caches metadata for five minutes, YouTube previews missing both counts for one minute and failed lookups for 15 seconds. Chat apps may keep previews longer. To see what the server returns, [request the link as a crawler](self-hosting.md#check-a-deployment) or use the [Discord Embed Debugger](https://discord.com/developers/embeds).

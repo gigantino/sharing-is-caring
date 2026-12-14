@@ -196,6 +196,17 @@ async fn discovery_files_use_the_configured_origin_and_example() {
     );
 }
 
+#[test]
+fn youtube_fallback_expires_early_but_hidden_likes_do_not_trigger_retries() {
+    let video = Post::YouTube("jNQXAC9IVRw".into());
+    let mut preview = Preview::default();
+    assert_eq!(preview_ttl(&video, None), 15);
+    assert_eq!(preview_ttl(&video, Some(&preview)), 60);
+    assert_eq!(preview_ttl(&Post::X("20".into()), Some(&preview)), 300);
+    preview.counts.views = Some(0);
+    assert_eq!(preview_ttl(&video, Some(&preview)), 300);
+}
+
 #[tokio::test]
 async fn discord_youtube_previews_use_the_player_at_the_requested_time() {
     let app = Arc::new(App::new(None));
