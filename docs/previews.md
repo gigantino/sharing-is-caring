@@ -22,16 +22,18 @@ In browsers with WebMCP, [`create_share_link`](https://sharing.sh/llms.txt) retu
 
 ## Claude and ChatGPT
 
-Paste the public URL into the builder or insert `sharing.sh/` right after `https://`. The same links supply cards to X and Discord.
+Paste the public URL into the builder or insert `sharing.sh/` right after `https://`. The server supplies Discord components and X card tags. The app decides whether to display them.
 
-| Public link | Preview |
+| Public link | Preview when the source is available |
 | --- | --- |
 | `claude.ai/artifact/…` or `claude.ai/public/artifacts/…` | Title, description and Claude's screenshot when available |
 | `chatgpt.com/s/cx_…` | Chat title and up to six lines from the first answer |
 | `chatgpt.com/share/…` or `chatgpt.com/canvas/shared/…` | The title that ChatGPT publishes |
 | `name.account.chatgpt.site/` | Page title, description and a cover image hosted on that Site |
 
-A shared chat and a published Site are separate links. Share the Site to let someone use the app. Only the Site homepage on the default domain is supported. For a cover image, set `og:image` to an image on that origin.
+Share the published Site to let someone use the app. Only the homepage on the default domain is supported. For a cover image, set `og:image` to an image on that origin.
+
+In our tests, `chatgpt.com` returned HTTP 403 to Cloudflare Workers. In that case sharing.sh redirects the chat crawler to the original, so Discord may say “Check out this chat.” The standalone Rust server could read the same public chats. Published Sites use a separate domain and worked on Cloudflare.
 
 The server reads public metadata or the public chat response without signing in. The answer excerpt skips progress updates, tools and file changes. Chat titles can contain the start of your prompt. Check the title and first answer before sharing. A chat app may retain its preview after you unshare the original.
 

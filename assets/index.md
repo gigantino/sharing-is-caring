@@ -27,7 +27,7 @@ The response body is `/jNQXAC9IVRw?t=65`. Prepend `https://sharing.sh` and share
 | `https://youtu.be/jNQXAC9IVRw?t=1m5s` | `/jNQXAC9IVRw?t=65` |
 | `https://bsky.app/profile/bsky.app/post/3n4dna47nzk2g` | `/b/bsky.app/3n4dna47nzk2g` |
 
-For Claude, use a public Artifact link. For ChatGPT, use a shared chat, shared Canvas or the homepage of a published Site on `name.account.chatgpt.site`. A `chatgpt.com/s/cx_…` preview includes the title and a short excerpt from the first answer. Do not send private chat or editor links.
+For an app, use the public Claude Artifact or the homepage of the published ChatGPT Site on `name.account.chatgpt.site`. Shared ChatGPT conversations and Canvas links open the original, but may show a generic preview on sharing.sh. If the server can read a public chat, the preview can include the first answer. Do not send private chat or editor links.
 
 For a translated preview, prefix the request body with one or two [language codes](/languages.txt). Sending `/sv,es/https://x.com/jack/status/20` returns `/sv,es/x/jack/20`. A chat app requesting that link gets Swedish and Spanish in that order. Google Translate receives the public caption, answer excerpt or YouTube title only when a translated preview needs it. If translation fails, the original is available. Clicks always open the original.
 
