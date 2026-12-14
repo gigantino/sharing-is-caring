@@ -60,7 +60,7 @@ jobs:
       - name: Test the Rust application
         run: |
           cargo fmt --all -- --check
-          cargo test --workspace --locked
+          cargo test --workspace --locked --features deploy
           cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
           cargo clippy --locked --lib --target wasm32-unknown-unknown -- -D warnings
       - name: Build and test the release without deployment credentials

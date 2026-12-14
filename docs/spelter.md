@@ -1,11 +1,17 @@
 # Deploying sharing.sh
 
-[Spelter](https://github.com/OneNoted/spelter) deploys this app from
-[spelter.rs](../spelter.rs). It builds the Rust Worker, compiles the browser
-link parser and sends both with the public files in `assets/`. The
-[Settings](../src/lib.rs) struct is shared with the [Worker](../src/edge.rs).
-The `fxtwitter_counts` boolean controls whether a preview can make one more
+The [application](../src/edge.rs) declares its Worker alongside its
+`fetch` handler. Edit `edge::site` to change the Rust build, browser link
+parser, public assets, bindings or request limits. The native build sets
+`Settings`. The Wasm handler reads the same type from Cloudflare. The
+`fxtwitter_counts` field controls whether a preview can make one more
 request for missing counts.
+
+[Spelter](https://github.com/OneNoted/spelter) discovers [spelter.rs](../spelter.rs).
+That file selects the application, stack name, production domain and shared
+state database. The deploy feature keeps the provider out of the Worker.
+[wrangler.toml](../wrangler.toml) configures local development and standalone
+Wrangler deployments. Spelter reads its production settings from Rust.
 
 The production stage, `prod`, owns two resources.
 

@@ -1,15 +1,10 @@
+pub use edge::Settings;
 pub use sharing_links as link;
 pub use sharing_links::LINK_LIMIT;
+
+pub mod edge;
 pub mod providers;
 pub mod render;
-
-#[cfg(target_arch = "wasm32")]
-mod edge;
-
-#[derive(spelter_worker::WorkerBindings)]
-pub struct Settings {
-    pub fxtwitter_counts: bool,
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Crawler {
