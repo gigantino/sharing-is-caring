@@ -81,11 +81,8 @@ mod runtime {
             let Some(link) = Link::parse(path_and_query) else {
                 return Response::error("Unsupported post URL.", 404);
             };
-            let crawler = req
-                .headers()
-                .get("User-Agent")?
-                .as_deref()
-                .and_then(Crawler::from_user_agent);
+            let agent = req.headers().get("User-Agent")?.unwrap_or_default();
+            let crawler = Crawler::from_user_agent(&agent);
             let mut response = if let Some(crawler) = crawler
                 && let Some(data) = self.lookup(&link.post, origin, &ctx).await
             {
@@ -98,7 +95,7 @@ mod runtime {
                     &translations,
                 ))?
             } else {
-                redirect(&link.original)?
+                redirect(&link.into_destination(&agent))?
             };
             response.headers_mut().set("Vary", "User-Agent")?;
             response

@@ -21,6 +21,8 @@ pub fn page(
     crawler: Crawler,
     translations: &[Option<String>],
 ) -> String {
+    let author_link = link.with_x_author(preview.handle.as_deref().unwrap_or(&preview.title));
+    let link = author_link.as_ref().unwrap_or(link);
     let site = link.post.site();
     let accent = match link.post {
         Post::X(_) => 0x1d9bf0,

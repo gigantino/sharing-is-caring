@@ -213,6 +213,28 @@ fn youtube_fallback_expires_early_but_hidden_likes_do_not_trigger_retries() {
 }
 
 #[tokio::test]
+async fn phone_clicks_skip_the_youtube_mobile_redirect_without_changing_the_player() {
+    let app = Arc::new(App::new(None));
+    let path = "/jNQXAC9IVRw?t=5";
+    for (agent, host) in [
+        ("Mozilla/5.0 (Linux; Android 13)", "m"),
+        (
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X)",
+            "m",
+        ),
+        ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", "www"),
+    ] {
+        let response = get_path(&app, path, agent).await;
+        assert_eq!(response.headers()[header::VARY], "User-Agent");
+        assert_eq!(
+            response.headers()[header::LOCATION],
+            format!("https://{host}.youtube.com/watch?v=jNQXAC9IVRw&t=5s")
+        );
+    }
+    assert!(!app.cache.contains_key(&Post::YouTube("jNQXAC9IVRw".into())));
+}
+
+#[tokio::test]
 async fn discord_youtube_previews_use_the_player_at_the_requested_time() {
     let app = Arc::new(App::new(None));
     let video = Post::YouTube("jNQXAC9IVRw".into());

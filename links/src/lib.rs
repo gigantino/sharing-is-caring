@@ -10,8 +10,8 @@ pub fn shorten(input: &str) -> Option<String> {
 
 /// Resolve the same path in a browser service worker and on the server.
 #[cfg_attr(feature = "browser", wasm_bindgen::prelude::wasm_bindgen)]
-pub fn destination(path: &str) -> Option<String> {
-    Link::parse(path).map(|link| link.original)
+pub fn destination(path: &str, user_agent: &str) -> Option<String> {
+    Link::parse(path).map(|link| link.into_destination(user_agent))
 }
 
 /// Only fields that change the upstream response belong in the cache key.
@@ -61,6 +61,32 @@ pub struct Link {
 }
 
 impl Link {
+    /// YouTube bounces phone browsers from www to m, and desktops back to www.
+    /// Only choose a host for the click. Embeds always use the standard player.
+    pub fn into_destination(self, user_agent: &str) -> String {
+        if matches!(self.post, Post::YouTube(_))
+            && ["Android", "iPhone", "iPad", "iPod"]
+                .iter()
+                .any(|token| user_agent.contains(token))
+        {
+            return self
+                .original
+                .replacen("https://www.youtube.com/", "https://m.youtube.com/", 1);
+        }
+        self.original
+    }
+
+    /// An ID-only post can link directly to the author once the preview arrives.
+    pub fn with_x_author(&self, handle: &str) -> Option<Self> {
+        let Post::X(id) = &self.post else { return None };
+        if self.media_index.is_some() || !self.original.starts_with("https://x.com/i/status/") {
+            return None;
+        }
+        let mut direct = Self::x(&[handle.strip_prefix('@')?, "status", id])?;
+        direct.languages.clone_from(&self.languages);
+        Some(direct)
+    }
+
     /// Accept a full URL, a domain and path, or a path after replacing the domain.
     pub fn parse(input: &str) -> Option<Self> {
         let input = input.trim();
@@ -98,6 +124,7 @@ impl Link {
                     Self::platform(host, tail, params, fragment).or_else(|| Self::source(rest))
                 }
                 ["x", id] => Self::x(&["status", id]),
+                ["x", user, id] if !reserved_path(user) => Self::x(&[user, "status", id]),
                 ["x", user, id, suffix] => {
                     let (kind, n) = suffix.split_at_checked(1)?;
                     let kind = match kind {
@@ -170,10 +197,10 @@ impl Link {
 
     fn x(path: &[&str]) -> Option<Self> {
         let (user, id, rest) = match path {
-            ["i", "web", "status", id, tail @ ..] | ["status", id, tail @ ..] => ("i", *id, tail),
             [user, "status" | "statuses", id, tail @ ..] if handle(user, 15, "_") => {
                 (*user, *id, tail)
             }
+            ["i", "web", "status", id, tail @ ..] | ["status", id, tail @ ..] => ("i", *id, tail),
             _ => return None,
         };
         if id.len() > 20
@@ -184,10 +211,12 @@ impl Link {
             return None;
         }
         let mut original = format!("https://x.com/{user}/status/{id}");
-        let mut share_path = format!("/x/{id}");
+        let share_path;
         let mut media_index = None;
         match rest {
-            [] => {}
+            [] if user == "i" => share_path = format!("/x/{id}"),
+            [] if reserved_path(user) => share_path = format!("/x.com/{user}/status/{id}"),
+            [] => share_path = format!("/x/{user}/{id}"),
             [kind @ ("photo" | "video"), number] => {
                 let n = index(number, 4)?;
                 media_index = Some(n - 1);
@@ -303,6 +332,12 @@ impl Link {
     }
 }
 
+// /x/status/20 already means the X account "x", and /x/p/20 is an
+// Instagram permalink. Keep those existing replaced-domain URLs unambiguous.
+fn reserved_path(user: &str) -> bool {
+    matches!(user, "status" | "statuses" | "p" | "tv" | "reel" | "reels")
+}
+
 fn targets(prefix: &str) -> Option<Vec<Language>> {
     let mut parts = prefix.split(',');
     let first = Language::parse(parts.next()?)?;
@@ -360,7 +395,7 @@ mod tests {
     #[test]
     fn translation_only_changes_the_share_path() {
         for (input, short) in [
-            ("/sv,es/x.com/jack/status/20?s=19", "/sv,es/x/20"),
+            ("/sv,es/x.com/jack/status/20?s=19", "/sv,es/x/jack/20"),
             (
                 "/SV/https://youtu.be/jNQXAC9IVRw?si=a&t=5",
                 "/sv/jNQXAC9IVRw?t=5",
@@ -440,9 +475,7 @@ mod tests {
             let parsed = Link::parse(&link.share_path).unwrap();
             assert_eq!(parsed.post, link.post);
             assert_eq!(parsed.share_path, link.share_path);
-            if !matches!(link.post, Post::X(_)) {
-                assert_eq!(parsed.original, link.original);
-            }
+            assert_eq!(parsed.original, link.original);
             assert_eq!(parsed.media_index, link.media_index);
         }
     }
@@ -450,7 +483,25 @@ mod tests {
     #[test]
     fn compact_paths_keep_the_post_and_selected_media() {
         for (input, short, target) in [
-            ("x.com/jack/status/20", "/x/20", "x.com/i/status/20"),
+            ("x.com/jack/status/20", "/x/jack/20", "x.com/jack/status/20"),
+            ("x.com/i/status/20", "/x/20", "x.com/i/status/20"),
+            (
+                "fixvx.com/FishAudio/status/2132520998893129946?s=19",
+                "/x/FishAudio/2132520998893129946",
+                "x.com/FishAudio/status/2132520998893129946",
+            ),
+            ("/x/status/20", "/x/x/20", "x.com/x/status/20"),
+            (
+                "x.com/status/status/20",
+                "/x.com/status/status/20",
+                "x.com/status/status/20",
+            ),
+            ("/x/p/20", "/p/20", "www.instagram.com/p/20/"),
+            (
+                "x.com/p/status/20",
+                "/x.com/p/status/20",
+                "x.com/p/status/20",
+            ),
             (
                 "x.com/name/status/123/photo/2",
                 "/x/name/123/p2",

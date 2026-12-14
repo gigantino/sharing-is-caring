@@ -264,6 +264,26 @@ fn over_budget_captions_keep_distinct_links_and_show_gallery_overflow() {
 }
 
 #[test]
+fn legacy_x_cards_link_to_the_validated_author_and_keep_the_post_id() {
+    let link = Link::parse("/x/20").unwrap();
+    let mut preview = Preview {
+        title: "@jack".into(),
+        text: "Post".into(),
+        truncated: true,
+        ..Preview::default()
+    };
+    let html = page(&link, &preview, None);
+    assert!(html.contains("[Read full post](https://x.com/jack/status/20)"));
+    assert!(!html.contains("x.com/i/status/20"));
+    preview.handle = Some("@jack/status/21".into());
+    let html = page(&link, &preview, None);
+    assert!(html.contains("[Read full post](https://x.com/i/status/20)"));
+    let media = Link::parse("/x/jack/20/v1").unwrap();
+    preview.handle = Some("@sam".into());
+    assert!(page(&media, &preview, None).contains("https://x.com/jack/status/20/video/1"));
+}
+
+#[test]
 fn source_truncation_is_visible_even_when_the_excerpt_fits() {
     let p = Preview {
         title: "Test".into(),

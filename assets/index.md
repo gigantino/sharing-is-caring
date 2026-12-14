@@ -22,12 +22,12 @@ The response body is `/jNQXAC9IVRw?t=65`. Prepend `https://sharing.sh` and share
 
 | Original URL | Response path |
 | --- | --- |
-| `https://x.com/jack/status/20?s=19` | `/x/20` |
+| `https://x.com/jack/status/20?s=19` | `/x/jack/20` |
 | `https://www.instagram.com/p/CmUv48DLvxd/?img_index=2` | `/p/CmUv48DLvxd?i=2` |
 | `https://youtu.be/jNQXAC9IVRw?t=1m5s` | `/jNQXAC9IVRw?t=65` |
 | `https://bsky.app/profile/bsky.app/post/3n4dna47nzk2g` | `/b/bsky.app/3n4dna47nzk2g` |
 
-For a translated preview, prefix the request body with one or two [language codes](/languages.txt). Sending `/sv,es/https://x.com/jack/status/20` returns `/sv,es/x/20`. A chat app requesting that link gets Swedish and Spanish in that order. Google Translate receives the public caption or YouTube title only when a translated preview needs it. If translation fails, the original is available. Clicks always open the original.
+For a translated preview, prefix the request body with one or two [language codes](/languages.txt). Sending `/sv,es/https://x.com/jack/status/20` returns `/sv,es/x/jack/20`. A chat app requesting that link gets Swedish and Spanish in that order. Google Translate receives the public caption or YouTube title only when a translated preview needs it. If translation fails, the original is available. Clicks always open the original.
 
 The API accepts a UTF-8 text body up to 4,096 bytes. It returns HTTP 200 with a relative path, HTTP 400 for an empty or unsupported URL, or HTTP 413 for a larger body. Send the URL itself without JSON quotes or a form field name.
 

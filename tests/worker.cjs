@@ -21,7 +21,7 @@ test('browser Wasm omits installation-specific build metadata', async () => {
 test('the browser parser shortens URLs without sending them to the Worker', async t => {
   const calls = serveBrowserParser(t)
   const { shorten } = await import('../assets/shorten.js')
-  assert.equal(await shorten('https://x.com/kitlangton/status/2132036234663109088?s=19'), '/x/2132036234663109088')
+  assert.equal(await shorten('https://x.com/kitlangton/status/2132036234663109088?s=19'), '/x/kitlangton/2132036234663109088')
   assert.equal(await shorten('https://youtu.be/jNQXAC9IVRw?si=abc&t=1m5s'), '/jNQXAC9IVRw?t=65')
   assert.equal(await shorten('https://instagram.com/p/abc/?igsh=abc&img_index=2'), '/p/abc?i=2')
   assert.equal(await shorten('https://instagram.com/reel/abc/?cnvx=abc'), '/r/abc')
@@ -137,6 +137,8 @@ test('X notes keep their full text, expanded link, card image and counts', async
   })
   const html = await (await request('/x/20')).text()
   const [, body, gallery, footer] = discord(html)
+  assert.ok(discord(html)[0].content.includes('(https://x.com/sam/status/20)'))
+  assert.ok(html.includes('property="og:url" content="https://x.com/sam/status/20"'))
   assert.equal(body.content, note + '<' + url + '>')
   assert.equal(gallery.items[0].media.url, 'https://pbs.twimg.com/card_img/pic.jpg')
   assert.deepEqual(footer, {
@@ -163,7 +165,7 @@ test('clicks skip providers, aliases share a lookup, and failures are cached', a
   assert.equal(click.headers.get('Location'), 'https://x.com/jack/status/20')
   assert.equal((await request('/example.org/a')).status, 404)
   assert.equal((await request('/link', { method: 'POST', body: 'x'.repeat(4097) })).status, 413)
-  assert.equal(await (await request('/link', { method: 'POST', body: 'x.com/jack/status/20' })).text(), '/x/20')
+  assert.equal(await (await request('/link', { method: 'POST', body: 'x.com/jack/status/20' })).text(), '/x/jack/20')
   assert.deepEqual(calls, [])
 
   const preview = await request('/x/20')
@@ -346,7 +348,7 @@ test('YouTube keeps the share domain and timestamp for full, shortened and prefi
     const link = await shareLink(input, origin)
     assert.equal(link, origin + '/jNQXAC9IVRw' + suffix, input)
   }
-  assert.equal(await shareLink('https://x.com/jack/status/20', origin), origin + '/x/20')
+  assert.equal(await shareLink('https://x.com/jack/status/20', origin), origin + '/x/jack/20')
   const post = await shareLink('instagram.com/p/jNQXAC9IVRw', origin)
   assert.equal(post, origin + '/p/jNQXAC9IVRw')
   assert.equal(await shareLink('https://bsky.app/profile/a.test/post/xyz', origin), origin + '/b/a.test/xyz')
@@ -372,7 +374,7 @@ test('translation prefixes follow the language picker and can be changed or remo
   }
   for (const line of readFileSync('assets/languages.txt', 'utf8').trim().split('\n')) {
     const code = line.slice(0, 2)
-    assert.equal(await shareLink('x.com/a/status/20', origin, [code]), origin + '/' + code + '/x/20')
+    assert.equal(await shareLink('x.com/a/status/20', origin, [code]), origin + '/' + code + '/x/a/20')
   }
 })
 
@@ -393,7 +395,7 @@ test('bilingual previews share the media and preserve links, handles and the ori
   })
   const input = '/sv,es/x.com/sam/status/20?s=19'
   const path = await (await request('/link', { method: 'POST', body: input })).text()
-  assert.equal(path, '/sv,es/x/20')
+  assert.equal(path, '/sv,es/x/sam/20')
   const click = await request(input, { headers: { 'User-Agent': 'Mozilla' } })
   assert.equal(click.headers.get('Location'), 'https://x.com/sam/status/20')
   assert.deepEqual(calls, [])
@@ -458,6 +460,7 @@ test('the service worker resolves new navigation URLs locally with the same targ
   let onFetch, stored, reads = 0
   globalThis.self = {
     location: new URL(origin),
+    navigator: { userAgent: 'Mozilla' },
     addEventListener(type, handler) {
       assert.equal(type, 'fetch')
       onFetch = handler
@@ -494,7 +497,7 @@ test('the service worker resolves new navigation URLs locally with the same targ
     headers: { 'Content-Type': 'application/wasm' }
   })
   for (const path of [
-    '/x/20', '/sv,es/x.com/jack/status/20?s=19', '/x/sam/123/v1',
+    '/x/20', '/x/jack/20', '/sv,es/x.com/jack/status/20?s=19', '/x/sam/123/v1',
     '/sv/jNQXAC9IVRw?t=5', '/https://youtu.be/jNQXAC9IVRw?si=a&t=1m5s',
     '/b/bsky.app/3n4dna47nzk2g', '/p/CmUv48DLvxd?i=2',
     '/www.instagram.com/reel/Dg4LBFxBQFx/?cnvx=discard'
@@ -505,8 +508,30 @@ test('the service worker resolves new navigation URLs locally with the same targ
     assert.equal(remote.status, 307)
     assert.equal(local.headers.get('Location'), remote.headers.get('Location'), path)
   }
+  self.navigator.userAgent = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X)'
+  const mobile = await open('/es/jNQXAC9IVRw?t=5')
+  assert.equal(mobile.headers.get('Location'), 'https://m.youtube.com/watch?v=jNQXAC9IVRw&t=5s')
   assert.equal(reads, 2)
   assert.equal(network.mock.callCount(), 1)
   assert.equal(await (await open('/example.org/a')).text(), 'fallback')
   assert.equal(network.mock.callCount(), 2)
+})
+
+test('first clicks use the final X and YouTube URLs without any post or translation lookup', async t => {
+  const request = worker(t, () => assert.fail('visitor requests must skip providers'))
+  const phone = 'Mozilla/5.0 (Linux; Android 13) Chrome/141.0 Mobile Safari/537.36'
+  const desktop = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15'
+  for (const [path, agent, destination] of [
+    ['/sv,es/x/jack/20', phone, 'https://x.com/jack/status/20'],
+    ['/x/20', desktop, 'https://x.com/i/status/20'],
+    ['/sv/jNQXAC9IVRw?t=5', phone, 'https://m.youtube.com/watch?v=jNQXAC9IVRw&t=5s'],
+    ['/sv/jNQXAC9IVRw?t=5', desktop, 'https://www.youtube.com/watch?v=jNQXAC9IVRw&t=5s'],
+    ['/youtu.be/jNQXAC9IVRw?si=discard&t=1m5s', 'Mozilla/5.0 (iPhone)', 'https://m.youtube.com/watch?v=jNQXAC9IVRw&t=65s']
+  ]) {
+    const response = await request(path, { headers: { 'User-Agent': agent } })
+    assert.equal(response.status, 307)
+    assert.equal(response.headers.get('Location'), destination)
+    assert.equal(response.headers.get('Vary'), 'User-Agent')
+    assert.equal(await response.text(), '')
+  }
 })

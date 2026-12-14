@@ -41,8 +41,12 @@ def verify():
     check("/x.com/jack/status/20?ref=discard", 307, location="https://x.com/jack/status/20")
     check("/link", 200, body="https://youtu.be/jNQXAC9IVRw?si=discard&t=5", expected=b"/jNQXAC9IVRw?t=5")
     check("/languages.txt", 200, mime="text/plain")
-    check("/link", 200, body="/sv,es/https://x.com/jack/status/20?s=19", expected=b"/sv,es/x/20")
+    check("/link", 200, body="/sv,es/https://x.com/jack/status/20?s=19", expected=b"/sv,es/x/jack/20")
+    check("/sv,es/x/jack/20", 307, location="https://x.com/jack/status/20")
     check("/sv,es/x/20", 307, location="https://x.com/i/status/20")
+    check("/jNQXAC9IVRw?t=5", 307, agent="Mozilla/5.0 (Linux; Android 13) Mobile",
+          location="https://m.youtube.com/watch?v=jNQXAC9IVRw&t=5s")
+    check("/jNQXAC9IVRw?t=5", 307, location="https://www.youtube.com/watch?v=jNQXAC9IVRw&t=5s")
     check("/link", 400, body="https://example.org/unsupported")
     check("/link", 405)
     check("/badlink", 404)
@@ -51,8 +55,6 @@ def verify():
         page = check("/x/20", 200, agent="Discordbot/2.0", mime="text/html")
         if b"discord:component-embed" not in page:
             raise SystemExit("/x/20 has no Discord preview")
-        check("/jNQXAC9IVRw?t=5", 307,
-              location="https://www.youtube.com/watch?v=jNQXAC9IVRw&t=5s")
         for agent in ("Discordbot/2.0", "Slackbot"):
             page = check("/jNQXAC9IVRw?t=5", 200, agent=agent, mime="text/html")
             if b'property="og:video:url" content="https://www.youtube.com/embed/jNQXAC9IVRw?start=5"' not in page:

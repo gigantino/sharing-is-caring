@@ -14,7 +14,7 @@
       "post": {
         "operationId": "createSharePath",
         "summary": "Make a share path for one public post",
-        "description": "Send the original URL as plain text. This operation parses the URL without fetching the post. It preserves supported start times and media selections and drops tracking parameters. For translated previews, prefix the body with one or two codes from /languages.txt. For example, /sv,es/https://x.com/jack/status/20 returns /sv,es/x/20. Google Translate receives the caption or video title only for translated previews.",
+        "description": "Send the original URL as plain text. This operation parses the URL without fetching the post. It preserves supported start times and media selections and drops tracking parameters. For translated previews, prefix the body with one or two codes from /languages.txt. For example, /sv,es/https://x.com/jack/status/20 returns /sv,es/x/jack/20. Google Translate receives the caption or video title only for translated previews.",
         "requestBody": {
           "required": true,
           "content": {

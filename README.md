@@ -7,13 +7,13 @@ The shortener runs in your browser. It strips tracking parameters like `si`, `s`
 | Paste | Copy |
 | --- | --- |
 | `https://youtu.be/jNQXAC9IVRw?si=abc&t=5s` | [sharing.sh/jNQXAC9IVRw?t=5](https://sharing.sh/jNQXAC9IVRw?t=5) |
-| `https://x.com/jack/status/20?s=19` | [sharing.sh/x/20](https://sharing.sh/x/20) |
+| `https://x.com/jack/status/20?s=19` | [sharing.sh/x/jack/20](https://sharing.sh/x/jack/20) |
 | `https://www.instagram.com/p/CmUv48DLvxd/?igsh=abc&img_index=2` | [sharing.sh/p/CmUv48DLvxd?i=2](https://sharing.sh/p/CmUv48DLvxd?i=2) |
 | `https://bsky.app/profile/bsky.app/post/3n4dna47nzk2g` | [sharing.sh/b/bsky.app/3n4dna47nzk2g](https://sharing.sh/b/bsky.app/3n4dna47nzk2g) |
 
 The YouTube link plays *Me at the zoo* from 0:05 in Discord. The Instagram link picks the second photo in the carousel.
 
-Choose **Translate preview** to show the caption or YouTube title in one or two languages. You can also add the language codes yourself. [sharing.sh/sv,es/x/20](https://sharing.sh/sv,es/x/20) shows Swedish and Spanish in chat and opens the original post on X. [How translation works](docs/previews.md#translations)
+Choose **Translate preview** to show the caption or YouTube title in one or two languages. You can also add the language codes yourself. [sharing.sh/sv,es/x/jack/20](https://sharing.sh/sv,es/x/jack/20) shows Swedish and Spanish in chat and opens the original post on X. [How translation works](docs/previews.md#translations)
 
 ## Already pasted the link in chat?
 
@@ -28,7 +28,7 @@ With this shortcut, `?s=19` is still visible in your message. The preview and re
 
 ## How it works
 
-The `20` in `/x/20` is the post ID. The server can reconstruct the destination from the link alone, so there's no database of short codes.
+In `/x/jack/20`, the handle lets X skip a redirect. The post ID alone still works at `/x/20`. Both links contain enough information to open the post without a database lookup.
 
 After you visit [sharing.sh](https://sharing.sh/), a supported browser can open even a brand-new share link without waiting for sharing.sh. [How redirects work and how to measure them](docs/redirects.md)
 

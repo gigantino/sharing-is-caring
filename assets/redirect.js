@@ -10,7 +10,7 @@ async function restore() {
 async function navigate(request, path) {
   try {
     await (ready ??= restore())
-    const target = destination(path)
+    const target = destination(path, self.navigator.userAgent)
     if (target) return Response.redirect(target, 307)
   } catch {
     // Storage may have been cleared or the parser replaced during an update.

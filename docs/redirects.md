@@ -1,6 +1,10 @@
 # How fast can a share link open?
 
-A share link contains enough information to rebuild the destination. For example, `/sv,es/jNQXAC9IVRw?t=5` opens `https://www.youtube.com/watch?v=jNQXAC9IVRw&t=5s`. The two language codes only affect the chat preview.
+## First click from chat
+
+The link builder keeps the author in X links. `/x/jack/20` opens `https://x.com/jack/status/20` directly. The shorter `/x/20` still works, but X usually redirects again to add the handle. When Discord fetches a preview, sharing.sh can use the author from that response to point the preview title straight to the post, even for an ID-only link.
+
+YouTube usually redirects phone browsers from `www.youtube.com` to `m.youtube.com`. We send Android and iOS browsers that identify themselves to the mobile site directly. Other browsers get `www.youtube.com`. Both keep the timestamp. The Discord player URL stays the same.
 
 ## Three ways to reach the original
 
@@ -13,6 +17,14 @@ The service worker handles GET navigations on the share origin. It leaves the ho
 The trade-off is an earlier download of the same parser the builder uses to shorten links, about 100 KiB gzipped. With Data Saver enabled it waits until you shorten a link. The service worker stores the parser only. The browser manages its own HTTP cache and history. Clearing site data removes local routing. The standalone server uses the HTTP cache and server paths.
 
 ## Measuring the redirect
+
+To include the time spent following redirects at X, run each link in a fresh curl process. The last column measures seconds until the first byte of the final response. It excludes rendering and app startup.
+
+```sh
+for path in x/20 x/jack/20; do
+  curl -sSL -o /dev/null -w '%{url_effective}  %{num_redirects} redirects  %{time_starttransfer}s\n' "https://sharing.sh/$path"
+done
+```
 
 Run the following from the repository root. The first two commands use curl and stop before going to the destination. They check the status and destination of each response.
 

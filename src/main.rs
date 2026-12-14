@@ -269,10 +269,11 @@ async fn share(
     let Some(link) = Link::parse(path) else {
         return (StatusCode::NOT_FOUND, "Unsupported post URL.").into_response();
     };
-    let crawler = headers
+    let agent = headers
         .get(header::USER_AGENT)
         .and_then(|v| v.to_str().ok())
-        .and_then(Crawler::from_user_agent);
+        .unwrap_or_default();
+    let crawler = Crawler::from_user_agent(agent);
     let mut response = if let Some(crawler) = crawler
         && let Some(data) = app.lookup(&link.post).await
     {
@@ -286,7 +287,7 @@ async fn share(
         ))
         .into_response()
     } else {
-        Redirect::temporary(&link.original).into_response()
+        Redirect::temporary(&link.into_destination(agent)).into_response()
     };
     response
         .headers_mut()

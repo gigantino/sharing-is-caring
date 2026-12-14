@@ -4,7 +4,7 @@ The [link builder](https://sharing.sh/) gives you a complete URL. [`POST /link`]
 
 | Source | Example path | What Discord shows |
 | --- | --- | --- |
-| X | `/x/20` | Post text, photos, videos and link cards |
+| X | `/x/jack/20` | Post text, photos, videos and link cards |
 | Instagram | `/p/CmUv48DLvxd?i=2` | The caption and the second slide of a carousel |
 | Instagram Reels | `/r/Dg4LBFxBQFx` | A video if Instagram supplies one, otherwise a thumbnail |
 | YouTube | `/jNQXAC9IVRw?t=65` | The YouTube player at 1:05 if the video allows embedding |
@@ -25,7 +25,7 @@ In browsers with WebMCP, [`create_share_link`](https://sharing.sh/llms.txt) retu
 Choose **Translate preview** before copying a link, or put one or two [language codes](../assets/languages.txt) after the domain.
 
 - [sharing.sh/en/p/CmUv48DLvxd?i=2](https://sharing.sh/en/p/CmUv48DLvxd?i=2) shows an English caption with the second photo.
-- [sharing.sh/sv,es/x/20](https://sharing.sh/sv,es/x/20) shows Swedish first, then Spanish. Both share the same media and counts.
+- [sharing.sh/sv,es/x/jack/20](https://sharing.sh/sv,es/x/jack/20) shows Swedish first, then Spanish. Both share the same media and counts.
 - [sharing.sh/sv/jNQXAC9IVRw?t=5](https://sharing.sh/sv/jNQXAC9IVRw?t=5) translates the title. The video keeps its original audio and starts at 0:05.
 
 Only a preview request for a link with language codes sends text to Google Translate. The server masks links, @mentions and hashtags and sends up to 2,000 bytes of the public caption or title for automatic language detection. Long posts share the available space between languages. Opening the link still takes you straight to the original.
