@@ -43,7 +43,7 @@ Each click, API call, preview request or Instagram gallery redirect uses one Wor
 
 On a cache miss the Worker makes up to two requests to the original platform. The [optional FxTwitter lookup](self-hosting.md#settings) can add a third. The Worker allows four seconds per post lookup and two mebibytes per response.
 
-[Translated previews](previews.md#translations) add one Google request per language on a translation cache miss. The two requests run in parallel with a 1.8 second timeout. The Worker caches the pair together, separately from the post.
+[Translated previews](previews.md#translations) add one Google request per language on a translation cache miss. The two requests run in parallel with a 2.5 second timeout. The Worker caches the pair together, separately from the post.
 
 The [Worker](../src/edge.rs) and [wrangler.toml](../wrangler.toml) limit each invocation to 20 milliseconds of CPU time and nine subrequests. The busiest case uses five external requests and two reads and two writes to the [Cache API](https://developers.cloudflare.com/workers/platform/limits/#cache-api-limits).
 

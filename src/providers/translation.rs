@@ -126,7 +126,7 @@ impl<'a> Masked<'a> {
             ],
         )
         .ok()?;
-        let body = get_for(client, url, 1800).await.ok()?;
+        let body = get_for(client, url, 2500).await.ok()?;
         let data: Value = serde_json::from_str(&body).ok()?;
         if data[2] == lang.code {
             return self.restore(&self.text);

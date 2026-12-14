@@ -381,6 +381,29 @@ fn youtube_player_title_keeps_available_counts_within_discords_byte_limit() {
 }
 
 #[test]
+fn bilingual_player_keeps_the_titles_before_adding_counts() {
+    let link = Link::parse("/sv,es/jNQXAC9IVRw?t=5").unwrap();
+    let post = Preview {
+        title: "Me at the zoo".into(),
+        counts: Counts {
+            views: Some(451_300_000),
+            likes: Some(20_200_000),
+            ..Counts::default()
+        },
+        ..Preview::default()
+    };
+    let versions = [
+        Some("Jag på djurparken".into()),
+        Some("Yo en el zoológico".into()),
+    ];
+    let html = super::page(&link, &post, None, Crawler::Discord, &versions);
+    assert!(html.contains(
+        r#"og:title" content="SV Jag på djurparken · ES Yo en el zoológico · 451.3M views""#
+    ));
+    assert!(html.contains("451,300,000 views · 20,200,000 likes"));
+}
+
+#[test]
 fn full_caption_and_stats_can_use_the_entire_budget() {
     let link = Link::parse("/x/20").unwrap();
     let mut p = Preview {

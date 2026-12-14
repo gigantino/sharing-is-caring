@@ -57,10 +57,21 @@ pub fn page(
     let video_titles = if youtube { versions.as_slice() } else { &[] };
     let title = card_title(&name, video_titles, TITLE_BYTES);
     // Discord hides player descriptions. Keep the player and oEmbed channel attribution intact.
-    let player_title = (crawler == Crawler::Discord && matches!(link.post, Post::YouTube(_)))
+    let player_title = (crawler == Crawler::Discord && youtube)
         .then(|| counts_line(&link.post, &preview.counts, compact))
         .filter(|line| !line.is_empty())
         .map(|line| {
+            if video_titles.len() == 2 {
+                // Add only the counts that fit after both titles, views first.
+                let mut shown = title.clone();
+                for count in line.split(" · ") {
+                    if shown.len() + " · ".len() + count.len() > TITLE_BYTES {
+                        break;
+                    }
+                    write!(shown, " · {count}").unwrap();
+                }
+                return shown;
+            }
             let suffix = format!(" · {line}");
             card_title(
                 &name,
@@ -172,18 +183,30 @@ pub fn page(
 }
 
 fn card_title(name: &str, versions: &[(Language, &str)], budget: usize) -> String {
-    if versions.is_empty() {
-        return excerpt(name, budget, 1);
+    const LABEL_BYTES: usize = 3; // Two-letter language code and a space.
+    fn labeled((lang, title): &(Language, &str), bytes: usize) -> String {
+        format!(
+            "{} {}",
+            lang.code.to_ascii_uppercase(),
+            excerpt(title, bytes, 1)
+        )
     }
-    let per_title = budget.saturating_sub(" · ".len() * (versions.len() - 1)) / versions.len();
-    versions
-        .iter()
-        .map(|(lang, title)| {
-            let label = lang.code.to_ascii_uppercase();
-            format!("{label} {}", excerpt(title, per_title.saturating_sub(3), 1))
-        })
-        .collect::<Vec<_>>()
-        .join(" · ")
+    match versions {
+        [one] => labeled(one, budget.saturating_sub(LABEL_BYTES)),
+        [first, second] => {
+            let room = budget.saturating_sub(2 * LABEL_BYTES + " · ".len());
+            let left = first
+                .1
+                .len()
+                .min((room / 2).max(room.saturating_sub(second.1.len())));
+            format!(
+                "{} · {}",
+                labeled(first, left),
+                labeled(second, room - left)
+            )
+        }
+        _ => excerpt(name, budget, 1),
+    }
 }
 
 fn counts_line(post: &Post, counts: &Counts, number: fn(u64) -> String) -> String {
