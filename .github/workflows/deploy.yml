@@ -15,23 +15,13 @@ permissions:
   contents: read
 
 env:
-  SPELTER_REV: b99da5655a84fae1384d02d82af2e9d208aa2b1b
+  SPELTER_REV: eb9b31b026713e3ee1c9f294556bea7a6820fc20
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
   CARGO_INCREMENTAL: "0"
   CARGO_TERM_COLOR: always
 
 jobs:
-  verify:
-    if: inputs.verify_only
-    runs-on: ubuntu-24.04
-    timeout-minutes: 3
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: python3 scripts/verify.py
-
   build:
     if: ${{ !inputs.verify_only }}
     runs-on: ubuntu-24.04
@@ -94,6 +84,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: production
+    outputs:
+      current: ${{ steps.tip.outputs.current }}
     concurrency:
       group: sharing-production
       cancel-in-progress: false
@@ -139,4 +131,28 @@ jobs:
           SPELTER_STATE_URL: ${{ vars.SPELTER_STATE_URL }}
         run: |
           target/debug/spelter-publish "$RUNNER_TEMP/release"
-          scripts/verify-worker "$RUNNER_TEMP/release"
+          scripts/verify-worker --web-analytics "$RUNNER_TEMP/release"
+
+  verify:
+    needs: deploy
+    if: >-
+      !cancelled() && (inputs.verify_only ||
+      (needs.deploy.result == 'success' && needs.deploy.outputs.current == 'true'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: inputs.verify_only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: OneNoted/spelter
+          ref: ${{ env.SPELTER_REV }}
+          persist-credentials: false
+          path: tools/spelter
+      - if: inputs.verify_only
+        env:
+          SPELTER_DOMAIN: sharing.sh
+        run: tools/spelter/scripts/verify-worker --assets-only --web-analytics .
+      - run: python3 scripts/verify.py

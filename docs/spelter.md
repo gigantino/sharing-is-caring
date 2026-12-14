@@ -28,6 +28,10 @@ is still current. Production deployments run one at a time.
 
 The publisher checks the target and file digests, updates the existing
 Worker, and compares the modules and public assets with the live bytes.
+Some regions receive a [Cloudflare Web Analytics](https://developers.cloudflare.com/web-analytics/get-started/)
+beacon. The check allows that single insertion before `</body>` and
+compares every original HTML byte. After deployment, a fresh runner tests
+the public endpoints without production credentials.
 A domain change, replacement or new resource binding requires a separate
 reviewed deployment. When updating Spelter, pin the same commit in
 [Cargo.toml](../Cargo.toml) and the workflow, then update the lockfile.
@@ -46,7 +50,7 @@ commands run without Cloudflare credentials. Use a new directory for the
 release so an older build cannot leave stale files behind.
 
 ```sh
-cargo install --locked --git https://github.com/OneNoted/spelter --rev b99da5655a84fae1384d02d82af2e9d208aa2b1b cargo-spelter
+cargo install --locked --git https://github.com/OneNoted/spelter --rev eb9b31b026713e3ee1c9f294556bea7a6820fc20 cargo-spelter
 cargo spelter document --stage prod
 cargo spelter build --stage prod --out target/release-site
 node --test tests/worker.cjs
@@ -73,7 +77,9 @@ python3 scripts/verify.py --previews
 
 To run a public check from GitHub without deployment credentials, choose
 **Run workflow** in Sharing and select **Check the live site without building
-or deploying**. It compares the homepage with the selected revision.
+or deploying**. It checks the public endpoints and compares all committed
+assets with the selected revision. A full deployment also verifies both
+generated browser files and both Worker modules.
 
 Expect `unchanged` for both resources after a matching deploy. The live
 check tests health, redirects, URL shortening and errors. The optional
