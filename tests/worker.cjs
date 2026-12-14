@@ -13,6 +13,11 @@ function serveBrowserParser(t) {
   return calls
 }
 
+test('browser Wasm omits installation-specific build metadata', async () => {
+  const wasm = await WebAssembly.compile(await readFile('assets/pkg/links_bg.wasm'))
+  assert.deepEqual(WebAssembly.Module.customSections(wasm, 'producers'), [])
+})
+
 test('the browser parser shortens URLs without sending them to the Worker', async t => {
   const calls = serveBrowserParser(t)
   const { shorten } = await import('../assets/shorten.js')

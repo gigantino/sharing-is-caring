@@ -1924,7 +1924,7 @@ dependencies = [
 [[package]]
 name = "spelter"
 version = "0.1.0"
-source = "git+https://github.com/OneNoted/spelter?rev=353933ddbea04047c58205e65bee47d8a10f8444#353933ddbea04047c58205e65bee47d8a10f8444"
+source = "git+https://github.com/OneNoted/spelter?rev=b99da5655a84fae1384d02d82af2e9d208aa2b1b#b99da5655a84fae1384d02d82af2e9d208aa2b1b"
 dependencies = [
  "clap",
  "futures",
@@ -1943,7 +1943,7 @@ dependencies = [
 [[package]]
 name = "spelter-cloudflare"
 version = "0.1.0"
-source = "git+https://github.com/OneNoted/spelter?rev=353933ddbea04047c58205e65bee47d8a10f8444#353933ddbea04047c58205e65bee47d8a10f8444"
+source = "git+https://github.com/OneNoted/spelter?rev=b99da5655a84fae1384d02d82af2e9d208aa2b1b#b99da5655a84fae1384d02d82af2e9d208aa2b1b"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -1962,7 +1962,7 @@ dependencies = [
 [[package]]
 name = "spelter-core"
 version = "0.1.0"
-source = "git+https://github.com/OneNoted/spelter?rev=353933ddbea04047c58205e65bee47d8a10f8444#353933ddbea04047c58205e65bee47d8a10f8444"
+source = "git+https://github.com/OneNoted/spelter?rev=b99da5655a84fae1384d02d82af2e9d208aa2b1b#b99da5655a84fae1384d02d82af2e9d208aa2b1b"
 dependencies = [
  "pbkdf2",
  "serde",
@@ -1973,7 +1973,7 @@ dependencies = [
 [[package]]
 name = "spelter-engine"
 version = "0.1.0"
-source = "git+https://github.com/OneNoted/spelter?rev=353933ddbea04047c58205e65bee47d8a10f8444#353933ddbea04047c58205e65bee47d8a10f8444"
+source = "git+https://github.com/OneNoted/spelter?rev=b99da5655a84fae1384d02d82af2e9d208aa2b1b#b99da5655a84fae1384d02d82af2e9d208aa2b1b"
 dependencies = [
  "futures",
  "getrandom 0.4.4",
@@ -1986,7 +1986,7 @@ dependencies = [
 [[package]]
 name = "spelter-macros"
 version = "0.1.0"
-source = "git+https://github.com/OneNoted/spelter?rev=353933ddbea04047c58205e65bee47d8a10f8444#353933ddbea04047c58205e65bee47d8a10f8444"
+source = "git+https://github.com/OneNoted/spelter?rev=b99da5655a84fae1384d02d82af2e9d208aa2b1b#b99da5655a84fae1384d02d82af2e9d208aa2b1b"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1996,7 +1996,7 @@ dependencies = [
 [[package]]
 name = "spelter-worker"
 version = "0.1.0"
-source = "git+https://github.com/OneNoted/spelter?rev=353933ddbea04047c58205e65bee47d8a10f8444#353933ddbea04047c58205e65bee47d8a10f8444"
+source = "git+https://github.com/OneNoted/spelter?rev=b99da5655a84fae1384d02d82af2e9d208aa2b1b#b99da5655a84fae1384d02d82af2e9d208aa2b1b"
 dependencies = [
  "serde",
  "spelter-macros",
