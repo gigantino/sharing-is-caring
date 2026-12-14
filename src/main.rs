@@ -35,7 +35,7 @@ struct App {
     cache: Cache<Post, Entry>,
     slots: Semaphore,
     origin: Option<String>,
-    fxtwitter_counts: bool,
+    x: providers::X,
 }
 
 impl App {
@@ -55,7 +55,12 @@ impl App {
                 .build(),
             slots: Semaphore::new(32),
             origin,
-            fxtwitter_counts: matches!(env::var("FXTWITTER_COUNTS").as_deref(), Ok("true" | "1")),
+            x: providers::X {
+                fxtwitter_counts: matches!(
+                    env::var("FXTWITTER_COUNTS").as_deref(),
+                    Ok("true" | "1")
+                ),
+            },
         }
     }
 
@@ -66,7 +71,7 @@ impl App {
                 let _slot = self.slots.try_acquire().ok()?;
                 let result = timeout(
                     Duration::from_secs(4),
-                    providers::fetch(&self.client, post, self.fxtwitter_counts),
+                    providers::fetch(&self.client, post, &self.x),
                 )
                 .await
                 .unwrap_or(Err("timeout"));

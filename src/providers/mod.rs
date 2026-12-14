@@ -3,6 +3,8 @@ mod instagram;
 mod x;
 mod youtube;
 
+pub use x::X;
+
 use crate::link::{Link, Post};
 use http::{Client, get};
 use serde::{Deserialize, Serialize};
@@ -126,10 +128,10 @@ async fn get_json(client: &Client, endpoint: &str, params: &[(&str, &str)]) -> R
     serde_json::from_str(&get(client, url).await?).map_err(|_| "invalid JSON")
 }
 
-pub async fn fetch(client: &Client, post: &Post, fxtwitter_counts: bool) -> Result<Preview> {
+pub async fn fetch(client: &Client, post: &Post, x: &X) -> Result<Preview> {
     let preview = match post {
         Post::Instagram(code) => return instagram::fetch(client, code).await,
-        Post::X(id) => return x::fetch(client, id, fxtwitter_counts).await,
+        Post::X(id) => return x.fetch(client, id).await,
         Post::YouTube(id) => return youtube::fetch(client, id).await,
         Post::Bluesky { actor, key } => {
             let uri = format!("at://{actor}/app.bsky.feed.post/{key}");

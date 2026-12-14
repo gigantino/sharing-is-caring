@@ -17,7 +17,7 @@ npm run check
 npm run dev
 ```
 
-`npm test` runs the browser parser and the compiled Worker against simulated responses. `npm run check` builds the deployment bundle without publishing it. `npm run dev` starts the Worker at [localhost:8787](http://127.0.0.1:8787).
+`npm test` runs the browser parser and the compiled Worker against simulated responses. `npm run check` builds the deployment bundle without publishing it. `npm run dev` starts the Worker at [localhost:8787](http://127.0.0.1:8787) using [Spelter’s Rust settings](spelter.md). Run `npm run test:dev` to check the local endpoints. Use `npx wrangler dev` to test your own changes to `wrangler.toml`.
 
 ## Deploy on your domain
 

@@ -1,4 +1,4 @@
-pub use edge::Settings;
+pub use edge::Sharing;
 pub use sharing_links as link;
 pub use sharing_links::LINK_LIMIT;
 

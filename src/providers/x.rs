@@ -7,28 +7,35 @@ use linkify::{LinkFinder, LinkKind};
 use serde_json::Value;
 use url::Url;
 
-pub async fn fetch(client: &Client, id: &str, fxtwitter_counts: bool) -> Result<Preview> {
-    let tweet = get_json(
-        client,
-        "https://cdn.syndication.twimg.com/tweet-result",
-        &[("id", id), ("lang", "en"), ("token", "0")],
-    )
-    .await?;
-    let mut preview = parse(&tweet).ok_or("missing post")?;
-    if (preview.truncated || missing_counts(&preview.counts))
-        && let Some(post) = public_post(client, id, &tweet).await
-    {
-        enrich(&mut preview, &tweet, &post);
+#[derive(Default, spelter_worker::WorkerBindings)]
+pub struct X {
+    pub fxtwitter_counts: bool,
+}
+
+impl X {
+    pub(super) async fn fetch(&self, client: &Client, id: &str) -> Result<Preview> {
+        let tweet = get_json(
+            client,
+            "https://cdn.syndication.twimg.com/tweet-result",
+            &[("id", id), ("lang", "en"), ("token", "0")],
+        )
+        .await?;
+        let mut preview = parse(&tweet).ok_or("missing post")?;
+        if (preview.truncated || missing_counts(&preview.counts))
+            && let Some(post) = public_post(client, id, &tweet).await
+        {
+            enrich(&mut preview, &tweet, &post);
+        }
+        if self.fxtwitter_counts
+            && missing_counts(&preview.counts)
+            && let Ok(url) = Url::parse(&format!("https://api.fxtwitter.com/status/{id}"))
+            && let Ok(body) = get_for(client, url, 2000).await
+            && let Ok(data) = serde_json::from_str::<Value>(&body)
+        {
+            supplement(&mut preview.counts, id, &data["tweet"]);
+        }
+        Ok(preview)
     }
-    if fxtwitter_counts
-        && missing_counts(&preview.counts)
-        && let Ok(url) = Url::parse(&format!("https://api.fxtwitter.com/status/{id}"))
-        && let Ok(body) = get_for(client, url, 2000).await
-        && let Ok(data) = serde_json::from_str::<Value>(&body)
-    {
-        supplement(&mut preview.counts, id, &data["tweet"]);
-    }
-    Ok(preview)
 }
 
 fn missing_counts(counts: &Counts) -> bool {

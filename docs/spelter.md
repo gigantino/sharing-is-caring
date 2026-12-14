@@ -1,17 +1,18 @@
 # Deploying sharing.sh
 
-The [application](../src/edge.rs) declares its Worker alongside its
-`fetch` handler. Edit `edge::site` to change the Rust build, browser link
-parser, public assets, bindings or request limits. The native build sets
-`Settings`. The Wasm handler reads the same type from Cloudflare. The
-`fxtwitter_counts` field controls whether a preview can make one more
-request for missing counts.
+The [Worker](../src/edge.rs) implements `Fetch` on `Sharing`. Its
+`site` method selects the Rust build, browser link parser, public assets
+and request limits. The [X preview code](../src/providers/x.rs) owns
+`X::fxtwitter_counts`, the flag that permits an extra lookup for missing
+counts. `Sharing` includes `X` as a field. Its default leaves the flag off.
+The same types supply the native deployment settings and the values
+decoded for each request.
 
 [Spelter](https://github.com/OneNoted/spelter) discovers [spelter.rs](../spelter.rs).
 That file selects the application, stack name, production domain and shared
 state database. The deploy feature keeps the provider out of the Worker.
-[wrangler.toml](../wrangler.toml) configures local development and standalone
-Wrangler deployments. Spelter reads its production settings from Rust.
+[wrangler.toml](../wrangler.toml) is for standalone Wrangler deployments.
+Spelter reads its local and production settings from Rust.
 
 The production stage, `prod`, owns two resources.
 
@@ -32,8 +33,13 @@ runs on `main` also deploy. A separate runner checks out a pinned version
 of Spelter, downloads the release from the same run and checks the commit
 is still current. Production deployments run one at a time.
 
-The publisher checks the target and file digests, updates the existing
-Worker, and compares the modules and public assets with the live bytes.
+The publisher checks the destination, file digests and binding names and
+types embedded in the final Wasm. Its [Lean 4 policy](https://github.com/OneNoted/spelter/tree/master/crates/spelter-cloudflare/proof)
+checks the public bindings, locked production plan and proposed upload. It can allow
+one in-place Worker update with the domain unchanged. The proof covers
+that decision. Review the application code and workflow independently.
+
+The workflow compares both modules and all public assets with the live bytes.
 Some regions receive a [Cloudflare Web Analytics](https://developers.cloudflare.com/web-analytics/get-started/)
 beacon. The check allows that single insertion before `</body>` and
 compares every original HTML byte. After deployment, a fresh runner tests
@@ -51,12 +57,19 @@ Serving a request to sharing.sh does not query deployment state.
 
 ## Inspect or build locally
 
-Install the [Worker build tools](cloudflare.md#build-and-test). These
-commands run without Cloudflare credentials. Use a new directory for the
-release so an older build cannot leave stale files behind.
+Install the [Worker build tools](cloudflare.md#build-and-test). Run
+`npm run dev` for the local site or `npm run test:dev` for a temporary
+server and HTTP checks. Spelter generates a local Wrangler configuration
+from the same site, without the production domain or D1 state. Edits to
+Rust sources and `spelter.rs` rebuild the stack and Worker. A failed
+build leaves the previous handler serving. Inspect the generated config
+paths with `npm run dev -- --prepare`.
+
+These commands also run without Cloudflare credentials. Use a new
+directory for each release.
 
 ```sh
-cargo install --locked --git https://github.com/OneNoted/spelter --rev 50b47fcefbd8c32fdbef9322753691d3b1d607ef cargo-spelter
+cargo install --locked --git https://github.com/OneNoted/spelter --rev a273684dc131383391d9193c8d3137ccad3c4d3e cargo-spelter
 cargo spelter document --stage prod
 cargo spelter build --stage prod --out target/release-site
 node --test tests/worker.cjs

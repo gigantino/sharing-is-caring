@@ -1,10 +1,12 @@
 #![cfg(all(feature = "deploy", not(target_arch = "wasm32")))]
 
-use sharing_is_caring::edge;
+use sharing_is_caring::Sharing;
 
 #[tokio::test]
 async fn the_application_supplies_its_worker_to_another_stack() {
-    let app = edge::site("another-stack", "example.org").app();
+    let app = Sharing::default()
+        .site("another-stack", "example.org")
+        .app();
     let doc = app.document(&Default::default()).await.unwrap().write();
     let worker = doc["resources"]
         .as_array()
@@ -19,4 +21,17 @@ async fn the_application_supplies_its_worker_to_another_stack() {
     assert_eq!(props["vars"]["FXTWITTER_COUNTS"], "false");
     assert_eq!(props["cpu_ms"], 20);
     assert_eq!(props["subrequests"], 8);
+}
+
+#[tokio::test]
+async fn the_x_feature_controls_the_setting_for_this_stack() {
+    let sharing = Sharing {
+        x: sharing_is_caring::providers::X {
+            fxtwitter_counts: true,
+        },
+    };
+    let app = sharing.site("other", "example.org").app();
+    let doc = app.document(&Default::default()).await.unwrap().write();
+    let vars = &doc["resources"][0]["props"]["vars"];
+    assert_eq!(vars, &serde_json::json!({"FXTWITTER_COUNTS": "true"}));
 }

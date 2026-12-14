@@ -1,14 +1,23 @@
 #!/usr/bin/env python3
-"""Read-only checks against production. Pass --previews to include external providers."""
+"""Check production or the local Worker provided by Spelter."""
 import argparse
 import http.client
+import os
+from urllib.parse import urlsplit
 
 
 def verify():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--local", action="store_true", help="use the loopback Worker from Spelter dev")
     parser.add_argument("--previews", action="store_true", help="check X and YouTube previews")
     options = parser.parse_args()
-    client = http.client.HTTPSConnection("sharing.sh", timeout=20)
+    if options.local:
+        url = urlsplit(os.environ["SPELTER_URL"])
+        if url.scheme != "http" or url.hostname != "127.0.0.1" or not url.port:
+            raise SystemExit("Expected a loopback Worker URL from Spelter")
+        client = http.client.HTTPConnection(url.hostname, url.port, timeout=20)
+    else:
+        client = http.client.HTTPSConnection("sharing.sh", timeout=20)
 
     def check(path, status, *, body=None, agent="Spelter", expected=None, location=None, mime=None):
         client.request("POST" if body else "GET", path, body, {"User-Agent": agent})
@@ -31,7 +40,7 @@ def verify():
     check("/link", 400, body="https://example.org/unsupported")
     check("/link", 405)
     check("/badlink", 404)
-    print("Verified HTTPS, health, redirects, shortening and error responses.")
+    print("Verified the homepage, health, redirects, shortening and error responses.")
     if options.previews:
         page = check("/x/20", 200, agent="Discordbot/2.0", mime="text/html")
         if b"discord:component-embed" not in page:

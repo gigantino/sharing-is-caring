@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev --local",
+    "dev": "cargo run --locked --features deploy --bin spelter -- dev",
+    "test:dev": "npm run dev -- -- python3 scripts/verify.py --local",
     "build": "cargo run --locked --features deploy --bin spelter -- build",
     "test": "npm run build && node --test tests/worker.cjs",
     "check": "wrangler deploy --dry-run",
