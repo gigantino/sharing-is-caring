@@ -50,7 +50,7 @@ commands run without Cloudflare credentials. Use a new directory for the
 release so an older build cannot leave stale files behind.
 
 ```sh
-cargo install --locked --git https://github.com/OneNoted/spelter --rev eb9b31b026713e3ee1c9f294556bea7a6820fc20 cargo-spelter
+cargo install --locked --git https://github.com/OneNoted/spelter --rev 50b47fcefbd8c32fdbef9322753691d3b1d607ef cargo-spelter
 cargo spelter document --stage prod
 cargo spelter build --stage prod --out target/release-site
 node --test tests/worker.cjs

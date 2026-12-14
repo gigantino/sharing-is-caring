@@ -23,7 +23,7 @@ default-members = [".", "links"]
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-spelter-worker = { git = "https://github.com/OneNoted/spelter", rev = "eb9b31b026713e3ee1c9f294556bea7a6820fc20" }
+spelter-worker = { git = "https://github.com/OneNoted/spelter", rev = "50b47fcefbd8c32fdbef9322753691d3b1d607ef" }
 chrono = { version = "0.4", default-features = false }
 futures-util = { version = "0.3", default-features = false }
 html-escape = "0.2"
@@ -39,7 +39,7 @@ url = "2"
 worker = "0.9"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-spelter-cloudflare = { git = "https://github.com/OneNoted/spelter", rev = "eb9b31b026713e3ee1c9f294556bea7a6820fc20", optional = true }
+spelter-cloudflare = { git = "https://github.com/OneNoted/spelter", rev = "50b47fcefbd8c32fdbef9322753691d3b1d607ef", optional = true }
 axum = "0.8"
 moka = { version = "0.12", features = ["future"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "http2"] }
