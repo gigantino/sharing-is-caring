@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sharing is Caring | Link previews for Discord, Slack and Telegram</title>
-  <meta name="description" content="Make short links for public posts on X, Instagram, YouTube and Bluesky. Show previews in Discord, Slack and Telegram. Each link opens the original post.">
+  <meta name="description" content="Make short links for public posts on X, Instagram, YouTube, Bluesky, Claude and ChatGPT. Show previews in Discord, Slack and Telegram. Each link opens the original post.">
   <link rel="canonical" href="https://sharing.sh/">
   <link rel="icon" href="/icon.png" sizes="512x512" type="image/png">
   <link rel="apple-touch-icon" href="/icon.png">
@@ -15,14 +15,14 @@
   <meta property="og:site_name" content="Sharing is Caring">
   <meta property="og:url" content="https://sharing.sh/">
   <meta property="og:title" content="Sharing is Caring">
-  <meta property="og:description" content="Share X, Instagram, YouTube and Bluesky posts with previews in Discord, Slack and Telegram.">
+  <meta property="og:description" content="Share X, Instagram, YouTube, Bluesky, Claude and ChatGPT posts with previews in Discord, Slack and Telegram.">
   <meta property="og:image" content="https://sharing.sh/social.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Sharing is Caring. Link previews for Discord, Slack and Telegram.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Sharing is Caring">
-  <meta name="twitter:description" content="Share X, Instagram, YouTube and Bluesky posts with previews in Discord, Slack and Telegram.">
+  <meta name="twitter:description" content="Share X, Instagram, YouTube, Bluesky, Claude and ChatGPT posts with previews in Discord, Slack and Telegram.">
   <meta name="twitter:image" content="https://sharing.sh/social.png">
   <meta name="twitter:image:alt" content="Sharing is Caring. Link previews for Discord, Slack and Telegram.">
   <script type="application/ld+json">
@@ -41,7 +41,7 @@
           "name": "Sharing is Caring",
           "url": "https://sharing.sh/",
           "isPartOf": { "@id": "https://sharing.sh/#site" },
-          "description": "Make short links that show previews of public posts on X, Instagram, YouTube and Bluesky in chat apps.",
+          "description": "Make short links that show previews of public posts on X, Instagram, YouTube, Bluesky, Claude and ChatGPT in chat apps.",
           "applicationCategory": "UtilitiesApplication",
           "operatingSystem": "Any",
           "image": "https://sharing.sh/social.png",
@@ -117,9 +117,9 @@
   <main>
     <img src="/icon.svg" width="170" height="116" alt="">
     <h1>Sharing is Caring</h1>
-    <p>Paste a public post from X, Instagram, YouTube or Bluesky. Copy a short link with a preview for Discord, Slack or Telegram.</p>
+    <p>Paste a public link from X, Instagram, YouTube, Bluesky, Claude or ChatGPT. Copy a short link with a preview for Discord, Slack or Telegram.</p>
     <form>
-      <input type="text" inputmode="url" aria-label="Post URL" placeholder="Paste a post or video link" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="4096" required>
+      <input type="text" inputmode="url" aria-label="Post URL" placeholder="Paste a public link" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="4096" required>
       <button type="submit">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></svg>
         Copy link
@@ -135,7 +135,7 @@
     </div>
     <dialog aria-labelledby="dialog-title" closedby="any">
       <h2 id="dialog-title">Translate preview</h2>
-      <p>Choose up to two languages. When a chat loads the preview, Google Translate gets the public caption or video title. The link still opens the original.</p>
+      <p>Choose up to two languages. When a chat loads the preview, Google Translate gets the public caption, answer excerpt or video title. The link still opens the original.</p>
       <label>First language<select id="first"><option value="">Original language</option></select></label>
       <label>Second language<select id="second" disabled><option value="">None</option></select></label>
       <footer>
@@ -279,7 +279,7 @@
         const selection = languages
         const link = await shareLink(raw, location.origin, selection)
         if (field.value.trim() !== raw || languages !== selection) return
-        if (!link) return report('Use a link from a site below.', true)
+        if (!link) return report('Use a supported public link.', true)
         field.value = link
         try {
           await navigator.clipboard.writeText(field.value)

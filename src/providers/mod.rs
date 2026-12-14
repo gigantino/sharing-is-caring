@@ -1,5 +1,6 @@
 pub(crate) mod http;
 mod instagram;
+mod shared;
 pub mod translation;
 mod x;
 mod youtube;
@@ -131,6 +132,7 @@ async fn get_json(client: &Client, endpoint: &str, params: &[(&str, &str)]) -> R
 
 pub async fn fetch(client: &Client, post: &Post, x: &X) -> Result<Preview> {
     let preview = match post {
+        Post::Shared(kind, id) => return shared::fetch(client, *kind, id).await,
         Post::Instagram(code) => return instagram::fetch(client, code).await,
         Post::X(id) => return x.fetch(client, id).await,
         Post::YouTube(id) => return youtube::fetch(client, id).await,

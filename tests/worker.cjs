@@ -542,3 +542,102 @@ test('first clicks use the final X and YouTube URLs without any post or translat
     assert.equal(await response.text(), '')
   }
 })
+
+test('public artifacts, chats and Sites work in the browser, API and first-click redirect', async t => {
+  serveBrowserParser(t)
+  const { shareLink } = await import('../assets/share.js')
+  const request = worker(t, () => assert.fail('visitor clicks must not load a share'))
+  const origin = 'https://sharing.sh'
+  const slug = 'AbcdEfghIjklMnopQrst12'
+  const id = 'abcde0123456789fabcde0123456789f'
+  const uuid = '11111111-2222-4333-8444-555555555555'
+  for (const [source, path] of [
+    [`claude.ai/artifact/${slug}`, `/a/${slug}`],
+    [`claude.ai/public/artifacts/${uuid}`, `/a/${uuid}`],
+    [`chatgpt.com/s/cx_${id}`, `/g/cx_${id}`],
+    [`chatgpt.com/share/${uuid}`, `/g/${uuid}`],
+    [`chatgpt.com/canvas/shared/${id}`, `/canvas/${id}`],
+    ['orbit.demo.chatgpt.site/', '/site/orbit.demo']
+  ]) {
+    const url = 'https://' + source
+    const input = url + '?utm_source=discard#fragment'
+    assert.equal(await shareLink(input, origin), origin + path)
+    assert.equal(await shareLink(origin + path, origin), origin + path)
+    assert.equal(await (await request('/link', { method: 'POST', body: input })).text(), path)
+    for (const alias of [path, '/en' + path, '/' + source + '?s=19', '/' + url]) {
+      const click = await request(alias, { headers: { 'User-Agent': 'Mozilla' } })
+      assert.equal(click.status, 307, alias)
+      assert.equal(click.headers.get('Location'), url)
+    }
+  }
+  for (const raw of [
+    'chatgpt.com/c/' + uuid, 'chatgpt.com/local/' + uuid, 'claude.ai/chat/' + uuid,
+    'chatgpt.com/s/cx_abc', 'claude.ai/artifact/invalid', 'chatgpt.com/canvas/shared/' + id + '/edit',
+    'foo.bar.chatgpt.site.evil.example/', 'foo.bar.chatgpt.site/login', 'x@y.z.chatgpt.site/',
+    '/site/name.user.evil', '/site/name.-user', '/site/name.user@host', '/g/cx_../../bad',
+    'http://user:pass@claude.ai/artifact/' + slug
+  ]) {
+    assert.equal(await shareLink(raw, origin), undefined, raw)
+    assert.equal((await request('/link', { method: 'POST', body: raw })).status, 400, raw)
+  }
+})
+
+test('shared chats show the first final answer, skipping prompts, tool output and later turns', async t => {
+  const id = 'cx_0123456789abcdef0123456789abcdef'
+  const request = worker(t, req => {
+    assert.equal(req.url, 'https://chatgpt.com/backend-api/wham/shared_threads/' + id)
+    return Response.json({title: 'Orbit & Sketch', turns: [
+      {items: [
+        {type: 'userMessage', text: 'omit prompt'}, {type: 'agentMessage', phase: 'commentary', text: 'omit progress'},
+        {type: 'fileChange', text: 'omit files'}, {type: 'agentMessage', text: 'Four planets orbit a sun.'},
+        {type: 'agentMessage', phase: 'commentary', text: 'omit follow-up'}
+      ]},
+      {items: [{type: 'agentMessage', text: 'omit later turn'}]}
+    ]})
+  })
+  const html = await (await request('/g/' + id)).text()
+  const [header, body] = discord(html)
+  assert.ok(header.content.includes('https://chatgpt.com/s/' + id))
+  assert.equal(body.content, 'Four planets orbit a sun.')
+  assert.doesNotMatch(html, /omit|backend-api/)
+  const card = await (await request('/g/' + id, {headers: {'User-Agent':'Twitterbot/1.0'}})).text()
+  assert.match(card, /name="twitter:title" content="Orbit &amp; Sketch"/)
+  assert.match(card, /name="twitter:description" content="Four planets orbit a sun\."/)
+})
+
+test('artifact screenshots, same-site images and text-only Canvas cards', async t => {
+  const image = 'https://test.frame.claudeusercontent.com/_f/ab/_card.jpg'
+  const request = worker(t, req => {
+    switch (new URL(req.url).host) {
+      case 'claude.ai':
+        assert.match(req.headers.get('user-agent'), /SharingIsCaring/)
+        return new Response(`<meta property="og:title" content="Demo &amp; Example"><meta property="og:description" content="Move the slider."><meta property="og:image" content="${image}">`)
+      case 'orbit.demo.chatgpt.site':
+        return new Response('<title>Orbit Sketch</title><meta name="description" content="A miniature solar system"><meta property="og:image" content="/orbit.jpg">')
+      case 'chatgpt.com':
+        return new Response('<title>ChatGPT - Physics</title><meta property="og:image" content="https://broken,host.com/cover.png">')
+      default: assert.fail(req.url)
+    }
+  })
+  const artifact = '/a/AbcdEfghIjklMnopQrst12'
+  const [header, caption, gallery] = discord(await (await request(artifact)).text())
+  assert.match(header.content, /Demo & Example/)
+  assert.equal(caption.content, 'Move the slider.')
+  assert.equal(gallery.items[0].media.url, image)
+  const card = await (await request(artifact, {headers:{'User-Agent':'Twitterbot/1.0'}})).text()
+  assert.ok(card.includes('name="twitter:card" content="summary_large_image"'))
+  assert.ok(card.includes(`name="twitter:image" content="${image}"`))
+  const site = await (await request('/site/orbit.demo')).text()
+  assert.ok(site.includes('https://orbit.demo.chatgpt.site/orbit.jpg'))
+  const canvas = await (await request('/canvas/abcde0123456789fabcde0123456789f')).text()
+  assert.match(canvas, /Physics/)
+  assert.doesNotMatch(canvas, /broken,host/)
+})
+
+test('unavailable shares fall back to the original without following a sign-in redirect', async t => {
+  const request = worker(t, () => Response.redirect('https://example.org/sign-in', 302))
+  const response = await request('/site/private.demo')
+  assert.equal(response.status, 307)
+  assert.equal(response.headers.get('Location'), 'https://private.demo.chatgpt.site/')
+  assert.equal(response.headers.get('Cache-Control'), 'no-store')
+})

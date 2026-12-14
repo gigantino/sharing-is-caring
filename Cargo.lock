@@ -1961,7 +1961,7 @@ dependencies = [
 name = "sharing-links"
 version = "0.1.0"
 dependencies = [
- "url",
+ "form_urlencoded",
  "wasm-bindgen",
 ]
 

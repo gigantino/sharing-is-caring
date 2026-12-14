@@ -1,6 +1,6 @@
 # Sharing is Caring
 
-[Sharing is Caring](https://sharing.sh/) makes short links for public posts on X, Instagram, YouTube and Bluesky. A chat app can show a preview of the post. People who open the link go to the original site.
+[Sharing is Caring](https://sharing.sh/) makes short links for public posts on X, Instagram, YouTube, Bluesky, Claude and ChatGPT. A chat app can show a preview of the post. People who open the link go to the original site.
 
 ## Make a link without an API call
 
@@ -27,7 +27,9 @@ The response body is `/jNQXAC9IVRw?t=65`. Prepend `https://sharing.sh` and share
 | `https://youtu.be/jNQXAC9IVRw?t=1m5s` | `/jNQXAC9IVRw?t=65` |
 | `https://bsky.app/profile/bsky.app/post/3n4dna47nzk2g` | `/b/bsky.app/3n4dna47nzk2g` |
 
-For a translated preview, prefix the request body with one or two [language codes](/languages.txt). Sending `/sv,es/https://x.com/jack/status/20` returns `/sv,es/x/jack/20`. A chat app requesting that link gets Swedish and Spanish in that order. Google Translate receives the public caption or YouTube title only when a translated preview needs it. If translation fails, the original is available. Clicks always open the original.
+For Claude, use a public Artifact link. For ChatGPT, use a shared chat, shared Canvas or the homepage of a published Site on `name.account.chatgpt.site`. A `chatgpt.com/s/cx_…` preview includes the title and a short excerpt from the first answer. Do not send private chat or editor links.
+
+For a translated preview, prefix the request body with one or two [language codes](/languages.txt). Sending `/sv,es/https://x.com/jack/status/20` returns `/sv,es/x/jack/20`. A chat app requesting that link gets Swedish and Spanish in that order. Google Translate receives the public caption, answer excerpt or YouTube title only when a translated preview needs it. If translation fails, the original is available. Clicks always open the original.
 
 The API accepts a UTF-8 text body up to 4,096 bytes. It returns HTTP 200 with a relative path, HTTP 400 for an empty or unsupported URL, or HTTP 413 for a larger body. Send the URL itself without JSON quotes or a form field name.
 

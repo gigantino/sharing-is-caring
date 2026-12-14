@@ -50,7 +50,6 @@ impl App {
             client: Client::builder()
                 .https_only(true)
                 .redirect(reqwest::redirect::Policy::none())
-                .user_agent("SharingIsCaring/0.1 (link preview)")
                 .connect_timeout(Duration::from_secs(2))
                 .timeout(Duration::from_secs(3))
                 .build()

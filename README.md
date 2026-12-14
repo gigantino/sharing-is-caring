@@ -1,6 +1,6 @@
 # <img src="assets/icon.svg" width="42" alt=""> Sharing is Caring
 
-Paste a public X, Instagram, YouTube or Bluesky link into [sharing.sh](https://sharing.sh/). Copy the short link into Discord, Slack or Telegram to preview the post. Clicking it opens the original.
+Paste a public link from X, Instagram, YouTube, Bluesky, Claude or ChatGPT into [sharing.sh](https://sharing.sh/). Copy the short link into Discord, Slack or Telegram to preview the post. Clicking it opens the original.
 
 The shortener runs in your browser. It strips tracking parameters like `si`, `s` and `igsh` and keeps video timestamps and photo selections.
 
@@ -13,7 +13,9 @@ The shortener runs in your browser. It strips tracking parameters like `si`, `s`
 
 The YouTube link plays *Me at the zoo* from 0:05 in Discord. The Instagram link picks the second photo in the carousel.
 
-Choose **Translate preview** to show the caption or YouTube title in one or two languages. You can also add the language codes yourself. [sharing.sh/sv,es/x/jack/20](https://sharing.sh/sv,es/x/jack/20) shows Swedish and Spanish in chat and opens the original post on X. [How translation works](docs/previews.md#translations)
+[Claude Artifacts and ChatGPT shares](docs/previews.md#claude-and-chatgpt) work too. A new ChatGPT share shows the chat title and a short excerpt from the first answer. A published Site can show its cover image.
+
+Choose **Translate preview** to show the caption, excerpt or YouTube title in one or two languages. You can also add the language codes yourself. [sharing.sh/sv,es/x/jack/20](https://sharing.sh/sv,es/x/jack/20) shows Swedish and Spanish in chat and opens the original post on X. [How translation works](docs/previews.md#translations)
 
 ## Already pasted the link in chat?
 

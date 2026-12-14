@@ -13,5 +13,5 @@ crate-type = ["rlib", "cdylib"]
 browser = ["dep:wasm-bindgen"]
 
 [dependencies]
-url = "2"
+form_urlencoded = "1"
 wasm-bindgen = { version = "0.2", optional = true }

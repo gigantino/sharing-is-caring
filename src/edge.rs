@@ -146,6 +146,7 @@ mod runtime {
             let extra = self.x.fxtwitter_counts;
             // Store just the post. Each link keeps its own timestamp, gallery selection and target.
             let key = match post {
+                Post::Shared(kind, id) => format!("{origin}{}", kind.path(id)),
                 Post::X(id) => format!("{origin}/x/{id}?extra={extra}"),
                 Post::YouTube(id) => format!("{origin}/{id}"),
                 Post::Instagram(code) => format!("{origin}/p/{code}"),

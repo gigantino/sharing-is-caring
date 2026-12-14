@@ -1,4 +1,5 @@
-use url::Url;
+mod shared;
+pub use shared::Share;
 
 pub const LINK_LIMIT: usize = 4096;
 
@@ -17,6 +18,7 @@ pub fn destination(path: &str, user_agent: &str) -> Option<String> {
 /// Only fields that change the upstream response belong in the cache key.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum Post {
+    Shared(Share, String),
     X(String),
     Instagram(String),
     YouTube(String),
@@ -26,6 +28,7 @@ pub enum Post {
 impl Post {
     pub fn site(&self) -> &'static str {
         match self {
+            Self::Shared(share, _) => share.site(),
             Self::X(_) => "X",
             Self::Instagram(_) => "Instagram",
             Self::YouTube(_) => "YouTube",
@@ -111,73 +114,90 @@ impl Link {
     }
 
     fn source(input: &str) -> Option<Self> {
-        if let Some(rest) = input.strip_prefix('/') {
-            let (rest_path, fragment) = rest
-                .split_once('#')
-                .map_or((rest, None), |(p, f)| (p, Some(f)));
-            let (path, params) = rest_path.split_once('?').unwrap_or((rest_path, ""));
-            let segments = path.trim_end_matches('/').split('/').collect::<Vec<_>>();
-            // Match known hosts and compact paths directly. Full URLs and unusual
-            // spellings still go through URL normalization and host validation.
-            return match segments.as_slice() {
-                [host, tail @ ..] if host.contains('.') || host.ends_with(':') => {
-                    Self::platform(host, tail, params, fragment).or_else(|| Self::source(rest))
-                }
-                ["x", id] => Self::x(&["status", id]),
-                ["x", user, id] if !reserved_path(user) => Self::x(&[user, "status", id]),
-                ["x", user, id, suffix] => {
-                    let (kind, n) = suffix.split_at_checked(1)?;
-                    let kind = match kind {
-                        "p" => "photo",
-                        "v" => "video",
-                        _ => return None,
-                    };
-                    Self::x(&[user, "status", id, kind, n])
-                }
-                ["b", actor, key] => Self::bluesky(&["profile", actor, "post", key]),
-                ["r", code] => Self::instagram(&["reel", code], params),
-                ["watch"] | ["shorts" | "live" | "embed", _] => {
-                    Self::youtube("youtube.com", &segments, params, fragment)
-                }
-                [id] if video_id(id) => Self::youtube("youtu.be", &segments, params, fragment),
-                ["profile", _, "post", _] => Self::bluesky(&segments),
-                [_, "status" | "statuses", _, ..] | ["i", "web", "status", _] | ["status", _] => {
-                    Self::x(&segments)
-                }
-                ["p" | "reel" | "reels" | "tv", _] | [_, "p" | "reel" | "reels" | "tv", _] => {
-                    Self::instagram(&segments, params)
-                }
-                _ => None,
-            };
+        let share = input.starts_with('/');
+        let rest = input.strip_prefix('/').unwrap_or(input);
+        let (rest, fragment) = rest
+            .split_once('#')
+            .map_or((rest, None), |(p, f)| (p, Some(f)));
+        let (path, params) = rest.split_once('?').unwrap_or((rest, ""));
+        let segments = path.trim_end_matches('/').split('/').collect::<Vec<_>>();
+        // Every supported host is an ASCII literal. Match the entire authority,
+        // never a suffix, and construct the destination from validated fields.
+        match segments.as_slice() {
+            [scheme, "", host, tail @ ..] if scheme.eq_ignore_ascii_case("https:") => {
+                Self::platform(
+                    host.strip_suffix(":443").unwrap_or(host),
+                    tail,
+                    params,
+                    fragment,
+                )
+            }
+            [scheme, "", host, tail @ ..] if scheme.eq_ignore_ascii_case("http:") => {
+                Self::platform(
+                    host.strip_suffix(":80").unwrap_or(host),
+                    tail,
+                    params,
+                    fragment,
+                )
+            }
+            [host, tail @ ..] if host.contains('.') => Self::platform(
+                host.strip_suffix(":443").unwrap_or(host),
+                tail,
+                params,
+                fragment,
+            ),
+            _ if !share => None,
+            ["x", id] => Self::x(&["status", id]),
+            ["x", user, id] if !reserved_path(user) => Self::x(&[user, "status", id]),
+            ["x", user, id, suffix] => {
+                let (kind, n) = suffix.split_at_checked(1)?;
+                let kind = match kind {
+                    "p" => "photo",
+                    "v" => "video",
+                    _ => return None,
+                };
+                Self::x(&[user, "status", id, kind, n])
+            }
+            ["a", id] if id.len() == 36 => Share::PublishedArtifact.link(id),
+            ["a" | "artifact", id] => Share::Artifact.link(id),
+            ["public", "artifacts", id] => Share::PublishedArtifact.link(id),
+            ["canvas", "shared", id] | ["canvas", id] => Share::Canvas.link(id),
+            ["g", id] if id.starts_with("cx_") => Share::Thread.link(id),
+            ["s", id] => Share::Thread.link(id),
+            ["g", id] => Share::Chat.link(id),
+            ["site", id] => Share::Site.link(id),
+            ["b", actor, key] => Self::bluesky(&["profile", actor, "post", key]),
+            ["r", code] => Self::instagram(&["reel", code], params),
+            ["watch"] | ["shorts" | "live" | "embed", _] => {
+                Self::youtube("youtube.com", &segments, params, fragment)
+            }
+            [id] if video_id(id) => Self::youtube("youtu.be", &segments, params, fragment),
+            ["profile", _, "post", _] => Self::bluesky(&segments),
+            [_, "status" | "statuses", _, ..] | ["i", "web", "status", _] | ["status", _] => {
+                Self::x(&segments)
+            }
+            ["p" | "reel" | "reels" | "tv", _] | [_, "p" | "reel" | "reels" | "tv", _] => {
+                Self::instagram(&segments, params)
+            }
+            _ => None,
         }
-        let url = if input.split('/').next()?.ends_with(':') {
-            Url::parse(input)
-        } else {
-            Url::parse(&format!("https://{input}"))
-        }
-        .ok()?;
-        if !matches!(url.scheme(), "http" | "https")
-            || url.port().is_some()
-            || !url.username().is_empty()
-            || url.password().is_some()
-        {
-            return None;
-        }
-        let path = url
-            .path()
-            .trim_end_matches('/')
-            .strip_prefix('/')?
-            .split('/')
-            .collect::<Vec<_>>();
-        Self::platform(
-            url.domain()?,
-            &path,
-            url.query().unwrap_or_default(),
-            url.fragment(),
-        )
     }
 
     fn platform(host: &str, path: &[&str], params: &str, fragment: Option<&str>) -> Option<Self> {
+        let lower;
+        let host = if host.bytes().any(|b| b.is_ascii_uppercase()) {
+            lower = host.to_ascii_lowercase();
+            lower.as_str()
+        } else {
+            host
+        };
+        if let Some(site) = host.strip_suffix(".chatgpt.site") {
+            return if path.is_empty() {
+                Share::Site.link(site)
+            } else {
+                None
+            };
+        }
         let host = host.strip_prefix("www.").unwrap_or(host);
         match host {
             "x.com" | "twitter.com" | "mobile.twitter.com" | "mobile.x.com" | "fixupx.com"
@@ -191,6 +211,17 @@ impl Link {
             | "music.youtube.com"
             | "youtube-nocookie.com" => Self::youtube(host, path, params, fragment),
             "bsky.app" | "fxbsky.app" => Self::bluesky(path),
+            "claude.ai" => match path {
+                ["artifact", id] => Share::Artifact.link(id),
+                ["public", "artifacts", id] => Share::PublishedArtifact.link(id),
+                _ => None,
+            },
+            "chatgpt.com" => match path {
+                ["s", id] => Share::Thread.link(id),
+                ["share", id] => Share::Chat.link(id),
+                ["canvas", "shared", id] => Share::Canvas.link(id),
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -349,7 +380,7 @@ fn targets(prefix: &str) -> Option<Vec<Language>> {
 }
 
 fn query(params: &str, key: &str) -> Option<String> {
-    url::form_urlencoded::parse(params.as_bytes())
+    form_urlencoded::parse(params.as_bytes())
         .find(|(k, _)| k == key)
         .map(|(_, v)| v.into_owned())
 }
@@ -435,6 +466,11 @@ mod tests {
                 "https://mobile.twitter.com/jack/status/20?s=20",
                 "x.com/jack/status/20",
             ),
+            (
+                "HTTPS://WWW.X.COM:443/jack/status/20?s=19",
+                "x.com/jack/status/20",
+            ),
+            ("/http://X.COM:80/jack/status/20", "x.com/jack/status/20"),
             ("/i/web/status/20", "x.com/i/status/20"),
             ("/https://x.com/jack/status/20", "x.com/jack/status/20"),
             (
@@ -548,6 +584,10 @@ mod tests {
         for input in [
             "https://x.com.example.org/user/status/4",
             "https://localhost/p/abc",
+            "https://x.com@evil.example/jack/status/20",
+            "https://x.com/../jack/status/20",
+            "ftp://x.com/jack/status/20",
+            "https:///x.com/jack/status/20",
             "https://me@x.com/user/status/4",
             "https://instagram.com:8000/p/abc",
             "file:///etc/hosts",

@@ -1,6 +1,6 @@
 use crate::{
     Crawler,
-    link::{Language, Link, Post},
+    link::{Language, Link, Post, Share},
     providers::{Counts, Media, Preview},
 };
 use html_escape::encode_double_quoted_attribute as escape;
@@ -25,6 +25,8 @@ pub fn page(
     let link = author_link.as_ref().unwrap_or(link);
     let site = link.post.site();
     let accent = match link.post {
+        Post::Shared(Share::Artifact | Share::PublishedArtifact, _) => 0xd97757,
+        Post::Shared(_, _) => 0x10a37f,
         Post::X(_) => 0x1d9bf0,
         Post::YouTube(_) => 0xff0033,
         Post::Instagram(_) => 0xe1306c,
@@ -110,6 +112,34 @@ pub fn page(
         escape(player_title.as_deref().unwrap_or(&title)),
         escape(&description)
     );
+
+    if matches!(link.post, Post::Shared(..)) {
+        writeln!(
+            html,
+            r#"<meta name="twitter:title" content="{}">
+<meta name="twitter:description" content="{}">"#,
+            escape(&title),
+            escape(&description)
+        )
+        .unwrap();
+        if let Some((_, image)) = media.first() {
+            writeln!(
+                html,
+                r#"<meta name="twitter:image" content="{}">
+<meta name="twitter:image:alt" content="{}">"#,
+                escape(&image.image),
+                escape(&image.alt)
+            )
+            .unwrap();
+        } else if let Some(origin) = origin {
+            writeln!(
+                html,
+                r#"<meta name="twitter:image" content="{}/icon.png">"#,
+                escape(origin)
+            )
+            .unwrap();
+        }
+    }
 
     // Keep an ordinary Open Graph preview even if the client ignores Discord components.
     if let Some(video) = video {
@@ -274,7 +304,7 @@ fn compact(n: u64) -> String {
 
 // Limits are UTF-8 bytes. Prefer the last whole word, falling back to whole
 // graphemes for scripts without spaces, emoji and long unbroken words.
-fn excerpt(raw: &str, bytes: usize, lines: usize) -> String {
+pub(crate) fn excerpt(raw: &str, bytes: usize, lines: usize) -> String {
     let text = raw.trim();
     let end = text
         .match_indices('\n')

@@ -20,14 +20,25 @@ impl Client {
     }
 }
 
+fn agent(url: &Url) -> &'static str {
+    // Claude negotiates social card metadata by preview client.
+    if url.domain() == Some("claude.ai") {
+        "SharingIsCaring/0.1 (+https://sharing.sh; link preview compatible with Twitterbot/1.0)"
+    } else {
+        "SharingIsCaring/0.1 (link preview)"
+    }
+}
+
 pub async fn get(client: &Client, url: Url) -> Result<String> {
     get_for(client, url, 3000).await
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn get_for(client: &Client, url: Url, ms: u32) -> Result<String> {
+    let user_agent = agent(&url);
     let mut response = client
         .get(url)
+        .header("User-Agent", user_agent)
         .timeout(std::time::Duration::from_millis(ms.into()))
         .send()
         .await
@@ -56,7 +67,7 @@ pub async fn get_for(client: &Client, url: Url, ms: u32) -> Result<String> {
     let mut init = RequestInit::new();
     init.with_redirect(RequestRedirect::Manual);
     init.headers
-        .set("User-Agent", "SharingIsCaring/0.1 (link preview)")
+        .set("User-Agent", agent(&url))
         .map_err(|_| "header")?;
     let request = Request::new_with_init(url.as_str(), &init).map_err(|_| "request")?;
     let mut response = Fetch::Request(request)

@@ -14,11 +14,26 @@ The [link builder](https://sharing.sh/) gives you a complete URL. [`POST /link`]
 
 The browser form and API rebuild the link from the post ID, any required account name and the options below. This drops tracking parameters such as `si`, `s`, `igsh`, `cnvx` and `utm_source`. It also drops unrelated options such as YouTube playlists. Opening a link still takes you to the original platform, where its usual cookies and analytics apply.
 
-Keep the query string when you paste a link. The shortener converts `t=1m5s` to `t=65` and `img_index=2` to `i=2`. An X link to a specific attachment keeps the account name, as in `/x/elonmusk/1585341984679469056/v1`.
+Keep the query string when you paste a link. The shortener converts `t=1m5s` to `t=65` and `img_index=2` to `i=2`. An X link to a specific attachment ends with a selector, as in `/x/elonmusk/1585341984679469056/v1`.
 
 You can also replace the hostname with `sharing.sh` or paste a full URL after `https://sharing.sh/`. The shortener accepts FixupX, FixVX, FxTwitter, VxTwitter, ddInstagram, uuInstagram and FxBluesky links.
 
 In browsers with WebMCP, [`create_share_link`](https://sharing.sh/llms.txt) returns the full link without changing the clipboard.
+
+## Claude and ChatGPT
+
+Paste the public URL into the builder or insert `sharing.sh/` right after `https://`. The same links supply cards to X and Discord.
+
+| Public link | Preview |
+| --- | --- |
+| `claude.ai/artifact/…` or `claude.ai/public/artifacts/…` | Title, description and Claude's screenshot when available |
+| `chatgpt.com/s/cx_…` | Chat title and up to six lines from the first answer |
+| `chatgpt.com/share/…` or `chatgpt.com/canvas/shared/…` | The title that ChatGPT publishes |
+| `name.account.chatgpt.site/` | Page title, description and a cover image hosted on that Site |
+
+A shared chat and a published Site are separate links. Share the Site to let someone use the app. Only the Site homepage on the default domain is supported. For a cover image, set `og:image` to an image on that origin.
+
+The server reads public metadata or the public chat response without signing in. The answer excerpt skips progress updates, tools and file changes. Chat titles can contain the start of your prompt. Check the title and first answer before sharing. A chat app may retain its preview after you unshare the original.
 
 ## Translations
 
@@ -28,7 +43,7 @@ Choose **Translate preview** before copying a link, or put one or two [language 
 - [sharing.sh/sv,es/x/jack/20](https://sharing.sh/sv,es/x/jack/20) shows Swedish first, then Spanish. Both share the same media and counts.
 - [sharing.sh/sv/jNQXAC9IVRw?t=5](https://sharing.sh/sv/jNQXAC9IVRw?t=5) translates the title. The video keeps its original audio and starts at 0:05.
 
-Only a preview request for a link with language codes sends text to Google Translate. The server masks links, @mentions and hashtags and sends up to 2,000 bytes of the public caption or title for automatic language detection. Long posts share the available space between languages. Opening the link still takes you straight to the original.
+Only a preview request for a link with language codes sends text to Google Translate. The server masks links, @mentions and hashtags and sends up to 2,000 bytes of the public caption, answer excerpt or title for automatic language detection. Long posts share the available space between languages. Opening the link still takes you straight to the original.
 
 The keyless Google endpoint can rate-limit requests. If one translation fails, the preview shows the other. If neither succeeds, it shows the original. The Worker caches successful translations for an hour and incomplete results for a minute. The standalone server caches both for five minutes.
 

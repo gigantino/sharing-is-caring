@@ -25,20 +25,29 @@ pub enum Crawler {
 impl Crawler {
     pub fn from_user_agent(user_agent: &str) -> Option<Self> {
         let ua = user_agent.to_ascii_lowercase();
-        if ua.contains("discordbot") {
-            return Some(Self::Discord);
+        if ua.contains("bot") {
+            if ua.contains("discordbot") {
+                return Some(Self::Discord);
+            }
+            if [
+                "telegrambot",
+                "slackbot",
+                "twitterbot",
+                "linkedinbot",
+                "teamsbot",
+                "signalbot",
+                "redditbot",
+            ]
+            .iter()
+            .any(|name| ua.contains(name))
+            {
+                return Some(Self::OpenGraph);
+            }
         }
         [
-            "telegrambot",
-            "slackbot",
             "whatsapp",
             "facebookexternalhit",
-            "twitterbot",
-            "linkedinbot",
             "skypeuripreview",
-            "teamsbot",
-            "signalbot",
-            "redditbot",
             "matrix.org",
             "mattermost",
             "embedly",

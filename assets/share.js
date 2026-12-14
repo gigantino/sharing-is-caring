@@ -31,12 +31,12 @@ export async function registerShareTool(context, origin) {
   if (!context?.registerTool) return
   await context.registerTool({
     name: 'create_share_link',
-    description: 'Make a complete share link for a public X, Instagram, YouTube or Bluesky post. This checks the URL format without fetching the post.',
+    description: 'Make a share link for a public post, Claude Artifact, ChatGPT chat, shared Canvas or published ChatGPT Site. This checks the URL format without fetching the post.',
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: 'object',
       properties: {
-        url: { type: 'string', description: 'The original public post or video URL.' },
+        url: { type: 'string', description: 'The public post, video, chat, artifact or Site URL.' },
         languages: {
           type: 'array', uniqueItems: true, maxItems: 2,
           items: { type: 'string', pattern: '^[a-z]{2}$' },
