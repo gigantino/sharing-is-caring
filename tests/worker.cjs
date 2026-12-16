@@ -229,16 +229,16 @@ test('long X quotes preserve separate galleries, source links and outer statisti
 test('X reposts show the original once and keep a link for unavailable quotes', async t => {
   const user = { name: 'Sam', screen_name: 'sam' }
   const request = worker(t, req => {
-    const ref = { id_str: '21', user: { name: '🌱', screen_name: 'seed' } }
+    const ref = { id_str: '21', user: { name: '🌱', screen_name: 'seed_bank' } }
     return Response.json(new URL(req.url).searchParams.get('id') === '20'
-      ? { user, text: 'RT @seed: Hello', retweeted_status: { ...ref, text: 'Hello' } }
+      ? { user, text: 'RT @seed_bank: Hello', retweeted_status: { ...ref, text: 'Hello' } }
       : { user, text: 'My comment', quoted_tweet: ref })
   })
   const [byline, post] = discord(await (await request('/x/20')).text())
   assert.match(byline.content, /Reposted/)
-  assert.equal(post.content, '>>> **🌱**  [@seed](https://x.com/seed/status/21)\nHello')
+  assert.equal(post.content, '>>> **🌱**  [@seed_bank](https://x.com/seed_bank/status/21)\nHello')
   const [, comment] = discord(await (await request('/x/22')).text())
-  assert.equal(comment.content, 'My comment\n\n<https://x.com/seed/status/21>')
+  assert.equal(comment.content, 'My comment\n\n<https://x.com/seed_bank/status/21>')
 })
 
 test('X notes keep their full text, expanded link, card image and counts', async t => {
@@ -315,6 +315,23 @@ test('clicks skip providers, aliases share a lookup, and failures are cached', a
   assert.equal(unavailable.headers.get('Cache-Control'), 'no-store')
   assert.equal((await request('/x/21')).status, 307)
   assert.deepEqual(calls, ['cdn.syndication.twimg.com/20', 'cdn.syndication.twimg.com/21'])
+})
+
+test('Discord keeps the literal Instagram handle on a Reel with no display name', async t => {
+  const post = {
+    shortcode: 'DgtCEc7xXdk',
+    owner: { username: 'la_vie_de_hayeon', profile_pic_url: 'https://s.cdninstagram.com/avatar.jpg' },
+    display_url: 'https://s.cdninstagram.com/poster.jpg',
+    video_url: 'https://s.cdninstagram.com/reel.mp4'
+  }
+  const contextJSON = JSON.stringify({ gql_data: { shortcode_media: post } })
+  const request = worker(t, () => Response.json({ contextJSON }))
+  const url = 'https://www.instagram.com/reel/DgtCEc7xXdk/'
+  const html = await (await request('/' + url + '?fqnt=discard')).text()
+  const [section, gallery] = discord(html)
+  assert.equal(section.components[0].content, '## [@la_vie_de_hayeon](' + url + ')\n-# Instagram')
+  assert.equal(gallery.items[0].media.url, post.video_url)
+  assert.equal(await (await request('/r/DgtCEc7xXdk')).text(), html)
 })
 
 test('gallery items share the post cache and redirect to the validated CDN', async t => {

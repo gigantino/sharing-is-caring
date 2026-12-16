@@ -225,6 +225,40 @@ fn text_keeps_whole_words_and_emoji() {
 }
 
 #[test]
+fn discord_keeps_decorations_and_markup_outside_author_links() {
+    let link = Link::parse("/b/a.test/xyz").unwrap();
+    for (name, handle, expected) in [
+        ("@_first__last_", None, "[@_first__last_](URL)\n-# Bluesky"),
+        ("🎨김_민지🗜️𓅓", None, "🎨[김_민지](URL)🗜️𓅓\n-# Bluesky"),
+        ("O’Neil Jr.", None, "[O’Neil Jr](URL).\n-# Bluesky"),
+        ("A_B", Some("@a.test"), "[A_B](URL)\n-# @a.test · Bluesky"),
+        (
+            "A 🦋 B",
+            Some("@one-two.test"),
+            "A 🦋 B\n-# [@one-two.test](URL) · Bluesky",
+        ),
+        (
+            "A [B] & C",
+            Some("@a.test"),
+            "A \\[B\\] & C\n-# [@a.test](URL) · Bluesky",
+        ),
+        ("🌱", Some("@bad](url)"), "🌱\n-# [Post](URL) · Bluesky"),
+    ] {
+        let preview = Preview {
+            title: name.into(),
+            handle: handle.map(str::to_owned),
+            ..Preview::default()
+        };
+        let doc = component_from(&page(&link, &preview, None));
+        let expected = expected.replace("URL", &link.original);
+        assert_eq!(
+            doc["component"]["components"][0]["content"],
+            format!("## {expected}")
+        );
+    }
+}
+
+#[test]
 fn text_posts_keep_the_body_and_escape_user_markup() {
     let p = Preview {
         title: "Sam](https://example.com)".into(),

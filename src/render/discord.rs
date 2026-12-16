@@ -185,29 +185,23 @@ fn display(content: String) -> Value {
     json!({"type":10, "content":content})
 }
 
-// Leave decorations outside Discord's link label. For mixed or emoji-only
-// names the handle is a more reliable link target.
+// Discord shows backslashes literally inside link labels. Only link simple
+// names or handles, and escape the surrounding Markdown separately.
 fn author(preview: &Preview, url: &str) -> (String, Option<String>) {
     let title = excerpt(&preview.title, 200, 1);
-    let handle = preview
-        .handle
-        .as_ref()
-        .map(|h| markdown(&excerpt(h, 72, 1)));
+    let handle = preview.handle.as_deref().map(|h| excerpt(h, 72, 1));
     let decoration = |c: char| c.len_utf8() == 4 || !(c.is_alphanumeric() || "@_".contains(c));
+    let can_link =
+        |s: &str| !s.is_empty() && s.chars().all(|c| !decoration(c) || " .-'’".contains(c));
     let name = title.trim_matches(decoration);
-    if name.is_empty() || name.chars().any(|c| decoration(c) && !" .-'’".contains(c)) {
-        let label = handle.as_deref().unwrap_or("Post");
+    if !can_link(name) {
+        let label = handle.as_deref().filter(|h| can_link(h)).unwrap_or("Post");
         return (markdown(&title), Some(format!("[{label}]({url})")));
     }
     let (before, after) = title.split_once(name).unwrap();
     (
-        format!(
-            "{}[{}]({url}){}",
-            markdown(before),
-            markdown(name),
-            markdown(after)
-        ),
-        handle,
+        format!("{}[{name}]({url}){}", markdown(before), markdown(after)),
+        handle.as_deref().map(markdown),
     )
 }
 
