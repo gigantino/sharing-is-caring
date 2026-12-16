@@ -23,8 +23,17 @@ pub struct Preview {
     #[serde(default)]
     pub truncated: bool,
     pub media: Vec<Media>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quote: Option<Box<QuotedPost>>,
     pub player_size: Option<(u32, u32)>,
     pub counts: Counts,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct QuotedPost {
+    pub url: String,
+    pub post: Preview,
+    pub repost: bool,
 }
 
 impl Preview {

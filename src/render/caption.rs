@@ -26,7 +26,9 @@ pub(super) struct Captions<'a> {
 
 impl<'a> Captions<'a> {
     pub fn new(preview: &'a Preview, versions: &[(Language, &'a str)]) -> Self {
-        let entries = if versions.is_empty() {
+        let entries = if versions.is_empty()
+            || matches!(versions, [(_, text)] if *text == preview.text.trim())
+        {
             vec![(String::new(), Caption::new(&preview.text))]
         } else {
             versions

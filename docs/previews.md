@@ -4,11 +4,13 @@ The [link builder](https://sharing.sh/) gives you a complete URL. [`POST /link`]
 
 | Source | Example path | What Discord shows |
 | --- | --- | --- |
-| X | `/x/jack/20` | Post text, photos, videos and link cards |
+| X | `/x/jack/20` | Post text, quotes, photos, videos and link cards |
 | Instagram | `/p/CmUv48DLvxd?i=2` | The caption and the second slide of a carousel |
 | Instagram Reels | `/r/Dg4LBFxBQFx` | A video if Instagram supplies one, otherwise a thumbnail |
 | YouTube | `/jNQXAC9IVRw?t=65` | The YouTube player at 1:05 if the video allows embedding |
 | Bluesky | `/b/bsky.app/3n4dna47nzk2g` | Post text, photos, link cards and video thumbnails |
+
+When X includes a quoted post or repost, Discord shows its author, text and media below the post you shared. Each author links to their own post. Counts belong to the post you shared. A second nested quote or an unavailable post stays a link when X supplies its ID.
 
 ## What survives shortening
 
@@ -45,7 +47,7 @@ Choose **Translate preview** before copying a link, or put one or two [language 
 - [sharing.sh/sv,es/x/jack/20](https://sharing.sh/sv,es/x/jack/20) shows Swedish first, then Spanish. Both share the same media and counts.
 - [sharing.sh/sv/jNQXAC9IVRw?t=5](https://sharing.sh/sv/jNQXAC9IVRw?t=5) translates the title. The video keeps its original audio and starts at 0:05.
 
-Only a preview request for a link with language codes sends text to Google Translate. The server masks links, @mentions and hashtags and sends up to 2,000 bytes of the public caption, answer excerpt or title for automatic language detection. Long posts share the available space between languages. Opening the link still takes you straight to the original.
+Only a preview request for a link with language codes sends text to Google Translate. The server masks links, @mentions and hashtags and sends up to 2,000 bytes of the public caption, answer excerpt or title for automatic language detection. Quoted posts keep their original wording. Long posts share the available space between languages. Opening the link still takes you straight to the original.
 
 The keyless Google endpoint can rate-limit requests. If one translation fails, the preview shows the other. If neither succeeds, it shows the original. The Worker caches successful translations for an hour and incomplete results for a minute. The standalone server caches both for five minutes.
 

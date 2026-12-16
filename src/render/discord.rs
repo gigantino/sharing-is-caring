@@ -1,5 +1,6 @@
 use super::caption::{Captions, encoded_len, markdown};
 use super::{Link, Media, Post, Preview, compact, counts_line, excerpt};
+use crate::providers::QuotedPost;
 use serde_json::{Value, json};
 
 const MAX_BYTES: usize = 3000;
@@ -15,14 +16,30 @@ pub(super) fn component(
     let mut avatar = preview.avatar.as_deref();
     let mut short_urls = media.len() > 1;
     let mut items = gallery(link, media, origin.filter(|_| short_urls));
+    let quote = preview.quote.as_deref();
+    let mut quoted_items = quote
+        .filter(|_| link.media_index.is_none())
+        .map(|q| {
+            gallery(
+                link,
+                &q.post.media.iter().enumerate().collect::<Vec<_>>(),
+                None,
+            )
+        })
+        .unwrap_or_default();
+    let quoted = quote.map(|q| Captions::new(&q.post, &[]));
+    let quote_body = quoted.as_ref().map(Captions::full).unwrap_or_default();
+    let quote_size = encoded_len(&quote_body);
+    let quote_truncated = quoted.as_ref().is_some_and(|c| c.truncated);
+    let truncated = caption.truncated || quote_truncated;
     let stats = counts_line(&link.post, &preview.counts, compact);
     let body = caption.full();
     let full = body.as_ref();
-    let full_size = encoded_len(full);
+    let full_size = encoded_len(full) + quote_size;
     let mut compact_alt = false;
 
     loop {
-        let render = |text: Option<&str>, avatar: Option<&str>| {
+        let render = |text: Option<&str>, quote_text: &str, avatar: Option<&str>| {
             let mut parts = byline(link, preview, avatar, text);
             if !items.is_empty() {
                 parts.push(json!({"type":12, "items":items}));
@@ -34,6 +51,12 @@ pub(super) fn component(
                     link.original
                 )));
             }
+            if let Some(q) = quote {
+                parts.push(display(quote_block(q, quote_text)));
+                if !quoted_items.is_empty() {
+                    parts.push(json!({"type":12, "items":quoted_items}));
+                }
+            }
             if !stats.is_empty() {
                 parts.push(display(format!("-# {stats}")));
             }
@@ -42,17 +65,17 @@ pub(super) fn component(
                 .replace('<', "\\u003c")
         };
 
-        if !caption.truncated && full_size <= MAX_BYTES {
-            let payload = render((!full.is_empty()).then_some(full), avatar);
+        if !truncated && full_size <= MAX_BYTES {
+            let payload = render((!full.is_empty()).then_some(full), &quote_body, avatar);
             if payload.len() <= MAX_BYTES {
                 return Some(payload);
             }
         }
-        let available = MAX_BYTES.saturating_sub(render(Some(""), avatar).len());
+        let available = MAX_BYTES.saturating_sub(render(Some(""), "", avatar).len());
         if avatar.is_some_and(|url| {
             available < 512
                 || url.len() > 350
-                || (!caption.truncated && full_size + render(Some(""), None).len() <= MAX_BYTES)
+                || (!truncated && full_size + render(Some(""), "", None).len() <= MAX_BYTES)
         }) {
             avatar = None;
             continue;
@@ -64,9 +87,14 @@ pub(super) fn component(
             continue;
         }
         // Keep useful alt text even for a long caption and a full gallery.
-        if !compact_alt && items.iter().any(|item| item.get("description").is_some()) {
+        if !compact_alt
+            && items
+                .iter()
+                .chain(&quoted_items)
+                .any(|item| item.get("description").is_some())
+        {
             compact_alt = true;
-            for item in &mut items {
+            for item in items.iter_mut().chain(&mut quoted_items) {
                 if let Some(alt) = item["description"].as_str() {
                     item["description"] = json!(excerpt(alt, 40, 2));
                 }
@@ -75,25 +103,42 @@ pub(super) fn component(
         }
         let alt_bytes: usize = items
             .iter()
+            .chain(&quoted_items)
             .filter_map(|item| item["description"].as_str())
             .map(|s| encoded_len(s) + ",\"description\":\"\"".len())
             .sum();
         if alt_bytes > 0 && (available < 512 || full_size <= available + alt_bytes) {
-            for item in &mut items {
+            for item in items.iter_mut().chain(&mut quoted_items) {
                 item.as_object_mut()?.remove("description");
             }
             continue;
         }
-        if let Some(text) = caption.fit(available, &link.original) {
-            let payload = render(Some(&text), avatar);
-            if payload.len() <= MAX_BYTES {
-                return Some(payload);
+        // Give each post half the remaining space and pass unused space to the longer one.
+        let reserved = if quote_truncated {
+            available / 2 // Leave room for the link to the full quoted note.
+        } else {
+            quote_size.min(available / 2)
+        };
+        if let Some(text) = caption.fit(available - reserved, &link.original) {
+            let rest = available.saturating_sub(encoded_len(&text));
+            let inner = match (&quoted, quote) {
+                (Some(c), Some(q)) => c.fit(rest, &q.url),
+                _ => Some(String::new()),
+            };
+            if let Some(inner) = inner {
+                let payload = render((!text.is_empty()).then_some(text.as_str()), &inner, avatar);
+                if payload.len() <= MAX_BYTES {
+                    return Some(payload);
+                }
             }
         }
-        if items.len() <= 1 {
+        if !quoted_items.is_empty() && quoted_items.len() >= items.len() {
+            quoted_items.pop();
+        } else if items.len() > 1 {
+            items.pop();
+        } else {
             return None;
         }
-        items.pop();
     }
 }
 
@@ -143,19 +188,59 @@ fn display(content: String) -> Value {
     json!({"type":10, "content":content})
 }
 
-fn header(link: &Link, preview: &Preview) -> Value {
-    let title = markdown(&excerpt(&preview.title, 200, 1));
-    let mut meta = Vec::new();
-    if let Some(handle) = &preview.handle {
-        meta.push(markdown(&excerpt(handle, 72, 1)));
+// Leave decorations outside Discord's link label. For mixed or emoji-only
+// names the handle is a more reliable link target.
+fn author(preview: &Preview, url: &str) -> (String, Option<String>) {
+    let title = excerpt(&preview.title, 200, 1);
+    let handle = preview
+        .handle
+        .as_ref()
+        .map(|h| markdown(&excerpt(h, 72, 1)));
+    let decoration = |c: char| c.len_utf8() == 4 || !(c.is_alphanumeric() || "@_".contains(c));
+    let name = title.trim_matches(decoration);
+    if name.is_empty() || name.chars().any(|c| decoration(c) && !" .-'’".contains(c)) {
+        let label = handle.as_deref().unwrap_or("Post");
+        return (markdown(&title), Some(format!("[{label}]({url})")));
     }
+    let (before, after) = title.split_once(name).unwrap();
+    (
+        format!(
+            "{}[{}]({url}){}",
+            markdown(before),
+            markdown(name),
+            markdown(after)
+        ),
+        handle,
+    )
+}
+
+fn quote_block(quote: &QuotedPost, text: &str) -> String {
+    let post = &quote.post;
+    let (title, handle) = author(post, &quote.url);
+    let mut line = format!(">>> **{title}**");
+    if let Some(handle) = handle {
+        line.push_str(&format!("  {handle}"));
+    }
+    if let Some(time) = post.published {
+        line.push_str(&format!(" · <t:{time}:R>"));
+    }
+    if !post.text.is_empty() {
+        line.push('\n');
+        line.push_str(text);
+    }
+    line
+}
+
+fn header(link: &Link, preview: &Preview) -> Value {
+    let (title, handle) = author(preview, &link.original);
+    let mut meta = Vec::new();
+    meta.extend(handle);
     meta.push(link.post.site().to_owned());
+    if preview.quote.as_ref().is_some_and(|q| q.repost) {
+        meta.push("Reposted".to_owned());
+    }
     if let Some(time) = preview.published {
         meta.push(format!("<t:{time}:R>"));
     }
-    display(format!(
-        "## [{title}]({})\n-# {}",
-        link.original,
-        meta.join(" · ")
-    ))
+    display(format!("## {title}\n-# {}", meta.join(" · ")))
 }

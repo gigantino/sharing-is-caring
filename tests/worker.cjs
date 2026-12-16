@@ -111,6 +111,85 @@ test('Discord shows plain text counts under the video', async t => {
   assert.match(html, /1,550 likes · 0 replies/)
 })
 
+test('X quotes keep both authors, the original video and the outer counts in one Discord card', async t => {
+  const calls = []
+  const video = 'https://video.twimg.com/vid/720.mp4'
+  const request = worker(t, req => {
+    const url = new URL(req.url)
+    calls.push(url.hostname)
+    if (url.hostname === 'translate.googleapis.com') {
+      assert.equal(url.searchParams.get('q'), 'Already in English')
+      return Response.json([[['A rephrased caption']], null, 'en'])
+    }
+    assert.equal(url.searchParams.get('id'), '2132939004601639129')
+    return Response.json({
+      user: { name: 'lavvie🗜️𓅓', screen_name: 'lavsuckss', profile_image_url_https: 'https://pbs.twimg.com/avatar.jpg' },
+      text: 'Already in English https://t.co/quote',
+      entities: { urls: [{ url: 'https://t.co/quote', expanded_url: 'https://twitter.com/thijs/status/2132926162313920640?s=20' }] },
+      favorite_count: 7, quoted_tweet: {
+        id_str: '2132926162313920640', user: { name: 'thijs', screen_name: 'thijs' },
+        text: 'The original post.\n\nSecond paragraph. https://t.co/video', favorite_count: 987,
+        mediaDetails: [{ url: 'https://t.co/video', media_url_https: 'https://pbs.twimg.com/poster.jpg',
+          video_info: {variants: [{content_type: 'video/mp4', bitrate: 2176000, url: video}]}
+        }]
+      }
+    })
+  })
+  const path = '/en/x/2132939004601639129'
+  const html = await (await request(path)).text()
+  const [section, quote, gallery, counts] = discord(html)
+  const [header, body] = section.components
+  assert.equal(header.content, '## [lavvie](https://x.com/lavsuckss/status/2132939004601639129)🗜️𓅓\n-# @lavsuckss · X')
+  assert.equal(body.content, 'Already in English')
+  assert.equal(quote.content, '>>> **[thijs](https://x.com/thijs/status/2132926162313920640)**  @thijs\nThe original post.\n\nSecond paragraph.')
+  assert.deepEqual(gallery.items, [{media: {url: video}}])
+  assert.equal(counts.content, '-# 7 likes')
+  assert.ok(html.includes('property="og:video" content="' + video + '"'))
+  assert.match(html, /og:description" content="Already in English\n\n@thijs: The original post/)
+  assert.doesNotMatch(html, /Original · English|A rephrased caption|t\.co\/|987 likes/)
+  const click = await request(path, {headers: {'User-Agent': 'Mozilla'}})
+  assert.equal(click.headers.get('Location'), 'https://x.com/i/status/2132939004601639129')
+  assert.deepEqual(calls, ['cdn.syndication.twimg.com', 'translate.googleapis.com'])
+})
+
+test('long X quotes preserve separate galleries, source links and outer statistics', async t => {
+  const media = id => ({ media_url_https: 'https://pbs.twimg.com/' + id + '.jpg', ext_alt_text: 'Some alt text. '.repeat(60) })
+  const request = worker(t, () => Response.json({
+    user: {name: 'Outer', screen_name: 'owner'}, text: 'Outer caption. '.repeat(150),
+    mediaDetails: [media('outside')], favorite_count: 77,
+    quoted_tweet: {
+      user: {name: 'Inner', screen_name: 'quoted'}, id_str: '21',
+      text: 'Inside **the quote**. '.repeat(170) + 'https://example.org/source',
+      mediaDetails: [media('a'), media('b')], favorite_count: 12345
+    }
+  }))
+  const html = await (await request('/x/20')).text()
+  const [, body, outer, quote, inner, counts] = discord(html)
+  assert.match(body.content, /^Outer caption\..*Read full post.*owner\/status\/20/)
+  assert.deepEqual(outer.items.map(i => i.media.url), ['https://pbs.twimg.com/outside.jpg'])
+  assert.ok(quote.content.includes('Inside \\*\\*the quote\\*\\*'))
+  assert.ok(quote.content.includes('[Read full post](https://x.com/quoted/status/21)'))
+  assert.ok(quote.content.includes('<https://example.org/source>'))
+  assert.deepEqual(inner.items.map(i => i.media.url), ['https://pbs.twimg.com/a.jpg', 'https://pbs.twimg.com/b.jpg'])
+  assert.equal(counts.content, '-# 77 likes')
+  assert.match(html, /og:image" content="https:\/\/pbs.twimg.com\/outside.jpg"/)
+})
+
+test('X reposts show the original once and keep a link for unavailable quotes', async t => {
+  const user = { name: 'Sam', screen_name: 'sam' }
+  const request = worker(t, req => {
+    const ref = { id_str: '21', user: { name: '🌱', screen_name: 'seed' } }
+    return Response.json(new URL(req.url).searchParams.get('id') === '20'
+      ? { user, text: 'RT @seed: Hello', retweeted_status: { ...ref, text: 'Hello' } }
+      : { user, text: 'My comment', quoted_tweet: ref })
+  })
+  const [byline, post] = discord(await (await request('/x/20')).text())
+  assert.match(byline.content, /Reposted/)
+  assert.equal(post.content, '>>> **🌱**  [@seed](https://x.com/seed/status/21)\nHello')
+  const [, comment] = discord(await (await request('/x/22')).text())
+  assert.equal(comment.content, 'My comment\n\n<https://x.com/seed/status/21>')
+})
+
 test('X notes keep their full text, expanded link, card image and counts', async t => {
   const calls = []
   const url = 'https://example.org/project_name#docs'

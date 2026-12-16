@@ -1,8 +1,8 @@
 use super::{
-    Client, Counts, Media, Preview, Result, cdn_url, count, dimensions, get_json, http::get_for,
-    web_url,
+    Client, Counts, Media, Preview, QuotedPost, Result, cdn_url, count, dimensions, get_json,
+    http::get_for, web_url,
 };
-use crate::link::Link;
+use crate::link::{Link, Post};
 use linkify::{LinkFinder, LinkKind};
 use serde_json::Value;
 use url::Url;
@@ -93,14 +93,50 @@ fn enrich(preview: &mut Preview, tweet: &Value, post: &Value) {
     c.quotes = counts["quote_count"].as_u64().or(c.quotes);
     c.bookmarks = counts["bookmark_count"].as_u64().or(c.bookmarks);
     c.views = views(post).or(c.views);
+    complete_note(preview, tweet, post);
+    if let Some(q) = preview.quote.as_mut() {
+        let nested = &tweet["quoted_tweet"];
+        let result = &post["quoted_tweet_results"]["result"];
+        if q.post.truncated && nested["id_str"].is_string() && result["rest_id"] == nested["id_str"]
+        {
+            complete_note(&mut q.post, nested, result);
+        }
+    }
+}
+
+fn complete_note(preview: &mut Preview, tweet: &Value, post: &Value) {
     let note = &post["note_tweet"]["note_tweet_results"]["result"];
     if let Some(full) = note["text"].as_str().filter(|s| !s.trim().is_empty()) {
-        preview.text = caption(tweet, full, &note["entity_set"]["urls"]);
+        preview.text = caption(
+            tweet,
+            full,
+            &note["entity_set"]["urls"],
+            preview.quote.as_deref(),
+        );
         preview.truncated = false;
     }
 }
 
-fn caption(tweet: &Value, raw: &str, urls: &Value) -> String {
+fn referenced(tweet: &Value) -> Option<(&Value, Link, bool)> {
+    let repost = ["retweeted_status", "retweeted_tweet"]
+        .iter()
+        .find_map(|key| tweet.get(key).filter(|p| p.is_object()));
+    let post = repost.unwrap_or(&tweet["quoted_tweet"]);
+    let id = post["id_str"].as_str()?;
+    let user = post["user"]["screen_name"].as_str().unwrap_or("i");
+    let url = format!("https://x.com/{user}/status/{id}");
+    let link = Link::parse(&url)?;
+    (link.original == url && link.media_index.is_none() && tweet["id_str"] != id).then_some((
+        post,
+        link,
+        repost.is_some(),
+    ))
+}
+
+fn caption(tweet: &Value, raw: &str, urls: &Value, quote: Option<&QuotedPost>) -> String {
+    if quote.is_some_and(|q| q.repost) {
+        return String::new();
+    }
     let raw = html_escape::decode_html_entities(raw);
     let attached: Vec<_> = tweet["mediaDetails"]
         .as_array()
@@ -131,6 +167,14 @@ fn caption(tweet: &Value, raw: &str, urls: &Value) -> String {
             .find(|(k, _)| *k == key)
             .map(|(_, dest)| *dest)
     };
+    let is_quote = |url: &str| {
+        quote.is_some()
+            && url.contains("/status/")
+            && Link::parse(url).is_some_and(|link| {
+                matches!(link.post, Post::X(id) if tweet["quoted_tweet"]["id_str"] == id)
+                    && link.media_index.is_none()
+            })
+    };
     let mut text = String::new();
     let mut finder = LinkFinder::new();
     finder.kinds(&[LinkKind::Url]);
@@ -139,7 +183,10 @@ fn caption(tweet: &Value, raw: &str, urls: &Value) -> String {
         if span.kind().is_none() {
             text.push_str(s);
         } else if !attached.contains(&s) {
-            text.push_str(expand(s).unwrap_or(s));
+            let url = expand(s).unwrap_or(s);
+            if !is_quote(url) {
+                text.push_str(url);
+            }
         }
     }
     // A link card can be separate from the text, especially in the short excerpt.
@@ -148,17 +195,16 @@ fn caption(tweet: &Value, raw: &str, urls: &Value) -> String {
         .and_then(web_url)
         .map(|url| expand(url).unwrap_or(url));
     for url in expanded.iter().map(|(_, url)| *url).chain(card) {
-        if !text.contains(url) {
+        if !text.contains(url) && !is_quote(url) {
             text.push_str("\n\n");
             text.push_str(url);
         }
     }
-    // X sometimes supplies the quoted post only as a separate object.
-    let quoted = &tweet["quoted_tweet"];
-    if let Some(id) = quoted["id_str"].as_str()
+    // Keep a link when X omitted the quoted content or the quote itself quotes another post.
+    if quote.is_none()
+        && let Some((_, link, _)) = referenced(tweet)
+        && let Post::X(id) = &link.post
         && !text.contains(&format!("/status/{id}"))
-        && let Some(user) = quoted["user"]["screen_name"].as_str()
-        && let Some(link) = Link::parse(&format!("https://x.com/{user}/status/{id}"))
     {
         text.push_str("\n\n");
         text.push_str(&link.original);
@@ -201,13 +247,30 @@ fn supplement(counts: &mut Counts, id: &str, tweet: &Value) {
 }
 
 fn parse(tweet: &Value) -> Option<Preview> {
+    // Syndication includes the quoted post. Parse one level without a second fetch.
+    let quote = referenced(tweet).and_then(|(nested, link, repost)| {
+        Some(Box::new(QuotedPost {
+            url: link.original,
+            post: parse_post(nested, None)?,
+            repost,
+        }))
+    });
+    parse_post(tweet, quote)
+}
+
+fn parse_post(tweet: &Value, quote: Option<Box<QuotedPost>>) -> Option<Preview> {
     let user = &tweet["user"];
     let note = &tweet["note_tweet"];
     let full = note["text"].as_str().filter(|s| !s.is_empty());
     let text = if let Some(text) = full {
-        caption(tweet, text, &note["entity_set"]["urls"])
+        caption(tweet, text, &note["entity_set"]["urls"], quote.as_deref())
     } else {
-        caption(tweet, tweet["text"].as_str()?, &tweet["entities"]["urls"])
+        caption(
+            tweet,
+            tweet["text"].as_str().unwrap_or_default(),
+            &tweet["entities"]["urls"],
+            quote.as_deref(),
+        )
     };
     let mut media = Vec::new();
     if let Some(items) = tweet["mediaDetails"].as_array() {
@@ -248,6 +311,9 @@ fn parse(tweet: &Value) -> Option<Preview> {
     {
         media.push(card);
     }
+    if quote.is_none() && text.is_empty() && media.is_empty() {
+        return None;
+    }
     Some(Preview {
         // The default 48px image blurs in Discord's section thumbnail.
         avatar: user["profile_image_url_https"].as_str().and_then(|url| {
@@ -262,6 +328,7 @@ fn parse(tweet: &Value) -> Option<Preview> {
         text,
         truncated: full.is_none() && note["id"].is_string(),
         media,
+        quote,
         counts: Counts {
             likes: tweet["favorite_count"].as_u64(),
             replies: tweet["reply_count"]
@@ -349,6 +416,53 @@ mod tests {
             p.text,
             "Look\n\nhttps://example.org\n\nhttps://x.com/jack/status/20"
         );
+    }
+
+    #[test]
+    fn quoted_notes_only_expand_from_the_matching_embedded_post() {
+        let data = json!({
+            "user":{"screen_name":"sam"}, "text":"Comment",
+            "quoted_tweet":{"id_str":"21","user":{"screen_name":"jack"},
+                "note_tweet":{"id":"note"}, "text":"A long post",
+                "quoted_tweet":{"id_str":"22","user":{"screen_name":"third"},"text":"More"}
+            }
+        });
+        let mut p = parse(&data).unwrap();
+        let full = |id| {
+            json!({"quoted_tweet_results":{"result":{"rest_id":id,
+                "note_tweet":{"note_tweet_results":{"result":{"text":"The full text"}}}
+            }}})
+        };
+        enrich(&mut p, &data, &full("22"));
+        let quoted = &p.quote.as_ref().unwrap().post;
+        assert!(quoted.truncated);
+        assert!(quoted.quote.is_none());
+        assert_eq!(quoted.text, "A long post\n\nhttps://x.com/third/status/22");
+        enrich(&mut p, &data, &full("21"));
+        let quoted = &p.quote.unwrap().post;
+        assert!(!quoted.truncated);
+        assert_eq!(
+            quoted.text,
+            "The full text\n\nhttps://x.com/third/status/22"
+        );
+    }
+
+    #[test]
+    fn unrelated_links_survive_and_plain_links_never_create_quotes() {
+        let mut data = json!({
+            "user":{"screen_name":"sam"},
+            "text":"https://example.org/status/21 https://x.com/jack/status/210 https://x.com/jack/status/21"
+        });
+        assert!(parse(&data).unwrap().quote.is_none());
+        data["quoted_tweet"] = json!({"id_str":"21","user":{"screen_name":"jack"},"text":"Hi"});
+        let p = parse(&data).unwrap();
+        assert_eq!(
+            p.text,
+            "https://example.org/status/21 https://x.com/jack/status/210"
+        );
+        assert_eq!(p.quote.unwrap().url, "https://x.com/jack/status/21");
+        data["quoted_tweet"]["user"]["screen_name"] = json!("bad)/path");
+        assert!(parse(&data).unwrap().quote.is_none());
     }
 
     #[test]

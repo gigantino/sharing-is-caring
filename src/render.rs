@@ -39,10 +39,20 @@ pub fn page(
         .filter(|(i, _)| link.media_index.is_none_or(|selected| selected == *i))
         .take(10)
         .collect();
-    let video = media.first().and_then(|(_, item)| item.video.as_deref());
+    // Clients with one gallery can show the quoted media when the author added none.
+    let fallback_media = if media.is_empty() && link.media_index.is_none() {
+        preview
+            .quote
+            .as_ref()
+            .map(|q| q.post.media.iter().enumerate().collect::<Vec<_>>())
+    } else {
+        None
+    };
+    let og_media = fallback_media.as_deref().unwrap_or(&media);
+    let video = og_media.first().and_then(|(_, item)| item.video.as_deref());
     let (kind, card) = if video.is_some() || matches!(link.post, Post::YouTube(_)) {
         ("video.other", "player")
-    } else if media.is_empty() {
+    } else if og_media.is_empty() {
         ("article", "summary")
     } else {
         ("article", "summary_large_image")
@@ -86,7 +96,20 @@ pub fn page(
     let stats = counts_line(&link.post, &preview.counts, exact);
     // Keep room for counts even when the fallback preview crops a long caption.
     let caption = caption::Captions::new(preview, if youtube { &[] } else { &versions });
-    let mut description = caption.open_graph(350usize.saturating_sub(stats.len() + 2));
+    let budget = 350usize.saturating_sub(stats.len() + 2);
+    let mut description = if let Some(q) = &preview.quote {
+        let label = excerpt(q.post.handle.as_ref().unwrap_or(&q.post.title), 72, 1);
+        let room = budget.saturating_sub(label.len() + 4);
+        let outer = caption.open_graph(room - q.post.text.len().min(room / 2));
+        let inner =
+            caption::Captions::new(&q.post, &[]).open_graph(room.saturating_sub(outer.len()));
+        let separator = if inner.is_empty() { "" } else { ": " };
+        format!("{outer}\n\n{label}{separator}{inner}")
+            .trim()
+            .to_owned()
+    } else {
+        caption.open_graph(budget)
+    };
     if !stats.is_empty() {
         if !description.is_empty() {
             description.push_str("\n\n");
@@ -171,7 +194,7 @@ pub fn page(
         )
         .unwrap();
     }
-    for (_, item) in media.iter().take(if video.is_some() { 1 } else { 4 }) {
+    for (_, item) in og_media.iter().take(if video.is_some() { 1 } else { 4 }) {
         writeln!(
             html,
             r#"<meta property="og:image" content="{}">"#,

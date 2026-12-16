@@ -264,6 +264,39 @@ fn over_budget_captions_keep_distinct_links_and_show_gallery_overflow() {
 }
 
 #[test]
+fn a_short_quoted_excerpt_keeps_its_own_read_more_link() {
+    let post = Preview {
+        title: "Sam".into(),
+        text: "Outer post. ".repeat(310),
+        quote: Some(Box::new(crate::providers::QuotedPost {
+            url: "https://x.com/other/status/21".into(),
+            repost: false,
+            post: Preview {
+                title: "Other".into(),
+                text: "A short excerpt".into(),
+                truncated: true,
+                ..Preview::default()
+            },
+        })),
+        ..Preview::default()
+    };
+    let html = page(&Link::parse("/x/sam/20").unwrap(), &post, None);
+    let parts = &component_from(&html)["component"]["components"];
+    assert!(
+        parts[1]["content"]
+            .as_str()
+            .unwrap()
+            .ends_with("[Read full post](https://x.com/sam/status/20)")
+    );
+    assert!(
+        parts[2]["content"]
+            .as_str()
+            .unwrap()
+            .ends_with("A short excerpt… [Read full post](https://x.com/other/status/21)")
+    );
+}
+
+#[test]
 fn x_urls_without_a_handle_use_the_preview_author_and_keep_the_post_id() {
     let link = Link::parse("https://x.com/i/status/20").unwrap();
     let mut preview = Preview {
