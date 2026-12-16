@@ -8,10 +8,11 @@ const MAX_BYTES: usize = 3000;
 pub(super) fn component(
     link: &Link,
     preview: &Preview,
-    media: &[(usize, &Media)],
+    media: &[Media],
     origin: Option<&str>,
     accent: u32,
     caption: &Captions,
+    quoted: Option<&Captions>,
 ) -> Option<String> {
     let mut avatar = preview.avatar.as_deref();
     let mut short_urls = media.len() > 1;
@@ -19,18 +20,11 @@ pub(super) fn component(
     let quote = preview.quote.as_deref();
     let mut quoted_items = quote
         .filter(|_| link.media_index.is_none())
-        .map(|q| {
-            gallery(
-                link,
-                &q.post.media.iter().enumerate().collect::<Vec<_>>(),
-                None,
-            )
-        })
+        .map(|q| gallery(link, &q.post.media, None))
         .unwrap_or_default();
-    let quoted = quote.map(|q| Captions::new(&q.post, &[]));
-    let quote_body = quoted.as_ref().map(Captions::full).unwrap_or_default();
+    let quote_body = quoted.map(Captions::full).unwrap_or_default();
     let quote_size = encoded_len(&quote_body);
-    let quote_truncated = quoted.as_ref().is_some_and(|c| c.truncated);
+    let quote_truncated = quoted.is_some_and(|c| c.truncated);
     let truncated = caption.truncated || quote_truncated;
     let stats = counts_line(&link.post, &preview.counts, compact);
     let body = caption.full();
@@ -60,9 +54,10 @@ pub(super) fn component(
             if !stats.is_empty() {
                 parts.push(display(format!("-# {stats}")));
             }
-            json!({"component":{"type":17, "accent_color":accent, "components":parts}})
-                .to_string()
-                .replace('<', "\\u003c")
+            // Move the tree into the envelope instead of serializing it through json! again.
+            let mut payload = json!({"component":{"type":17, "accent_color":accent}});
+            payload["component"]["components"] = Value::Array(parts);
+            payload.to_string().replace('<', "\\u003c")
         };
 
         if !truncated && full_size <= MAX_BYTES {
@@ -121,7 +116,7 @@ pub(super) fn component(
         };
         if let Some(text) = caption.fit(available - reserved, &link.original) {
             let rest = available.saturating_sub(encoded_len(&text));
-            let inner = match (&quoted, quote) {
+            let inner = match (quoted, quote) {
                 (Some(c), Some(q)) => c.fit(rest, &q.url),
                 _ => Some(String::new()),
             };
@@ -142,12 +137,14 @@ pub(super) fn component(
     }
 }
 
-fn gallery(link: &Link, media: &[(usize, &Media)], origin: Option<&str>) -> Vec<Value> {
+fn gallery(link: &Link, media: &[Media], origin: Option<&str>) -> Vec<Value> {
     media
         .iter()
+        .enumerate()
         .map(|(index, item)| {
             let url = match (&link.post, origin) {
                 (Post::Instagram(code), Some(base)) => {
+                    let index = link.media_index.unwrap_or(index);
                     let ext = if item.video.is_some() { "mp4" } else { "jpg" };
                     format!("{base}/media/instagram/{code}/{index}.{ext}")
                 }

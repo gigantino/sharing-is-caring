@@ -47,9 +47,17 @@ Choose **Translate preview** before copying a link, or put one or two [language 
 - [sharing.sh/sv,es/x/jack/20](https://sharing.sh/sv,es/x/jack/20) shows Swedish first, then Spanish. Both share the same media and counts.
 - [sharing.sh/sv/jNQXAC9IVRw?t=5](https://sharing.sh/sv/jNQXAC9IVRw?t=5) translates the title. The video keeps its original audio and starts at 0:05.
 
-Only a preview request for a link with language codes sends text to Google Translate. The server masks links, @mentions and hashtags and sends up to 2,000 bytes of the public caption, answer excerpt or title for automatic language detection. Quoted posts keep their original wording. Long posts share the available space between languages. Opening the link still takes you straight to the original.
+Only previews with language codes use Google Translate. If X or Bluesky lists one language and it matches the request, the server skips the translation request for that language. For example, an English post shared with `/en,es/` only needs a Spanish translation.
+
+For each translation the server masks links, @mentions and hashtags and sends up to 2,000 bytes of the public caption, answer excerpt or title for automatic language detection. Quoted posts keep their original wording. Long posts share the available space between languages. Opening the link still takes you straight to the original.
 
 The keyless Google endpoint can rate-limit requests. If one translation fails, the preview shows the other. If neither succeeds, it shows the original. The Worker caches successful translations for an hour and incomplete results for a minute. The standalone server caches both for five minutes.
+
+## How posts fit in Slack
+
+Slack’s compact preview can hide the description. For X, Instagram and Bluesky, the headline carries the post text and the source line shows the author and platform. If you request two translations, the first available one leads the card.
+
+[Slack’s crawler](https://api.slack.com/robots) also gets a longer description with available counts, quoted text and translations. A selected photo or video takes priority over quoted media. Slack decides how much to show.
 
 ## How posts fit in Discord
 
@@ -57,7 +65,7 @@ The keyless Google endpoint can rate-limit requests. If one translation fails, t
 
 On X, Instagram and Bluesky, Discord shows public counts below the post as text. For example, `610 likes · 27 replies · 20 reposts · 5 quotes · 195 bookmarks · 41.5K views`. Missing counts stay hidden. [X omits views on some posts](https://help.x.com/en/using-x/view-counts), including older ones.
 
-[Discord hides the description on video players](https://docs.discord.com/developers/link-previews/overview#preview-layouts), so the YouTube title includes available views and likes. A long title may end in an ellipsis to fit Discord's 70-byte limit. With two languages, the titles get priority and counts use any space left over. Other chat apps get exact counts in the description.
+[Discord hides the description on video players](https://docs.discord.com/developers/link-previews/overview#preview-layouts), so the YouTube title includes available views and likes. A long title may end in an ellipsis to fit Discord's 70-byte limit. With two languages, the titles get priority and counts use any space left over. Other chat apps get counts in the description.
 
 ## Where the data comes from
 

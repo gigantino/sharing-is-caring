@@ -20,6 +20,8 @@ pub struct Preview {
     pub avatar: Option<String>,
     pub published: Option<i64>,
     pub text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
     #[serde(default)]
     pub truncated: bool,
     pub media: Vec<Media>,
@@ -242,6 +244,10 @@ fn bluesky(data: &Value) -> Option<Preview> {
             .and_then(|v| cdn_url(v, &["cdn.bsky.app"])),
         published: timestamp(&post["record"]["createdAt"]),
         text: bluesky_text(&post["record"], &embed["external"])?,
+        language: match post["record"]["langs"].as_array().map(Vec::as_slice) {
+            Some([lang]) => lang.as_str().filter(|s| s.len() == 2).map(str::to_owned),
+            _ => None,
+        },
         media,
         counts: Counts {
             likes: post["likeCount"].as_u64(),

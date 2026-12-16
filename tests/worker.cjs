@@ -55,6 +55,13 @@ function worker(t, upstream, counts = 'false') {
   })
 }
 
+const slackbot = {
+  headers: {
+    'User-Agent': 'Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)',
+    Range: 'bytes=0-32768'
+  }
+}
+
 function discord(html) {
   const [, raw] = html.match(/<script id="discord:component-embed" type="application\/json">(.*?)<\/script>/)
   assert.ok(Buffer.byteLength(raw) <= 3000)
@@ -111,20 +118,50 @@ test('Discord shows plain text counts under the video', async t => {
   assert.match(html, /1,550 likes · 0 replies/)
 })
 
+test('compact Slack cards show the Tesla post even when the description is hidden', async t => {
+  const calls = []
+  const text = 'EU countries have voted to approve Assisted Driving across the continent 🇪🇺'
+  const path = '/x/2132784551839637855'
+  const request = worker(t, req => {
+    calls.push(req.url)
+    return Response.json({
+      user: { name: 'Tesla Europe, Middle East & Africa', screen_name: 'teslaeurope' },
+      text, favorite_count: 42516, reply_count: 1878, retweet_count: 5694, view_count: '5669644'
+    })
+  })
+  const response = await request(path, slackbot)
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('Vary'), 'User-Agent')
+  assert.equal(response.headers.get('Cache-Control'), 'no-store')
+  const html = await response.text()
+  assert.ok(html.includes('<title>' + text + '</title>'))
+  assert.ok(html.includes('property="og:title" content="' + text + '"'))
+  assert.ok(html.includes('name="twitter:title" content="' + text + '"'))
+  assert.match(html, /og:site_name" content="@teslaeurope · X"/)
+  assert.match(html, /og:description" content="42.5K likes · 1.9K replies · 5.7K reposts · 5.7M views"/)
+  assert.match(html, /og:url" content="https:\/\/x.com\/teslaeurope\/status\/2132784551839637855"/)
+  assert.doesNotMatch(html, /discord:component-embed|og:image|twitter:image/)
+  const telegram = await (await request(path, { headers: { 'User-Agent': 'TelegramBot' } })).text()
+  assert.match(telegram, /og:title" content="Tesla Europe, Middle East &amp; Africa \(@teslaeurope\)"/)
+  assert.ok(telegram.includes('og:description" content="' + text))
+  const card = discord(await (await request(path)).text())
+  assert.equal(card[1].content, text)
+  const click = await request(path, { headers: { 'User-Agent': 'Mozilla/5.0 (Android) Slack/26.1' } })
+  assert.equal(click.status, 307)
+  assert.equal(click.headers.get('Location'), 'https://x.com/i/status/2132784551839637855')
+  assert.equal(calls.length, 1)
+})
+
 test('X quotes keep both authors, the original video and the outer counts in one Discord card', async t => {
   const calls = []
   const video = 'https://video.twimg.com/vid/720.mp4'
   const request = worker(t, req => {
     const url = new URL(req.url)
     calls.push(url.hostname)
-    if (url.hostname === 'translate.googleapis.com') {
-      assert.equal(url.searchParams.get('q'), 'Already in English')
-      return Response.json([[['A rephrased caption']], null, 'en'])
-    }
     assert.equal(url.searchParams.get('id'), '2132939004601639129')
     return Response.json({
       user: { name: 'lavvie🗜️𓅓', screen_name: 'lavsuckss', profile_image_url_https: 'https://pbs.twimg.com/avatar.jpg' },
-      text: 'Already in English https://t.co/quote',
+      lang: 'en', text: 'Already in English https://t.co/quote',
       entities: { urls: [{ url: 'https://t.co/quote', expanded_url: 'https://twitter.com/thijs/status/2132926162313920640?s=20' }] },
       favorite_count: 7, quoted_tweet: {
         id_str: '2132926162313920640', user: { name: 'thijs', screen_name: 'thijs' },
@@ -149,7 +186,15 @@ test('X quotes keep both authors, the original video and the outer counts in one
   assert.doesNotMatch(html, /Original · English|A rephrased caption|t\.co\/|987 likes/)
   const click = await request(path, {headers: {'User-Agent': 'Mozilla'}})
   assert.equal(click.headers.get('Location'), 'https://x.com/i/status/2132939004601639129')
-  assert.deepEqual(calls, ['cdn.syndication.twimg.com', 'translate.googleapis.com'])
+  assert.equal(await (await request('/x/2132939004601639129')).text(), html)
+  const slack = await (await request(path, { headers: { 'User-Agent': 'Slackbot' } })).text()
+  assert.ok(slack.includes('og:title" content="Already in English — @thijs: The original post."'))
+  assert.match(slack, /og:site_name" content="@lavsuckss · X"/)
+  assert.match(slack, /og:description" content="Already in English\n\n@thijs: The original post/)
+  assert.ok(slack.includes('property="og:video" content="' + video + '"'))
+  assert.ok(slack.includes('name="twitter:image" content="https://pbs.twimg.com/poster.jpg"'))
+  assert.doesNotMatch(slack, /discord:component-embed|987 likes/)
+  assert.deepEqual(calls, ['cdn.syndication.twimg.com'])
 })
 
 test('long X quotes preserve separate galleries, source links and outer statistics', async t => {
@@ -293,6 +338,11 @@ test('gallery items share the post cache and redirect to the validated CDN', asy
   const selected = await (await request('/p/abc?i=2')).text()
   assert.match(selected, /b\.jpg/)
   assert.doesNotMatch(selected, /a\.jpg/)
+  const slack = await (await request('/p/abc?i=2', slackbot)).text()
+  assert.match(slack, /og:site_name" content="@test · Instagram"/)
+  assert.match(slack, /og:title" content="Photo by @test"/)
+  assert.match(slack, /og:image" content="https:\/\/s.cdninstagram.com\/b.jpg"/)
+  assert.doesNotMatch(slack, /a\.jpg|discord:component-embed/)
   assert.deepEqual(calls, ['https://www.instagram.com/p/abc/embed/captioned/'])
 })
 
@@ -304,6 +354,10 @@ test('Bluesky counts stay in the text of the post', async t => {
     } }
   }))
   const html = await (await request('/b/a.test/xyz')).text()
+  const slack = await (await request('/b/a.test/xyz', slackbot)).text()
+  assert.match(slack, /og:title" content="Hello"/)
+  assert.match(slack, /og:site_name" content="@a.test · Bluesky"/)
+  assert.match(slack, /12.3K likes · 0 replies · 1 repost/)
   assert.deepEqual(discord(html).at(-1), { type: 10, content: '-# 12.3K likes · 0 replies · 1 repost' })
   assert.doesNotMatch(html, /\/stats\/|views/)
 })
@@ -495,9 +549,51 @@ test('bilingual previews share the media and preserve links, handles and the ori
   assert.equal(gallery.items.length, 1)
   assert.equal(counts.content, '-# 7 likes')
   const slack = await (await request(path, { headers: { 'User-Agent': 'Slackbot' } })).text()
+  assert.match(slack, /property="og:title" content="Hej @sam /)
   assert.match(slack, /property="og:description" content="[^"]*Hej[^"]*Hola/)
   assert.equal(await (await request('/x/20')).text(), original)
   assert.deepEqual(calls, ['cdn.syndication.twimg.com', 'translate.googleapis.com', 'translate.googleapis.com'])
+})
+
+test('a known original uses no translation request and shares the other language across both orders', async t => {
+  const calls = []
+  const request = worker(t, req => {
+    const u = new URL(req.url)
+    if (u.hostname === 'cdn.syndication.twimg.com') return Response.json({
+      user: { screen_name: 'sam' }, lang: 'en', text: 'A new post'
+    })
+    calls.push(u.searchParams.get('tl'))
+    if (u.searchParams.get('tl') === 'es') return Response.json([[['Una nueva publicación']], null, 'en'])
+    return new Response(null, { status: 429 })
+  })
+  const original = await (await request('/x/20')).text()
+  assert.equal(await (await request('/en/x/20')).text(), original)
+  assert.deepEqual(calls, [])
+  const body = async langs => discord(await (await request('/' + langs + '/x/20')).text())[1].content
+  const en = '-# Original · English\nA new post'
+  const es = '-# Translated · Español\nUna nueva publicación'
+  assert.equal(await body('en,es'), en + '\n\n' + es)
+  assert.equal(await body('es'), es)
+  assert.equal(await body('es,en'), es + '\n\n' + en)
+  assert.equal(await (await request('/sv,en/x/20')).text(), original)
+  assert.deepEqual(calls, ['es', 'sv'])
+})
+
+test('only an unambiguous Bluesky post language skips translation', async t => {
+  const calls = []
+  const request = worker(t, req => {
+    const u = new URL(req.url)
+    if (u.hostname === 'public.api.bsky.app') {
+      const langs = u.searchParams.get('uri').endsWith('/single') ? ['en'] : ['en', 'fr']
+      return Response.json({ thread: { post: { author: { handle: 'a.test' }, record: { text: 'Hello', langs } } } })
+    }
+    calls.push(u.searchParams.get('tl'))
+    return Response.json([[['Hello']], null, 'en'])
+  })
+  assert.match(await (await request('/en/b/a.test/single')).text(), /Hello/)
+  assert.deepEqual(calls, [])
+  assert.match(await (await request('/en/b/a.test/multiple')).text(), /Hello/)
+  assert.deepEqual(calls, ['en'])
 })
 
 test('a failed translation keeps the other language or falls back to the original', async t => {

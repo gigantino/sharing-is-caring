@@ -68,8 +68,15 @@ async fn people_skip_lookups_and_bots_get_shared_metadata() {
         assert_eq!(response.headers()[header::VARY], "User-Agent");
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
         let text = body(response).await;
-        assert!(text.contains("discord:component-embed"));
-        assert!(text.contains(r#"property="og:description" content="Public caption""#));
+        assert_eq!(
+            text.contains("discord:component-embed"),
+            ua.contains("Discordbot")
+        );
+        if ua.contains("Slackbot") {
+            assert!(text.contains(r#"property="og:title" content="Public caption""#));
+        } else {
+            assert!(text.contains(r#"property="og:description" content="Public caption""#));
+        }
     }
 }
 

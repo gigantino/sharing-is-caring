@@ -1,6 +1,5 @@
 use super::{Language, Preview, excerpt};
 use linkify::{LinkFinder, LinkKind};
-use serde_json::json;
 use std::borrow::Cow;
 
 const SOURCE_BYTES: usize = 2000;
@@ -121,8 +120,8 @@ struct Caption<'a> {
 impl<'a> Caption<'a> {
     pub fn new(raw: &'a str) -> Self {
         let raw = raw.trim();
-        let mut full = String::new();
-        let mut prose = String::new();
+        let mut full = String::with_capacity(raw.len());
+        let mut prose = String::with_capacity(raw.len());
         let mut links = Vec::new();
         let mut finder = LinkFinder::new();
         finder.kinds(&[LinkKind::Url]).url_must_have_scheme(false);
@@ -139,12 +138,14 @@ impl<'a> Caption<'a> {
             };
             if let Some(url) = url {
                 // Markdown escaping in a URL would break underscores, fragments and query strings.
-                full.push_str(&format!("<{url}>"));
+                full.push('<');
+                full.push_str(&url);
+                full.push('>');
                 if links.len() < 100 && !links.contains(&url) {
                     links.push(url);
                 }
             } else {
-                full.push_str(&markdown(s));
+                append_markdown(&mut full, s);
                 prose.push_str(s);
             }
         }
@@ -199,16 +200,39 @@ impl<'a> Caption<'a> {
 }
 
 pub(super) fn encoded_len(text: &str) -> usize {
-    json!(text).to_string().replace('<', "\\u003c").len() - 2
+    // The content of a JSON string inside the Discord script, excluding quotes.
+    text.bytes()
+        .map(|b| match b {
+            b'"' | b'\\' | b'\n' | b'\r' | b'\t' | 8 | 12 => 2,
+            b'<' | 0..=31 => 6,
+            _ => 1,
+        })
+        .sum()
+}
+
+#[test]
+fn byte_budget_matches_the_serialized_script() {
+    let text: String = (0..=127u8)
+        .map(char::from)
+        .chain("日本語🗜️𓅓</script>".chars())
+        .collect();
+    let encoded = serde_json::to_string(&text)
+        .unwrap()
+        .replace('<', "\\u003c");
+    assert_eq!(encoded_len(&text), encoded.len() - 2);
 }
 
 pub(super) fn markdown(raw: &str) -> String {
-    let mut out = String::new();
+    let mut out = String::with_capacity(raw.len());
+    append_markdown(&mut out, raw);
+    out
+}
+
+fn append_markdown(out: &mut String, raw: &str) {
     for c in raw.chars() {
         if "\\*_~`|[]<>#".contains(c) {
             out.push('\\');
         }
         out.push(c);
     }
-    out
 }

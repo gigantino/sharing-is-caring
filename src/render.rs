@@ -9,6 +9,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 mod caption;
 mod discord;
+mod slack;
 
 pub(crate) use caption::translation_source;
 
@@ -23,7 +24,11 @@ pub fn page(
 ) -> String {
     let author_link = link.with_x_author(preview.handle.as_deref().unwrap_or(&preview.title));
     let link = author_link.as_ref().unwrap_or(link);
-    let site = link.post.site();
+    let slack = crawler == Crawler::Slack;
+    let social = matches!(
+        link.post,
+        Post::X(_) | Post::Instagram(_) | Post::Bluesky { .. }
+    );
     let accent = match link.post {
         Post::Shared(Share::Artifact | Share::PublishedArtifact, _) => 0xd97757,
         Post::Shared(_, _) => 0x10a37f,
@@ -32,24 +37,20 @@ pub fn page(
         Post::Instagram(_) => 0xe1306c,
         Post::Bluesky { .. } => 0x1185fe,
     };
-    let media: Vec<_> = preview
-        .media
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| link.media_index.is_none_or(|selected| selected == *i))
-        .take(10)
-        .collect();
-    // Clients with one gallery can show the quoted media when the author added none.
-    let fallback_media = if media.is_empty() && link.media_index.is_none() {
-        preview
-            .quote
-            .as_ref()
-            .map(|q| q.post.media.iter().enumerate().collect::<Vec<_>>())
-    } else {
-        None
+    let media = match link.media_index {
+        Some(i) => preview
+            .media
+            .get(i)
+            .map(std::slice::from_ref)
+            .unwrap_or_default(),
+        None => &preview.media[..preview.media.len().min(10)],
     };
-    let og_media = fallback_media.as_deref().unwrap_or(&media);
-    let video = og_media.first().and_then(|(_, item)| item.video.as_deref());
+    // Clients with one gallery can show the quoted media when the author added none.
+    let og_media = match &preview.quote {
+        Some(q) if media.is_empty() && link.media_index.is_none() => q.post.media.as_slice(),
+        _ => media,
+    };
+    let video = og_media.first().and_then(|item| item.video.as_deref());
     let (kind, card) = if video.is_some() || matches!(link.post, Post::YouTube(_)) {
         ("video.other", "player")
     } else if og_media.is_empty() {
@@ -57,19 +58,50 @@ pub fn page(
     } else {
         ("article", "summary_large_image")
     };
-    let mut name = preview.title.clone();
-    if let Some(handle) = &preview.handle {
-        write!(name, " ({handle})").unwrap();
-    }
     let youtube = matches!(link.post, Post::YouTube(_));
-    let versions: Vec<_> = link
-        .languages
-        .iter()
-        .zip(translations)
-        .filter_map(|(lang, text)| Some((*lang, text.as_deref()?)))
-        .collect();
+    let versions = crate::providers::translation::versions(link, preview, translations);
     let video_titles = if youtube { versions.as_slice() } else { &[] };
-    let title = card_title(&name, video_titles, TITLE_BYTES);
+    let stats = counts_line(
+        &link.post,
+        &preview.counts,
+        if slack { compact } else { exact },
+    );
+    // Keep room for counts even when the fallback preview crops a long caption.
+    let caption = caption::Captions::new(preview, if youtube { &[] } else { &versions });
+    let budget = if slack { 900usize } else { 350 }.saturating_sub(stats.len() + 2);
+    let quoted = preview
+        .quote
+        .as_ref()
+        .map(|q| caption::Captions::new(&q.post, &[]));
+    let mut description = if let (Some(q), Some(quoted)) = (&preview.quote, &quoted) {
+        let label = excerpt(q.post.handle.as_ref().unwrap_or(&q.post.title), 72, 1);
+        let room = budget.saturating_sub(label.len() + 4);
+        let outer = caption.open_graph(room - q.post.text.len().min(room / 2));
+        let inner = quoted.open_graph(room.saturating_sub(outer.len()));
+        let separator = if inner.is_empty() { "" } else { ": " };
+        format!("{outer}\n\n{label}{separator}{inner}")
+            .trim()
+            .to_owned()
+    } else {
+        caption.open_graph(budget)
+    };
+    let site = link.post.site();
+    let (title, source) = if slack && social {
+        let card = slack::post(preview, site, &versions, og_media, &mut description);
+        (card.title, Some(card.source))
+    } else {
+        let mut name = preview.title.clone();
+        if let Some(handle) = &preview.handle {
+            write!(name, " ({handle})").unwrap();
+        }
+        let limit = if slack {
+            slack::TITLE_BYTES
+        } else {
+            TITLE_BYTES
+        };
+        (card_title(&name, video_titles, limit), None)
+    };
+    let site = escape(source.as_deref().unwrap_or(site));
     // Discord hides player descriptions. Keep the player and oEmbed channel attribution intact.
     let player_title = (crawler == Crawler::Discord && youtube)
         .then(|| counts_line(&link.post, &preview.counts, compact))
@@ -88,28 +120,11 @@ pub fn page(
             }
             let suffix = format!(" · {line}");
             card_title(
-                &name,
+                &preview.title,
                 video_titles,
                 TITLE_BYTES.saturating_sub(suffix.len()),
             ) + &suffix
         });
-    let stats = counts_line(&link.post, &preview.counts, exact);
-    // Keep room for counts even when the fallback preview crops a long caption.
-    let caption = caption::Captions::new(preview, if youtube { &[] } else { &versions });
-    let budget = 350usize.saturating_sub(stats.len() + 2);
-    let mut description = if let Some(q) = &preview.quote {
-        let label = excerpt(q.post.handle.as_ref().unwrap_or(&q.post.title), 72, 1);
-        let room = budget.saturating_sub(label.len() + 4);
-        let outer = caption.open_graph(room - q.post.text.len().min(room / 2));
-        let inner =
-            caption::Captions::new(&q.post, &[]).open_graph(room.saturating_sub(outer.len()));
-        let separator = if inner.is_empty() { "" } else { ": " };
-        format!("{outer}\n\n{label}{separator}{inner}")
-            .trim()
-            .to_owned()
-    } else {
-        caption.open_graph(budget)
-    };
     if !stats.is_empty() {
         if !description.is_empty() {
             description.push_str("\n\n");
@@ -136,7 +151,7 @@ pub fn page(
         escape(&description)
     );
 
-    if matches!(link.post, Post::Shared(..)) {
+    if slack || matches!(link.post, Post::Shared(..)) {
         writeln!(
             html,
             r#"<meta name="twitter:title" content="{}">
@@ -145,16 +160,18 @@ pub fn page(
             escape(&description)
         )
         .unwrap();
-        if let Some((_, image)) = media.first() {
+        if let Some(image) = og_media.first() {
             writeln!(
                 html,
                 r#"<meta name="twitter:image" content="{}">
 <meta name="twitter:image:alt" content="{}">"#,
                 escape(&image.image),
-                escape(&image.alt)
+                escape(&excerpt(&image.alt, 1024, 20))
             )
             .unwrap();
-        } else if let Some(origin) = origin {
+        } else if matches!(link.post, Post::Shared(..))
+            && let Some(origin) = origin
+        {
             writeln!(
                 html,
                 r#"<meta name="twitter:image" content="{}/icon.png">"#,
@@ -173,6 +190,14 @@ pub fn page(
             escape(video)
         )
         .unwrap();
+        if slack {
+            writeln!(
+                html,
+                r#"<meta property="og:video:secure_url" content="{}">"#,
+                escape(video)
+            )
+            .unwrap();
+        }
     } else if let Post::YouTube(id) = &link.post {
         // Advertise the external player without declaring a direct video file.
         let mut player = format!("https://www.youtube.com/embed/{id}");
@@ -194,7 +219,7 @@ pub fn page(
         )
         .unwrap();
     }
-    for (_, item) in og_media.iter().take(if video.is_some() { 1 } else { 4 }) {
+    for item in og_media.iter().take(if video.is_some() { 1 } else { 4 }) {
         writeln!(
             html,
             r#"<meta property="og:image" content="{}">"#,
@@ -219,8 +244,17 @@ pub fn page(
         }
     }
 
-    if !matches!(link.post, Post::YouTube(_))
-        && let Some(payload) = discord::component(link, preview, &media, origin, accent, &caption)
+    if crawler == Crawler::Discord
+        && !youtube
+        && let Some(payload) = discord::component(
+            link,
+            preview,
+            media,
+            origin,
+            accent,
+            &caption,
+            quoted.as_ref(),
+        )
     {
         writeln!(
             html,

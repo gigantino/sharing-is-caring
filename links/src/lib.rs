@@ -45,11 +45,14 @@ pub struct Language {
 
 impl Language {
     pub fn parse(code: &str) -> Option<Self> {
-        include_str!("../../assets/languages.txt")
+        let line = include_str!("../../assets/languages.txt")
             .lines()
-            .filter_map(|line| line.split_once(' '))
-            .find(|(key, _)| key.eq_ignore_ascii_case(code))
-            .map(|(code, name)| Self { code, name })
+            .find(|line| {
+                line.get(..2)
+                    .is_some_and(|key| key.eq_ignore_ascii_case(code))
+            })?;
+        let (code, name) = line.split_once(' ')?;
+        Some(Self { code, name })
     }
 }
 
@@ -120,10 +123,17 @@ impl Link {
             .split_once('#')
             .map_or((rest, None), |(p, f)| (p, Some(f)));
         let (path, params) = rest.split_once('?').unwrap_or((rest, ""));
-        let segments = path.trim_end_matches('/').split('/').collect::<Vec<_>>();
+        // The longest supported path is https://x.com/user/status/id/photo/1.
+        let mut parts = [""; 8];
+        let mut len = 0;
+        for part in path.trim_end_matches('/').split('/') {
+            *parts.get_mut(len)? = part;
+            len += 1;
+        }
+        let segments = &parts[..len];
         // Every supported host is an ASCII literal. Match the entire authority,
         // never a suffix, and construct the destination from validated fields.
-        match segments.as_slice() {
+        match segments {
             [scheme, "", host, tail @ ..] if scheme.eq_ignore_ascii_case("https:") => {
                 Self::platform(
                     host.strip_suffix(":443").unwrap_or(host),
@@ -169,15 +179,15 @@ impl Link {
             ["b", actor, key] => Self::bluesky(&["profile", actor, "post", key]),
             ["r", code] => Self::instagram(&["reel", code], params),
             ["watch"] | ["shorts" | "live" | "embed", _] => {
-                Self::youtube("youtube.com", &segments, params, fragment)
+                Self::youtube("youtube.com", segments, params, fragment)
             }
-            [id] if video_id(id) => Self::youtube("youtu.be", &segments, params, fragment),
-            ["profile", _, "post", _] => Self::bluesky(&segments),
+            [id] if video_id(id) => Self::youtube("youtu.be", segments, params, fragment),
+            ["profile", _, "post", _] => Self::bluesky(segments),
             [_, "status" | "statuses", _, ..] | ["i", "web", "status", _] | ["status", _] => {
-                Self::x(&segments)
+                Self::x(segments)
             }
             ["p" | "reel" | "reels" | "tv", _] | [_, "p" | "reel" | "reels" | "tv", _] => {
-                Self::instagram(&segments, params)
+                Self::instagram(segments, params)
             }
             _ => None,
         }
@@ -520,6 +530,11 @@ mod tests {
     fn compact_paths_keep_the_post_and_selected_media() {
         for (input, short, target) in [
             ("x.com/jack/status/20", "/x/jack/20", "x.com/jack/status/20"),
+            (
+                "https://x.com/jack/status/20/photo/4",
+                "/x/jack/20/p4",
+                "x.com/jack/status/20/photo/4",
+            ),
             ("x.com/i/status/20", "/x/20", "x.com/i/status/20"),
             (
                 "fixvx.com/FishAudio/status/2132520998893129946?s=19",
@@ -599,6 +614,7 @@ mod tests {
             "/x/name/12/p5",
             "/x/notanid",
             "/x/name/12/p2/extra",
+            "https://x.com/jack/status/20/photo/1/extra",
             "/r/abc?i=21",
             "/b/unknown/abc",
             "/p/a?img_index=0",

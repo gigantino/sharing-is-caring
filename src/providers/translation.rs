@@ -11,12 +11,45 @@ pub struct Request {
     targets: Vec<Language>,
 }
 
-// Each position corresponds to the requested language at the same index.
+// Only translations go in the cache. /es/, /en,es/ and /es,en/ can reuse
+// the same Spanish result when the post is already in English.
 pub type Translations = Vec<Option<String>>;
+
+fn is_original(preview: &Preview, lang: Language) -> bool {
+    preview.language.as_deref() == Some(lang.code)
+}
+
+pub(crate) fn versions<'a>(
+    link: &Link,
+    preview: &'a Preview,
+    translations: &'a [Option<String>],
+) -> Vec<(Language, &'a str)> {
+    if !translations.iter().any(Option::is_some) {
+        return vec![];
+    }
+    let mut translated = translations.iter();
+    link.languages
+        .iter()
+        .filter_map(|&lang| {
+            let text = if is_original(preview, lang) {
+                preview.text.trim()
+            } else {
+                translated.next()?.as_deref()?
+            };
+            Some((lang, text))
+        })
+        .collect()
+}
 
 impl Request {
     pub fn new(link: &Link, preview: &Preview) -> Option<Self> {
-        if link.languages.is_empty() {
+        let targets: Vec<_> = link
+            .languages
+            .iter()
+            .copied()
+            .filter(|&lang| !is_original(preview, lang))
+            .collect();
+        if targets.is_empty() {
             return None;
         }
         let source = if matches!(link.post, Post::YouTube(_)) {
@@ -28,10 +61,7 @@ impl Request {
         if !text.chars().any(char::is_alphabetic) {
             return None;
         }
-        Some(Self {
-            text,
-            targets: link.languages.clone(),
-        })
+        Some(Self { text, targets })
     }
 
     pub async fn fetch(&self, client: &Client) -> Translations {

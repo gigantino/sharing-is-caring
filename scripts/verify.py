@@ -55,7 +55,13 @@ def verify():
         page = check("/x/jack/20", 200, agent="Discordbot/2.0", mime="text/html")
         if b"discord:component-embed" not in page:
             raise SystemExit("/x/jack/20 has no Discord preview")
-        for agent in ("Discordbot/2.0", "Slackbot"):
+        slack = "Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)"
+        page = check("/x/jack/20", 200, agent=slack, mime="text/html")
+        if (b'property="og:title" content="just setting up my twttr"' not in page
+                or 'property="og:site_name" content="@jack · X"'.encode() not in page
+                or b"discord:component-embed" in page):
+            raise SystemExit("/x/jack/20 has the wrong Slack preview")
+        for agent in ("Discordbot/2.0", slack):
             page = check("/jNQXAC9IVRw?t=5", 200, agent=agent, mime="text/html")
             if b'property="og:video:url" content="https://www.youtube.com/embed/jNQXAC9IVRw?start=5"' not in page:
                 raise SystemExit(f"{agent} preview has no timestamped YouTube player URL")

@@ -44,6 +44,66 @@ fn gallery_items(doc: &Value) -> &Value {
 }
 
 #[test]
+fn slack_uses_selected_alt_text_and_escapes_the_headline_and_source() {
+    let mut preview = gallery();
+    preview.text.clear();
+    preview.media[1].alt = r#"A "blue" boat & a gull"#.into();
+    let link = Link::parse("/p/code?i=2").unwrap();
+    let html = super::page(&link, &preview, None, Crawler::Slack, &[]);
+    assert!(html.contains(r#"og:title" content="A &quot;blue&quot; boat &amp; a gull""#));
+    assert!(html.contains(r#"twitter:image:alt" content="A &quot;blue&quot; boat &amp; a gull""#));
+    assert!(html.contains("Sam &lt;/script&gt;&lt;script&gt; · Instagram"));
+    assert!(!html.contains("<script"));
+}
+
+#[test]
+fn slack_continues_long_captions_below_the_headline() {
+    let post = Preview {
+        title: "@sam".into(),
+        text: "A new trail opens today.\n\nMeet us at the lake.\n\nBring boots.".into(),
+        ..Preview::default()
+    };
+    let link = Link::parse("/p/code").unwrap();
+    let html = super::page(&link, &post, None, Crawler::Slack, &[]);
+    assert!(html.contains(r#"og:title" content="A new trail opens today.""#));
+    assert!(html.contains("og:description\" content=\"Meet us at the lake.\n\nBring boots.\""));
+}
+
+#[test]
+fn slack_reposts_identify_both_authors_and_keep_the_longer_text() {
+    let post = Preview {
+        title: "@sam".into(),
+        quote: Some(Box::new(crate::providers::QuotedPost {
+            url: "https://x.com/other/status/21".into(),
+            repost: true,
+            post: Preview {
+                title: "@other".into(),
+                text: format!("{} Done.", "🇪🇺".repeat(32)),
+                ..Preview::default()
+            },
+        })),
+        ..Preview::default()
+    };
+    let link = Link::parse("/x/sam/20").unwrap();
+    let html = super::page(&link, &post, None, Crawler::Slack, &[]);
+    assert!(html.contains(r#"og:site_name" content="Reposted by @sam · X""#));
+    let title = html
+        .split_once("<title>")
+        .unwrap()
+        .1
+        .split_once("</title>")
+        .unwrap()
+        .0;
+    assert!(title.starts_with("@other: 🇪🇺"));
+    assert!(title.ends_with("🇪🇺…"));
+    assert!(title.len() <= slack::TITLE_BYTES);
+    assert!(html.contains(&format!(
+        r#"og:description" content="@other: {} Done.""#,
+        "🇪🇺".repeat(32)
+    )));
+}
+
+#[test]
 fn counts_appear_in_both_previews_only_when_provided() {
     let link = Link::parse("/r/code").unwrap();
     let mut preview = gallery();

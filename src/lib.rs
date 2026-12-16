@@ -19,6 +19,7 @@ pub fn share_cache_control(crawler: Option<Crawler>) -> &'static str {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Crawler {
     Discord,
+    Slack,
     OpenGraph,
 }
 
@@ -29,9 +30,11 @@ impl Crawler {
             if ua.contains("discordbot") {
                 return Some(Self::Discord);
             }
+            if ua.contains("slackbot") {
+                return Some(Self::Slack);
+            }
             if [
                 "telegrambot",
-                "slackbot",
                 "twitterbot",
                 "linkedinbot",
                 "teamsbot",

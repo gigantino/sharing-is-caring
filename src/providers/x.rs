@@ -326,6 +326,10 @@ fn parse_post(tweet: &Value, quote: Option<Box<QuotedPost>>) -> Option<Preview> 
         }),
         published: super::timestamp(&tweet["created_at"]),
         text,
+        language: tweet["lang"]
+            .as_str()
+            .filter(|s| s.len() == 2)
+            .map(str::to_owned),
         truncated: full.is_none() && note["id"].is_string(),
         media,
         quote,
