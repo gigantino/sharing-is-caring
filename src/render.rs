@@ -169,6 +169,22 @@ pub fn page(
                 escape(&excerpt(&image.alt, 1024, 20))
             )
             .unwrap();
+        } else if slack
+            && social
+            && link.media_index.is_none()
+            && let Some(avatar) = &preview.avatar
+        {
+            // Slack reserves a thumbnail even on text-only cards.
+            let avatar = escape(avatar);
+            let author = escape(preview.handle.as_ref().unwrap_or(&preview.title));
+            writeln!(
+                html,
+                r#"<meta property="og:image" content="{avatar}">
+<meta property="og:image:alt" content="{author}">
+<meta name="twitter:image" content="{avatar}">
+<meta name="twitter:image:alt" content="{author}">"#
+            )
+            .unwrap();
         } else if matches!(link.post, Post::Shared(..))
             && let Some(origin) = origin
         {

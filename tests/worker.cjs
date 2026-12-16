@@ -125,7 +125,8 @@ test('compact Slack cards show the Tesla post even when the description is hidde
   const request = worker(t, req => {
     calls.push(req.url)
     return Response.json({
-      user: { name: 'Tesla Europe, Middle East & Africa', screen_name: 'teslaeurope' },
+      user: { name: 'Tesla Europe, Middle East & Africa', screen_name: 'teslaeurope',
+        profile_image_url_https: 'https://pbs.twimg.com/profile_images/123/tesla_normal.jpg' },
       text, favorite_count: 42516, reply_count: 1878, retweet_count: 5694, view_count: '5669644'
     })
   })
@@ -140,12 +141,17 @@ test('compact Slack cards show the Tesla post even when the description is hidde
   assert.match(html, /og:site_name" content="@teslaeurope · X"/)
   assert.match(html, /og:description" content="42.5K likes · 1.9K replies · 5.7K reposts · 5.7M views"/)
   assert.match(html, /og:url" content="https:\/\/x.com\/teslaeurope\/status\/2132784551839637855"/)
-  assert.doesNotMatch(html, /discord:component-embed|og:image|twitter:image/)
+  const avatar = 'https://pbs.twimg.com/profile_images/123/tesla_200x200.jpg'
+  assert.ok(html.includes('property="og:image" content="' + avatar + '"'))
+  assert.ok(html.includes('name="twitter:image" content="' + avatar + '"'))
+  assert.match(html, /twitter:card" content="summary"/)
+  assert.doesNotMatch(html, /discord:component-embed/)
   const telegram = await (await request(path, { headers: { 'User-Agent': 'TelegramBot' } })).text()
   assert.match(telegram, /og:title" content="Tesla Europe, Middle East &amp; Africa \(@teslaeurope\)"/)
   assert.ok(telegram.includes('og:description" content="' + text))
+  assert.doesNotMatch(telegram, /og:image|twitter:image/)
   const card = discord(await (await request(path)).text())
-  assert.equal(card[1].content, text)
+  assert.equal(card[0].components[1].content, text)
   const click = await request(path, { headers: { 'User-Agent': 'Mozilla/5.0 (Android) Slack/26.1' } })
   assert.equal(click.status, 307)
   assert.equal(click.headers.get('Location'), 'https://x.com/i/status/2132784551839637855')
@@ -193,7 +199,7 @@ test('X quotes keep both authors, the original video and the outer counts in one
   assert.match(slack, /og:description" content="Already in English\n\n@thijs: The original post/)
   assert.ok(slack.includes('property="og:video" content="' + video + '"'))
   assert.ok(slack.includes('name="twitter:image" content="https://pbs.twimg.com/poster.jpg"'))
-  assert.doesNotMatch(slack, /discord:component-embed|987 likes/)
+  assert.doesNotMatch(slack, /discord:component-embed|987 likes|avatar\.jpg/)
   assert.deepEqual(calls, ['cdn.syndication.twimg.com'])
 })
 
