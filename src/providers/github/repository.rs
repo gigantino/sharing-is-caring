@@ -95,7 +95,7 @@ impl Language {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Hash)]
 pub enum Metric {
     Stars,
     Forks,
@@ -217,6 +217,9 @@ impl Repository {
         facts.extend(self.license.iter().cloned());
         for lang in &self.languages {
             facts.push(format!("{} {}", lang.name, lang.percentage()));
+        }
+        if let Some(branch) = &self.branch {
+            facts.push(format!("default branch {branch}"));
         }
         facts
     }

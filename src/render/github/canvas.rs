@@ -27,30 +27,31 @@ pub const ART_WIDTH: i32 = 360;
 pub const ART_HEIGHT: i32 = 216;
 pub const MARK: i32 = 42;
 
+fn mix(color: u32, n: u32, max: u32) -> [u8; 3] {
+    [16u32, 8, 0].map(|shift| {
+        let from = (0x10121bu32 >> shift) & 255;
+        let to = (color >> shift) & 255;
+        ((from * (max - n) + to * n + max / 2) / max) as u8
+    })
+}
+
 fn palette(accent: u32) -> Vec<u8> {
     let mut palette = Vec::with_capacity(768);
-    let mut mix = |color: u32, n: u32, max: u32| {
-        for shift in [16u32, 8, 0] {
-            let from = (0x10121bu32 >> shift) & 255;
-            let to = (color >> shift) & 255;
-            palette.push(((from * (max - n) + to * n + max / 2) / max) as u8);
-        }
-    };
     for color in [
         0xf6f7ff, 0xc3cae0, 0x929dbb, 0xff8292, 0xffc781, 0x70e2ae, 0x72dde4, 0x87baff, 0xc1a2ff,
         0xf69cd7, accent, 0x6a728d,
     ] {
         for level in 0..16 {
-            mix(color, level, 15);
+            palette.extend(mix(color, level, 15));
         }
     }
     // Spend half the remaining palette on the dark end of the ramp so
     // subtle gradients stay smooth. The last eight entries are highlights.
     for level in 0..32 {
-        mix(accent, level, 128);
+        palette.extend(mix(accent, level, 128));
     }
     for level in 0..24 {
-        mix(accent, 8 + level, 32);
+        palette.extend(mix(accent, 8 + level, 32));
     }
     for level in 0..8 {
         for shift in [16u32, 8, 0] {
@@ -89,8 +90,6 @@ pub enum Icon {
     Approved,
     Closed,
     Draft,
-    License,
-    Eye,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -321,17 +320,8 @@ impl Canvas {
         }
     }
 
-    // Code and repository cards have no illustration. Reuse its high palette
-    // indices for the marks (224..248) and the language bar (248..256).
+    // File cards use the illustration highlights for small language marks.
     pub fn language(&mut self, x: i32, y: i32, name: &str) -> bool {
-        self.mark(x, y, name, false)
-    }
-
-    pub fn central_mark(&mut self, x: i32, y: i32, name: &str) -> bool {
-        self.mark(x - 48, y, name, true)
-    }
-
-    fn mark(&mut self, x: i32, y: i32, name: &str, large: bool) -> bool {
         const COLORS: usize = 24 * 3;
         const NAMES: &str = include_str!("art/languages.txt");
         const ATLAS: &[u8] = include_bytes!("art/languages.bin");
@@ -342,22 +332,20 @@ impl Canvas {
             let at = COLORS + index * 4;
             u32::from_le_bytes(ATLAS[at..at + 4].try_into().unwrap()) as usize
         };
-        let tile = index * 2 + usize::from(large);
-        let side = if large { 96 } else { MARK };
-        let mut pixels = vec![0; (side * side) as usize];
+        let mut pixels = [0; (MARK * MARK) as usize];
         let written = miniz_oxide::inflate::decompress_slice_iter_to_slice(
             &mut pixels,
-            std::iter::once(&ATLAS[offset(tile)..offset(tile + 1)]),
+            std::iter::once(&ATLAS[offset(index)..offset(index + 1)]),
             false,
             true,
         )
         .expect("embedded language mark");
         assert_eq!(written, pixels.len());
         self.palette[224 * 3..248 * 3].copy_from_slice(&ATLAS[..COLORS]);
-        let start = ((y - side / 2) * WIDTH + x) as usize;
+        let start = ((y - MARK / 2) * WIDTH + x) as usize;
         for (row, line) in self.pixels[start..]
             .chunks_mut(WIDTH as usize)
-            .zip(pixels.chunks_exact(side as usize))
+            .zip(pixels.chunks_exact(MARK as usize))
         {
             for (p, &index) in row.iter_mut().zip(line) {
                 if index != BG {
@@ -368,95 +356,15 @@ impl Canvas {
         true
     }
 
+    // Repository cards have a flat background. Give each language a
+    // full antialiasing ramp in the space otherwise used for the glow.
     pub fn language_color(&mut self, i: usize, color: u32) -> Ink {
-        let ink = 248 + i;
-        self.palette[ink * 3..ink * 3 + 3].copy_from_slice(&color.to_be_bytes()[1..]);
-        ink as Ink
-    }
-
-    // Arbitrary language colours each have a single palette entry. Use
-    // the nearest existing colour ramp only for partially covered pixels.
-    fn ramp(&self, ink: Ink) -> Ink {
-        if ink < 248 {
-            return ink;
+        let start = GLOW as usize + 16 * i;
+        let ramp = &mut self.palette[start * 3..(start + 16) * 3];
+        for (level, rgb) in ramp.chunks_exact_mut(3).enumerate() {
+            rgb.copy_from_slice(&mix(color, level as u32, 15));
         }
-        let color = |i: Ink| &self.palette[i as usize * 3..][..3];
-        (0..12)
-            .map(|i| i * 16 + 15)
-            .min_by_key(|i| {
-                color(*i)
-                    .iter()
-                    .zip(color(ink))
-                    .map(|(&a, &b)| (i32::from(a) - i32::from(b)).pow(2))
-                    .sum::<i32>()
-            })
-            .unwrap()
-    }
-
-    pub fn ring(&mut self, cx: i32, cy: i32, radius: i32, slices: &[(u16, Ink)]) {
-        // Clockwise from the top. Project onto a diamond so comparisons
-        // inside the ring need no per-pixel trigonometry.
-        fn turn(x: f32, y: f32) -> f32 {
-            let v = x / (x.abs() + y.abs());
-            if y >= 0. {
-                2. - v
-            } else if x < 0. {
-                4. + v
-            } else {
-                v
-            }
-        }
-        let total: u16 = slices.iter().map(|(n, _)| n).sum();
-        let mut before = 0;
-        let mut spans = Vec::new();
-        let outer = radius as f32;
-        let inner = outer - 33.;
-        let tau = std::f32::consts::TAU;
-        for &(n, ink) in slices {
-            if n == 0 {
-                continue;
-            }
-            before += n;
-            let (dx, dy) = (tau * f32::from(before) / f32::from(total)).sin_cos();
-            let end = if before == total { 4. } else { turn(dx, -dy) };
-            let gap = (tau * inner * f32::from(n) / f32::from(total) * 0.18).min(2.);
-            spans.push((end, ink, self.ramp(ink), dx, -dy, gap));
-        }
-        for py in -radius..radius {
-            let y = py as f32 + 0.5;
-            for px in -radius..radius {
-                let x = px as f32 + 0.5;
-                let d2 = x * x + y * y;
-                if d2 > (outer + 0.5).powi(2) || d2 < (inner - 0.5).powi(2) {
-                    continue;
-                }
-                let d = d2.sqrt();
-                let mut coverage = (outer - d).min(d - inner) + 0.5;
-                let angle = turn(x, y);
-                let Some(i) = spans.iter().position(|span| angle < span.0) else {
-                    continue;
-                };
-                let (_, ink, ramp, _, _, gap) = spans[i];
-                if spans.len() > 1 {
-                    for &(_, _, _, dx, dy, _) in [
-                        &spans[i],
-                        &spans[if i == 0 { spans.len() - 1 } else { i - 1 }],
-                    ] {
-                        if x * dx + y * dy > 0. {
-                            coverage = coverage.min((x * dy - y * dx).abs() + 0.5 - gap);
-                        }
-                    }
-                }
-                if coverage > 0. {
-                    let p = &mut self.pixels[((cy + py) * WIDTH + cx + px) as usize];
-                    *p = if coverage >= 1. {
-                        ink
-                    } else {
-                        shade(*p, ramp, (coverage * 15.).round() as u8)
-                    };
-                }
-            }
-        }
+        (start + 15) as Ink
     }
 
     pub fn dot(&mut self, x: i32, y: i32, r: i32, ink: Ink) {
@@ -496,7 +404,6 @@ impl Canvas {
     // reusing its coverage mask for every token colour and line.
     pub fn text(&mut self, x: i32, y: i32, style: Style, s: &str) -> i32 {
         let mut pen = x as f32;
-        let ramp = self.ramp(style.ink);
         let baseline = y + if style.face == Face::Icon {
             style.px / 2
         } else {
@@ -527,7 +434,7 @@ impl Canvas {
                         *p = if a == 15 {
                             style.ink
                         } else {
-                            shade(*p, ramp, a)
+                            shade(*p, style.ink, a)
                         };
                     }
                 }
@@ -555,40 +462,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn chart_starts_at_noon_and_runs_clockwise_without_filling_the_hole() {
-        let mut c = Canvas::new(360, 0x66e0c3);
-        let first = c.language_color(0, 0xdea584);
-        let rest = c.language_color(1, 0x3278c6);
-        c.ring(180, 180, 140, &[(250, first), (0, GREY), (750, rest)]);
-        let at = |x: usize, y: usize| c.pixels[y * WIDTH as usize + x];
-        assert_eq!(at(180, 180), BG);
-        assert_eq!(at(269, 91), first);
-        assert_eq!(at(91, 91), rest);
-        assert_eq!(at(269, 269), rest);
-        let area = |ink| c.pixels.iter().filter(|&&p| p == ink).count() as f32;
-        assert!((area(rest) / area(first) - 3.).abs() < 0.1);
-    }
-
-    #[test]
-    fn every_language_mark_is_visible_at_both_sizes() {
+    fn every_language_mark_is_visible() {
         let mut c = Canvas::new(100, 0x66e0c3);
         for name in include_str!("art/languages.txt").lines() {
-            for large in [false, true] {
-                c.pixels.fill(BG);
-                assert!(c.mark(0, 50, name, large));
-                let bright = c
-                    .pixels
-                    .iter()
-                    .filter(|&&ink| {
-                        let i = ink as usize * 3;
-                        c.palette[i..i + 3].iter().any(|&v| v > 128)
-                    })
-                    .count();
-                assert!(
-                    bright > if large { 200 } else { 40 },
-                    "{name}: {bright} visible pixels"
-                );
-            }
+            c.pixels.fill(BG);
+            assert!(c.language(0, 50, name));
+            let bright = c
+                .pixels
+                .iter()
+                .filter(|&&ink| {
+                    let i = ink as usize * 3;
+                    c.palette[i..i + 3].iter().any(|&v| v > 128)
+                })
+                .count();
+            assert!(bright > 40, "{name}: {bright} visible pixels");
         }
         assert!(!c.language(0, 50, "Not a language"));
     }

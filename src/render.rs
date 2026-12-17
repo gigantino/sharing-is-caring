@@ -15,6 +15,9 @@ mod slack;
 pub(crate) use caption::translation_source;
 pub use github::{card_link, draw as github_image};
 
+// Also part of the image URL revision, so Discord and the edge switch together.
+pub(crate) const REPOSITORY_CARDS: &str = "github-cards-repository-v2";
+
 const TITLE_BYTES: usize = 70;
 
 pub fn page(

@@ -1016,7 +1016,7 @@ test('GitHub API fallback uses the public page and follows only numeric reposito
     'api.github.com/repos/o/r/issues/2', 'github.com/o/r/issues/2', 'api.github.com/repos/o/r/issues/3'])
 })
 
-test('a single repository lookup feeds native links, the graph, alt text and Slack', async t => {
+test('one repository lookup feeds the compact image, activity links, alt text and Slack', async t => {
   const calls = []
   const base = 'https://github.com/owner/my_repo'
   const about = {
@@ -1056,12 +1056,13 @@ test('a single repository lookup feeds native links, the graph, alt text and Sla
   const item = card(parts)
   assert.match(item.description, /5001 stars · 1 fork · 2 contributors · 12345 commits · 5K\+ open issues · 0 open PRs/)
   assert.match(item.media.url, /my_repo\.png\?r=[0-9a-f]{16}$/)
-  assert.match(item.description, /MIT · Apache-2.0 · Rust 80\.4% · C\+\+ 19\.6%/)
-  const links = parts.at(-1).content
-  for (const suffix of ['#readme', '/releases', '/commits', '/issues', '/pulls']) {
-    assert.ok(links.includes('](' + base + suffix + ')'), links)
-  }
+  assert.match(item.description, /MIT · Apache-2.0 · Rust 80\.4% · C\+\+ 19\.6% · default branch main/)
+  assert.equal(parts.at(-1).content, [
+    `[README](${base}#readme)`, `[4 releases](${base}/releases)`,
+    `[12.3K commits](${base}/commits)`, `[5K+ issues](${base}/issues)`, `[0 PRs](${base}/pulls)`
+  ].join(' · '))
   const png = await readCard(request, item.media.url)
+  assert.ok(png.readUInt32BE(20) <= 400, 'repository summary should fit in one short image')
   assert.deepEqual(await readCard(request, item.media.url), png)
   const slack = await (await request(path, slackbot)).text()
   assert.match(slack, /Rust 80\.4%/)
@@ -1069,6 +1070,34 @@ test('a single repository lookup feeds native links, the graph, alt text and Sla
   assert.ok(slack.includes(item.media.url))
   assert.doesNotMatch(slack, /discord:component-embed/)
   assert.deepEqual(calls.sort(), ['/owner/my_repo', '/owner/my_repo/_sidebar/contributors', '/owner/my_repo/_sidebar/languages'])
+})
+
+test('activity updates change the links without invalidating the same repository image', async t => {
+  async function preview(stars, pulls, commits) {
+    const request = worker(t, req => {
+      if (req.url.includes('/_sidebar/')) return Response.json({})
+      return new Response(`<meta property="og:url" content="https://github.com/o/r">
+        <script>{"localNavigation":[{"id":"pull-requests","count":${pulls}}]}</script>
+        <script data-target="react-app.embeddedData">{"commitCount":${commits},
+          "sidebarAboutData":{"stargazerCount":${stars},"forksCount":2}}</script>`)
+    })
+    return discord(await (await request('/gh/o/r')).text())
+  }
+  const first = await preview(40, 1, 0)
+  assert.equal(first.at(-1).content, '[1 PR](https://github.com/o/r/pulls)')
+  const more = await preview(40, 2, 1)
+  assert.equal(more.at(-1).content, '[1 commit](https://github.com/o/r/commits) · [2 PRs](https://github.com/o/r/pulls)')
+  assert.equal(card(first).media.url, card(more).media.url)
+  assert.notEqual(card(more).media.url, card(await preview(41, 2, 1)).media.url)
+})
+
+test('a lone repository counter stays in native text', async t => {
+  const request = worker(t, req => req.url.includes('/_sidebar/') ? Response.json({}) :
+    new Response(`<meta property="og:url" content="https://github.com/o/r">
+      <script data-target="react-app.embeddedData">{"sidebarAboutData":{"stargazerCount":8}}</script>`))
+  const parts = discord(await (await request('/gh/o/r')).text())
+  assert.equal(parts.at(-1).content, '8 stars')
+  assert.ok(!parts.some(p => p.type === 12))
 })
 
 test('repository sidebars recover independently, and a complete chart replaces a cached partial one', async t => {

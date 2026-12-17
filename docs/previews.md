@@ -38,7 +38,9 @@ Paste a public file URL into the builder. **Choose lines** lets you select a ran
 
 When editing a file link in chat, insert `sharing.sh/` after `https://` and change `#L21-L23` to `?L21-L23`. Chat apps omit fragments when fetching previews. The builder makes this change for you and the redirect puts the highlight back. Use a commit permalink to keep the selection stable as the branch changes.
 
-In Discord, a repository card links to its README, releases, commits, issues and pull requests when available. The chart shows GitHub’s language breakdown, grouping smaller entries under **Other** when more than six would appear. The image description keeps the sidebar’s full list and counts, including GitHub’s **5K+** limit for large issue and pull request lists.
+In Discord, click a count below the image to see the releases, commits, open issues or pull requests. The README link jumps to the project’s introduction.
+
+The image shows stars, forks and contributors. The bar labels up to three languages and groups the rest in gray. The image description includes GitHub’s full language list and counts. GitHub caps large issue and pull request counts at **5K+**.
 
 If GitHub’s sidebar is unavailable, the card can use [language byte counts](https://docs.github.com/en/rest/repos/repos#list-repository-languages) and [author records](https://docs.github.com/en/rest/repos/repos#list-repository-contributors). **Authors** includes anonymous records and can differ from **Contributors**. Incomplete repository previews expire after a minute on the server. Chat apps can keep their own copies longer.
 

@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     link::{GitHub, Post, github::Lines},
-    providers::github::{Details, Repository, State},
+    providers::github::{Details, Metric, Repository, State},
 };
 use serde_json::json;
 use std::fmt::Write;
@@ -16,6 +16,25 @@ mod code;
 mod highlight;
 mod image;
 use code::Snippet;
+
+// Activity counts live on the links below the image. Keep the image to
+// one row of project totals, even when GitHub supplies extra counters.
+fn highlights(stats: &Repository) -> impl Iterator<Item = (Metric, u64)> {
+    stats
+        .metrics()
+        .filter(|(key, _)| !matches!(key, Metric::Commits | Metric::Issues | Metric::Pulls))
+        .take(3)
+}
+
+fn count(metric: Metric, n: u64) -> String {
+    if metric.capped(n) {
+        "5K+".into()
+    } else if n < 10_000 {
+        super::exact(n)
+    } else {
+        super::compact(n)
+    }
+}
 
 fn date(ts: i64) -> Option<String> {
     use chrono::Datelike;
@@ -260,17 +279,44 @@ impl Card<'_> {
             links.push(format!("[README]({url}#readme)"));
         }
         if let Some(n) = repo.releases.filter(|n| *n > 0) {
-            let suffix = if n == 1 { "" } else { "s" };
-            links.push(format!("[{n} release{suffix}]({url}/releases)"));
+            let label = if image.is_some() {
+                format!("{n} release{}", if n == 1 { "" } else { "s" })
+            } else {
+                "Releases".into()
+            };
+            links.push(format!("[{label}]({url}/releases)"));
         }
-        if repo.commits.map_or(repo.has_commits, |n| n > 0) {
-            links.push(format!("[Commits]({url}/commits)"));
-        }
-        if repo.has_issues || repo.issues.is_some() {
-            links.push(format!("[Issues]({url}/issues)"));
-        }
-        if repo.has_pulls || repo.pulls.is_some() {
-            links.push(format!("[Pull requests]({url}/pulls)"));
+        for (metric, total, available, path, label) in [
+            (
+                Metric::Commits,
+                repo.commits,
+                repo.has_commits,
+                "commits",
+                "commits",
+            ),
+            (
+                Metric::Issues,
+                repo.issues,
+                repo.has_issues,
+                "issues",
+                "issues",
+            ),
+            (Metric::Pulls, repo.pulls, repo.has_pulls, "pulls", "PRs"),
+        ] {
+            let text = match total {
+                Some(0) if matches!(metric, Metric::Commits) => continue,
+                Some(n) if image.is_some() => {
+                    let label = if n == 1 {
+                        label.trim_end_matches('s')
+                    } else {
+                        label
+                    };
+                    format!("{} {label}", count(metric, n))
+                }
+                None if !available => continue,
+                _ => metric.label(0).to_owned(),
+            };
+            links.push(format!("[{text}]({url}/{path})"));
         }
         let title = &self.post.title;
         let mut header = self.header(url);
@@ -534,11 +580,15 @@ fn card_url(origin: &str, link: &Link, repo: Option<&Repository>) -> Option<Stri
     let (base, query) = path.split_at(path.find('?').unwrap_or(path.len()));
     let mut url = format!("{origin}{CARD_ROOT}{base}.png{query}");
     if let Some(stats) = repo {
-        // A new unfurl can replace a partial or outdated Discord image.
-        // The tag carries no input to the renderer or the local cache.
+        // Link counts change more often than the image. Only invalidate
+        // Discord's copy when the totals or language distribution change.
         use std::hash::{DefaultHasher, Hash, Hasher};
         let mut hash = DefaultHasher::new();
-        stats.hash(&mut hash);
+        super::REPOSITORY_CARDS.hash(&mut hash);
+        for total in highlights(stats) {
+            total.hash(&mut hash);
+        }
+        stats.languages.hash(&mut hash);
         write!(url, "?r={:016x}", hash.finish()).unwrap();
     }
     (url.len() <= 2048 && !url.contains('#')).then_some(url)

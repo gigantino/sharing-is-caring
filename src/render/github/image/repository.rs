@@ -1,8 +1,8 @@
 use super::super::canvas::*;
-use super::{Details, PAD, Preview, right_edge};
+use super::{Details, PAD, right_edge};
 use crate::{
-    providers::github::{Language, Metric, Repository},
-    render::compact,
+    providers::github::{Language, Repository},
+    render::github::{count, highlights},
 };
 
 pub(super) fn accent(details: &Details) -> u32 {
@@ -31,182 +31,127 @@ fn color(lang: &Language) -> u32 {
     u32::from_be_bytes([0, lift(r), lift(g), lift(b)])
 }
 
-fn footer(c: &mut Canvas, name: &str, stats: &Repository) {
-    let y = c.height - 54;
-    let mut right = right_edge(c.height);
-    c.rect(0, c.height - 106, WIDTH, 2, RULE);
-    let room = (sans(32, WHITE).width(name) + 70).clamp(300, 820);
-    for (text, label, mark) in [
-        (stats.branch.as_deref(), mono(30, LIGHT), Icon::Branch),
-        (stats.license.as_deref(), sans(30, LIGHT), Icon::License),
-    ] {
-        if let Some(text) = text.filter(|s| label.supports(s)) {
-            let text = label.fit(
-                text,
-                if matches!(mark, Icon::License) {
-                    428
-                } else {
-                    250
-                },
-                true,
-            );
-            let x = right - label.width(&text);
-            if x - 96 < PAD + room {
-                continue;
-            }
-            c.text(x, y, label, &text);
-            c.icon(x - 48, y, 34, GREY, mark);
-            right = x - 100;
-        }
-    }
-    super::repo(c, name, y, right - PAD);
+pub(super) fn available(stats: &Repository) -> bool {
+    // A lone counter is easier to read as native chat text.
+    let needed = if stats.languages.is_empty() { 2 } else { 1 };
+    highlights(stats).count() >= needed
+        && stats
+            .languages
+            .iter()
+            .take(3)
+            .all(|l| sans(34, LIGHT).supports(&l.name))
 }
 
-fn metrics(c: &mut Canvas, stats: &Repository, right: i32) {
-    let count = stats.metrics().count();
-    let cols = if count == 4 { 2 } else { count.min(3) as i32 };
-    let width = right - PAD;
-    for (i, (metric, n)) in stats.metrics().enumerate() {
-        let (icon, ink) = match metric {
-            Metric::Stars => (Icon::Star, GOLD),
-            Metric::Forks => (Icon::Fork, BLUE),
-            Metric::Contributors | Metric::Authors => (Icon::People, PURPLE),
-            Metric::Commits => (Icon::Commit, CYAN),
-            Metric::Issues => (Icon::Issue, GREEN),
-            Metric::Pulls => (Icon::Pull, PINK),
-            Metric::Watchers => (Icon::Eye, GREEN),
-            Metric::Tags => (Icon::Tag, PINK),
-        };
-        let y = if count <= 3 {
-            if stats.languages.is_empty() { 88 } else { 170 }
-        } else {
-            100 + (i as i32 / cols) * 158
-        };
-        let x = PAD + (i as i32 % cols) * width / cols;
-        c.icon(x, y, 44, ink, icon);
-        let value = if metric.capped(n) {
-            "5K+".into()
-        } else if (1000..10000).contains(&n) {
-            format!("{},{:03}", n / 1000, n % 1000)
-        } else {
-            compact(n)
-        };
-        let px = if sans(55, WHITE).width(&value) + 78 > width / cols {
-            46
-        } else {
-            55
-        };
-        c.text(x + 60, y, sans(px, WHITE), &value);
-        c.text(x, y + 64, sans(36, LIGHT), metric.label(n));
-    }
-}
-
-fn distribution(c: &mut Canvas, items: &[Language], center: i32) {
+fn metrics(c: &mut Canvas, stats: &Repository) {
+    let cols = highlights(stats).count() as i32;
     let width = right_edge(c.height) - PAD;
-    // Keep at most two rows of three labels at chat size. The native
-    // description still lists every language GitHub reports.
-    let mut other = Language {
-        name: "Other".into(),
-        tenths: 0,
-        color: 0,
-    };
-    let mut langs: Vec<_> = items.iter().collect();
-    if langs.len() > 6 {
-        other.tenths = langs.drain(5..).map(|l| l.tenths).sum();
-        langs.push(&other);
+    for (i, (metric, n)) in highlights(stats).enumerate() {
+        let center = PAD + (2 * i as i32 + 1) * width / (2 * cols);
+        let value = count(metric, n);
+        let label = metric.label(n);
+        let number = sans(72, WHITE);
+        let caption = sans(40, LIGHT);
+        c.text(center - number.width(&value) / 2, 88, number, &value);
+        c.text(center - caption.width(label) / 2, 164, caption, label);
     }
-    let slices: Vec<_> = langs
-        .iter()
-        .enumerate()
-        .map(|(i, l)| (l.tenths, c.language_color(i, color(l))))
-        .collect();
-    c.ring(center, 203, 143, &slices);
-    let y = if items.len() == 1 { 159 } else { 203 };
-    if !c.central_mark(center, y, &items[0].name) {
-        c.icon(center - 46, y, 92, ACCENT, Icon::Code);
-    }
-    if let [only] = items {
-        let label = sans(29, WHITE);
-        let name = label.fit(&only.name, 178, false);
-        c.text(center - label.width(&name) / 2, 235, label, &name);
-        let value = only.percentage();
-        let style = sans(30, ACCENT);
-        c.text(center - style.width(&value) / 2, 273, style, &value);
+}
+
+fn distribution(c: &mut Canvas, items: &[Language]) {
+    let width = right_edge(c.height) - PAD;
+    let cols = items.len().min(3) as i32;
+    let total: i32 = items.iter().map(|l| i32::from(l.tenths)).sum();
+    if total == 0 {
         return;
     }
-    c.rect(PAD, 398, width, 2, RULE);
-    let cols = if langs.len() == 4 {
-        2
-    } else {
-        langs.len().min(3) as i32
-    };
-    let label = sans(34, LIGHT);
-    for (i, lang) in langs.iter().enumerate() {
-        let x = PAD + (i as i32 % cols) * (width + 30) / cols;
-        let y = 468 + (i as i32 / cols) * 76;
-        let ink = slices[i].1;
-        if !c.language(x, y, &lang.name) {
-            if lang.name == "Other" {
-                for n in 0..3 {
-                    c.dot(x + 6 + n * 15, y, 5, GREY);
-                }
-            } else {
-                c.icon(x, y, MARK, ink, Icon::Code);
-            }
-        }
-        let pct = lang.percentage();
-        let pct_style = sans(32, ink);
-        let available = (width + 30) / cols - 96 - pct_style.width(&pct);
-        let label = if label.width(&lang.name) > available {
-            sans(30, LIGHT)
+    let mut used = 0;
+    let mut x = PAD;
+    for (i, lang) in items.iter().take(3).enumerate() {
+        let ink = c.language_color(i, color(lang));
+        used += i32::from(lang.tenths);
+        let end = PAD + (width * used + total / 2) / total;
+        let gap = if used < total {
+            5.min((end - x) / 4)
         } else {
-            label
+            0
         };
+        c.round(x, 235, end - x - gap, 20, 6, ink);
+        x = end;
+
+        let center = PAD + (2 * i as i32 + 1) * width / (2 * cols);
         let display = match lang.name.as_str() {
             "Jupyter Notebook" => "Jupyter",
             "Visual Basic .NET" => "VB.NET",
+            "Objective-C++" => "Obj-C++",
             name => name,
         };
+        let pct = lang.percentage();
+        let pct_style = sans(36, LIGHT);
+        let available = width / cols - 36 - pct_style.width(&pct);
+        let label = if sans(38, ink).width(display) > available {
+            sans(34, ink)
+        } else {
+            sans(38, ink)
+        };
         let name = label.fit(display, available, false);
-        let end = c.text(x + 58, y, label, &name);
-        c.text(end + 16, y, pct_style, &pct);
+        let start = center - (label.width(&name) + 14 + pct_style.width(&pct)) / 2;
+        let end = c.text(start, 317, label, &name);
+        c.text(end + 14, 317, pct_style, &pct);
+    }
+    // Smaller languages share a neutral tail. Alt text retains every entry.
+    if used < total {
+        c.round(x, 235, PAD + width - x, 20, 6, GREY);
     }
 }
 
-pub(super) fn draw(post: &Preview, details: &Details, stats: &Repository) -> Canvas {
-    let height = match stats.languages.len() {
-        0 if stats.metrics().count() <= 3 => 346,
-        0 | 1 => 506,
-        2..=3 => 640,
-        _ => 716,
-    };
-    let mut c = Canvas::new(height, accent(details));
-    c.glow(740, 330);
-    footer(&mut c, &post.title, stats);
-    let right = right_edge(height);
+pub(super) fn draw(stats: &Repository) -> Canvas {
+    let height = if stats.languages.is_empty() { 234 } else { 388 };
+    let mut c = Canvas::new(height, 0x66e0c3);
+    metrics(&mut c, stats);
     if !stats.languages.is_empty() {
-        distribution(&mut c, &stats.languages, right - 143);
-        metrics(&mut c, stats, right - 302);
-    } else if let [primary] = details.facts.as_slice()
-        && c.central_mark(right - 143, (height - 106) / 2 - 30, primary)
-    {
-        // A primary language alone doesn't tell us its percentage.
-        let label = sans(32, LIGHT);
-        c.text(
-            right - 143 - label.width(primary) / 2,
-            (height - 106) / 2 + 54,
-            label,
-            primary,
-        );
-        metrics(&mut c, stats, right - 302);
-    } else {
-        let left = right - ART_WIDTH + 32;
-        c.illustration(
-            left,
-            (height - 106 - ART_HEIGHT) / 2,
-            include_bytes!("../art/repo.deflate"),
-        );
-        metrics(&mut c, stats, left + 24);
+        distribution(&mut c, &stats.languages);
     }
     c
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn strip_preserves_proportions_and_groups_only_the_tail() {
+        let stats = Repository {
+            stars: Some(50),
+            forks: Some(2),
+            contributors: Some(4),
+            languages: [("Rust", 500), ("C", 250), ("Go", 100), ("R", 90), ("D", 60)]
+                .into_iter()
+                .map(|(name, tenths)| Language {
+                    name: name.into(),
+                    tenths,
+                    color: 0xdea584,
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let png = draw(&stats).png().unwrap();
+        let mut reader = png::Decoder::new(Cursor::new(png)).read_info().unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut pixels).unwrap();
+        // The widest painted scan line is the strip. Allow for the narrow
+        // gaps between segments when checking each share of the total.
+        let row = pixels
+            .chunks_exact(WIDTH as usize)
+            .max_by_key(|row| row.iter().filter(|&&p| p != BG).count())
+            .unwrap();
+        let mut widths = Vec::new();
+        for segment in row.split(|&p| p == BG).filter(|s| !s.is_empty()) {
+            widths.push(segment.len());
+        }
+        let total: usize = widths.iter().sum();
+        assert_eq!(widths.len(), 4);
+        for (width, percent) in widths.into_iter().zip([50, 25, 10, 15]) {
+            assert!((100 * width).abs_diff(percent * total) < total);
+        }
+    }
 }

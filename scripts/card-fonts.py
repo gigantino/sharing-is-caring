@@ -53,7 +53,7 @@ def icons():
     names = """mark-github git-branch file-code git-merge git-pull-request
     issue-opened issue-closed git-commit git-compare comment star repo-forked
     repo tag person file-directory-fill file diff comment-discussion code
-    people arrow-left check-circle git-pull-request-closed git-pull-request-draft law eye""".split()
+    people arrow-left check-circle git-pull-request-closed git-pull-request-draft""".split()
     glyphs = {".notdef": TTGlyphPen(None).glyph()}
     with tarfile.open(fileobj=BytesIO(download(OCTICONS))) as archive:
         license = archive.extractfile("package/LICENSE").read()

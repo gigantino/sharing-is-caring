@@ -21,7 +21,7 @@ const marks = {
   SCSS: 'sass', OCaml: 'ocaml', Astro: 'astro', Clojure: 'clojure', GDScript: 'godot',
 }
 
-// Editor and language charts don't use the illustration highlights. Reuse 24
+// Editor cards don't use the illustration highlights. Reuse 24
 // of them for saturated logo colours, alongside the stable font ramps.
 const rgb = n => [n >> 16, n >> 8 & 255, n & 255]
 const paper = rgb(0x10121b)
@@ -82,9 +82,9 @@ try {
   const blood = checked(execFileSync('curl', ['-fsS','https://blood-lang.org/favicon.svg']),
     'a05a842b6a0c830278b7b22ce3ddc8b0e8585d7e8087268d254b8beeb7cbfb15')
   const names = Object.keys(marks)
-  const tiles = names.flatMap((name, i) => {
+  const tiles = names.map((name, i) => {
     const svg = i ? readFileSync(join(temp, files[i - 1])) : blood.toString().replace(/<rect[^>]+\/>/, '')
-    return [render(name, svg, 42), render(name, svg, 96)]
+    return render(name, svg, 42)
   })
   // Palette, little-endian tile offsets, then independent deflate streams.
   // A file card inflates 1,764 bytes, regardless of how many marks we ship.

@@ -63,10 +63,10 @@ pub(super) fn available(
 ) -> bool {
     let label = sans(32, WHITE);
     if kind == GitHub::Repository {
-        return label.supports(&post.title)
-            && details.repository.as_deref().is_some_and(|r| {
-                r.metrics().next().is_some() && r.languages.iter().all(|l| label.supports(&l.name))
-            });
+        return details
+            .repository
+            .as_deref()
+            .is_some_and(repository::available);
     }
     post.media.is_empty()
         && label.supports(&post.title)
@@ -103,9 +103,7 @@ pub fn draw(link: &Link, post: &Preview) -> Option<Vec<u8>> {
     }
     let anchor = path.split_once('#').map_or("", |(_, anchor)| anchor);
     let canvas = match &details.code {
-        _ if let Some(stats) = details.repository.as_deref() => {
-            repository::draw(post, details, stats)
-        }
+        _ if let Some(stats) = details.repository.as_deref() => repository::draw(stats),
         Some(Code::Source { .. } | Code::Patch { .. }) => {
             editor::draw(kind, post, details, &snippet, selected.is_some(), anchor)?
         }

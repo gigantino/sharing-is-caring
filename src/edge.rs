@@ -78,7 +78,11 @@ mod runtime {
                 // A repository revision refreshes chat clients. All revisions
                 // still render from the same authoritative metadata here.
                 let key = url.split_once("?r=").map_or(url.as_str(), |(path, _)| path);
-                let cache = Cache::open("github-cards".into()).await;
+                let namespace = match link.post {
+                    Post::GitHub(crate::link::GitHub::Repository, _) => render::REPOSITORY_CARDS,
+                    _ => "github-cards",
+                };
+                let cache = Cache::open(namespace.into()).await;
                 if let Ok(Some(response)) = cache.get(key, false).await {
                     return Ok(response);
                 }

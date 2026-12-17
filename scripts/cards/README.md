@@ -7,7 +7,7 @@ To change an asset, run its command from the repo root.
 | Command | Rebuilds |
 | --- | --- |
 | `node scripts/cards/build.mjs` | The SVG illustrations in this directory |
-| `node scripts/cards/languages.mjs` | Small language marks and larger versions for the chart |
+| `node scripts/cards/languages.mjs` | Language marks for file and diff previews |
 | `uv run scripts/card-fonts.py` | Inter, JetBrains Mono and GitHub’s Octicons |
 
 The two Node scripts need librsvg and ImageMagick. The language script also uses npm, tar and curl. It checks the source hashes before rendering.
