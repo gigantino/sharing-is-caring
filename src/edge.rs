@@ -70,7 +70,7 @@ mod runtime {
                 let Some(link) = render::card_link(path_and_query) else {
                     return Response::error("Unknown card.", 404);
                 };
-                let cache = Cache::open("github-cards-v1".into()).await;
+                let cache = Cache::open("github-cards-v2".into()).await;
                 if let Ok(Some(response)) = cache.get(&url, false).await {
                     return Ok(response);
                 }

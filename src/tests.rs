@@ -378,6 +378,18 @@ async fn github_images_use_the_configured_origin_and_have_a_separate_bounded_cac
     assert_eq!(info.width, 1280);
     assert!(info.height <= 1280);
     assert_eq!(info.color_type, png::ColorType::Indexed);
+    // At 600px wide, Discord's gallery clips the rightmost 34px. The
+    // selection, line count and labels must stay out of that strip.
+    let visible = 1280 * 566 / 600;
+    let palette = reader.info().palette.as_deref().unwrap();
+    assert!(
+        pixels
+            .chunks_exact(1280)
+            .all(|row| row[visible..].iter().all(|index| {
+                let i = usize::from(*index) * 3;
+                palette[i..i + 3].iter().all(|&channel| channel < 100)
+            }))
+    );
     let highlighted = pixels
         .chunks_exact(1280)
         .filter(|row| row[0] != 0 && row[0] != row[800])

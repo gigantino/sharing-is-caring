@@ -1,9 +1,11 @@
 use super::super::canvas::*;
 use super::{
-    Code, Details, FOOTER, GitHub, HEADER, PAD, Preview, State, changes, file_header, repo, theme,
+    Code, Details, FOOTER, GitHub, HEADER, PAD, Preview, State, changes, file_header, repo,
+    right_edge, theme,
 };
 
-const ART_GAP: i32 = 26;
+const ART_GAP: i32 = 6;
+const TEXT_WIDTH: i32 = right_edge(0) - PAD;
 
 fn wrap(text: &str, style: Style, width: i32, max: usize) -> Vec<String> {
     let mut lines = Vec::new();
@@ -102,7 +104,7 @@ fn illustrate(
     bottom: i32,
     right: i32,
 ) {
-    let left = WIDTH - PAD - ART_WIDTH;
+    let left = right_edge(c.height) - ART_WIDTH;
     if right + ART_GAP > left {
         return;
     }
@@ -155,7 +157,7 @@ fn facts(c: &mut Canvas, details: &Details) {
         };
         let label = sans(29, LIGHT);
         let gap = if x == PAD { 0 } else { 72 };
-        let room = WIDTH - PAD - x - gap - 46;
+        let room = right_edge(c.height) - x - gap - 46;
         if room < 86 {
             break;
         }
@@ -174,7 +176,7 @@ fn directory(post: &Preview, details: &Details, text: &str) -> Canvas {
     let rows = count.div_ceil(columns).max(1);
     let mut c = Canvas::new(HEADER + FOOTER + 60 + rows as i32 * 68, 0x7dbaff);
     file_header(&mut c, details, &post.title, false, None);
-    let width = (WIDTH - 2 * PAD) / columns as i32;
+    let width = (right_edge(c.height) - PAD) / columns as i32;
     for (i, file) in text.lines().enumerate() {
         let x = PAD + (i / rows) as i32 * width;
         let y = HEADER + 64 + (i % rows) as i32 * 68;
@@ -220,12 +222,12 @@ pub(super) fn draw(kind: GitHub, post: &Preview, details: &Details, anchor: &str
         },
         WHITE,
     );
-    let mut heading = wrap(title, name, WIDTH - 2 * PAD, 3);
+    let mut heading = wrap(title, name, TEXT_WIDTH, 3);
     if heading.len() == 1
-        && name.width(title) > WIDTH - 2 * PAD - ART_WIDTH - ART_GAP
+        && name.width(title) > TEXT_WIDTH - ART_WIDTH - ART_GAP
         && title.contains(' ')
     {
-        let short = wrap(title, name, WIDTH - 2 * PAD - ART_WIDTH - ART_GAP, 2);
+        let short = wrap(title, name, TEXT_WIDTH - ART_WIDTH - ART_GAP, 2);
         if short.len() == 2 && short.join(" ") == title {
             heading = short;
         }
@@ -236,7 +238,7 @@ pub(super) fn draw(kind: GitHub, post: &Preview, details: &Details, anchor: &str
     let branch = details.branches.as_ref();
     let text_style = sans(34, LIGHT);
     let body = if matches!(kind, GitHub::Repository | GitHub::Profile) {
-        wrap(&post.text, text_style, WIDTH - 2 * PAD, 3)
+        wrap(&post.text, text_style, TEXT_WIDTH, 3)
     } else {
         vec![]
     };
@@ -256,7 +258,7 @@ pub(super) fn draw(kind: GitHub, post: &Preview, details: &Details, anchor: &str
     c.glow(820, height.min(420));
     let label = sans(30, ACCENT);
     let w = label.width(badge) + 106;
-    let left = WIDTH - PAD - w;
+    let left = right_edge(height) - w;
     c.round(left, 40, w, 68, 34, TINT);
     c.icon(left + 26, 74, 34, ACCENT, icon);
     c.text(left + 76, 74, label, badge);
@@ -284,7 +286,7 @@ pub(super) fn draw(kind: GitHub, post: &Preview, details: &Details, anchor: &str
             PAD + 47,
             lower,
             label,
-            &label.fit(handle, WIDTH - PAD * 2 - 48, false),
+            &label.fit(handle, TEXT_WIDTH - 48, false),
         );
         right = right.max(x);
         if let Some(time) = post
@@ -301,7 +303,7 @@ pub(super) fn draw(kind: GitHub, post: &Preview, details: &Details, anchor: &str
                 ][time.month0() as usize],
                 time.year()
             );
-            if label.width(&date) + x <= WIDTH - PAD {
+            if label.width(&date) + x <= right_edge(height) {
                 right = right.max(c.text(x, lower, label, &date));
             }
         }
@@ -310,7 +312,7 @@ pub(super) fn draw(kind: GitHub, post: &Preview, details: &Details, anchor: &str
         let y = lower + 88;
         let name = mono(29, ACCENT);
         let base = name.fit(base, 420, true);
-        let head = name.fit(head, WIDTH - PAD * 2 - 152 - name.width(&base), true);
+        let head = name.fit(head, TEXT_WIDTH - 152 - name.width(&base), true);
         c.icon(PAD, y, 32, ACCENT, Icon::Branch);
         let end = c.text(PAD + 46, y, name, &base);
         c.icon(end + 24, y, 34, GREY, Icon::ArrowLeft);
@@ -343,7 +345,7 @@ mod tests {
     fn multi_line_titles_keep_their_words_and_balance_the_last_line() {
         let title = "Avoid redundant logic when reconciling multiple sibling fibers on the critical path (#438661)";
         let style = sans(56, WHITE);
-        let width = WIDTH - 2 * PAD;
+        let width = TEXT_WIDTH;
         let lines = wrap(title, style, width, 3);
         assert_eq!(lines.join(" "), title);
         assert!(lines.iter().all(|line| style.width(line) <= width));

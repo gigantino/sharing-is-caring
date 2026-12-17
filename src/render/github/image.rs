@@ -11,6 +11,21 @@ const PAD: i32 = 52;
 const HEADER: i32 = 178;
 const FOOTER: i32 = 95;
 
+// Discord sizes one gallery image to 600 × 350 but crops it to the
+// container's inner width (566 px). Taller cards already fit. Only the
+// background, rules and line highlights should run into the cropped area.
+const fn right_edge(height: i32) -> i32 {
+    let visible = 566 * height / 350;
+    let narrowest = WIDTH * 566 / 600;
+    if visible < narrowest {
+        narrowest - PAD
+    } else if visible < WIDTH {
+        visible - PAD
+    } else {
+        WIDTH - PAD
+    }
+}
+
 pub(super) fn theme(kind: GitHub, details: &Details, title: &str) -> u32 {
     let filename = match &details.code {
         Some(Code::Patch { path, .. }) if matches!(kind, GitHub::Commit | GitHub::Compare) => path
@@ -111,6 +126,7 @@ fn file_header(
     patch: bool,
     snippet: Option<&Snippet>,
 ) {
+    let inner = right_edge(canvas.height) - PAD;
     canvas.glow(740, HEADER);
     let label = sans(32, GREY);
     let context = label.fit(&details.context, 540, false);
@@ -118,7 +134,7 @@ fn file_header(
         canvas,
         &details.repo,
         54,
-        WIDTH - 2 * PAD - label.width(&context) - 96,
+        inner - label.width(&context) - 96,
     );
     canvas.rect(x + 28, 38, 2, 32, RULE);
     x += 56;
@@ -132,7 +148,7 @@ fn file_header(
     canvas.icon(x, 54, 30, GREY, icon);
     x = canvas.text(x + 42, 54, label, &context);
     let name = sans(48, WHITE);
-    let filename = if name.width(filename) <= WIDTH - 2 * PAD {
+    let filename = if name.width(filename) <= inner {
         filename.to_owned()
     } else {
         let leaf = filename.rsplit('/').next().unwrap_or(filename);
@@ -142,12 +158,12 @@ fn file_header(
             .rsplit_once('/')
         {
             let tail = &filename[parent.len() + 1..];
-            if name.width(tail) + name.width("…/") > WIDTH - 2 * PAD {
+            if name.width(tail) + name.width("…/") > inner {
                 break;
             }
             path = tail;
         }
-        name.fit(&format!("…/{path}"), WIDTH - 2 * PAD, true)
+        name.fit(&format!("…/{path}"), inner, true)
     };
     let mut start = PAD;
     let mut file = filename.as_str();
@@ -159,7 +175,7 @@ fn file_header(
         file = leaf;
     }
     let right = canvas.text(start, 123, name, file);
-    let room = WIDTH - right.max(x) - 52;
+    let room = right_edge(canvas.height) - right.max(x);
     if let (Some(Code::Source { text, .. }), Some(snippet)) = (&details.code, snippet) {
         editor::minimap(canvas, room, text, snippet);
     }

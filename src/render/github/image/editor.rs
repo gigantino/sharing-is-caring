@@ -1,6 +1,7 @@
 use super::super::{canvas::*, code, highlight};
 use super::{
-    Code, Details, FOOTER, GitHub, HEADER, PAD, Preview, Snippet, changes, file_header, theme,
+    Code, Details, FOOTER, GitHub, HEADER, PAD, Preview, Snippet, changes, file_header, right_edge,
+    theme,
 };
 
 // A miniature of this file, centred on the shared selection.
@@ -9,7 +10,7 @@ pub(super) fn minimap(c: &mut Canvas, room: i32, text: &str, snippet: &Snippet) 
         return;
     }
     let width = (room - PAD).min(392);
-    let left = WIDTH - PAD - width;
+    let left = right_edge(c.height) - width;
     let count = snippet.text.split('\n').count();
     let start = snippet
         .first
@@ -30,7 +31,7 @@ pub(super) fn minimap(c: &mut Canvas, room: i32, text: &str, snippet: &Snippet) 
         let line = &s[..s.floor_char_boundary(92)];
         let cells = highlight::line(line, snippet.syntax);
         let mut x = left + 18;
-        let end = WIDTH - PAD - 10;
+        let end = right_edge(c.height) - 10;
         for chunk in cells.chunk_by(|a, b| a.1 == b.1 && (a.0 == ' ') == (b.0 == ' ')) {
             let w = (chunk.len() as i32 * 4).min(end - x);
             if chunk[0].0 != ' ' {
@@ -215,8 +216,12 @@ pub(super) fn draw(
         .len()
         .max(2) as i32;
     let gutter = 48 + digits * 17;
-    let start = gutter + if patch { 70 } else { 40 };
-    let width = WIDTH - start - 34;
+    let start = gutter + if patch { 70 } else { 30 };
+    let min = if selected { 27 } else { 30 };
+    // Wrapping and scaling can only make the image taller, so this is a
+    // conservative width before we know the exact count of visual rows.
+    let shortest = HEADER + FOOTER + 60 + lines.len() as i32 * (min * 3 / 2 + 3);
+    let width = right_edge(shortest) - start;
     let longest = lines
         .iter()
         .filter(|r| r.kind != Line::Context)
@@ -224,7 +229,6 @@ pub(super) fn draw(
         .max()
         .unwrap_or(1)
         .max(1) as i32;
-    let min = if selected { 29 } else { 30 };
     let size = (min..=37)
         .rev()
         .find(|&px| mono(px, WHITE).cell() * longest <= width)
@@ -333,8 +337,8 @@ pub(super) fn draw(
         };
     }
     let label = sans(29, if selected { ACCENT } else { GREY });
-    let right = label.fit(&right, WIDTH - PAD - x - 48, false);
-    let end = WIDTH - PAD - label.width(&right);
+    let right = label.fit(&right, right_edge(height) - x - 48, false);
+    let end = right_edge(height) - label.width(&right);
     canvas.text(end, y, label, &right);
     if let Some(n) = total_lines.filter(|&n| n > 0)
         && end - x > 240
