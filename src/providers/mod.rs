@@ -1,3 +1,4 @@
+pub mod github;
 pub(crate) mod http;
 mod instagram;
 mod shared;
@@ -29,6 +30,8 @@ pub struct Preview {
     pub quote: Option<Box<QuotedPost>>,
     pub player_size: Option<(u32, u32)>,
     pub counts: Counts,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub github: Option<Box<github::Details>>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -143,6 +146,7 @@ async fn get_json(client: &Client, endpoint: &str, params: &[(&str, &str)]) -> R
 
 pub async fn fetch(client: &Client, post: &Post, x: &X) -> Result<Preview> {
     let preview = match post {
+        Post::GitHub(kind, path) => return github::fetch(client, *kind, path).await,
         Post::Shared(kind, id) => return shared::fetch(client, *kind, id).await,
         Post::Instagram(code) => return instagram::fetch(client, code).await,
         Post::X(id) => return x.fetch(client, id).await,

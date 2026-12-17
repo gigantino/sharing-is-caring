@@ -3,7 +3,7 @@ use super::{Link, Media, Post, Preview, compact, counts_line, excerpt};
 use crate::providers::QuotedPost;
 use serde_json::{Value, json};
 
-const MAX_BYTES: usize = 3000;
+pub(super) const MAX_BYTES: usize = 3000;
 
 pub(super) fn component(
     link: &Link,
@@ -54,10 +54,7 @@ pub(super) fn component(
             if !stats.is_empty() {
                 parts.push(display(format!("-# {stats}")));
             }
-            // Move the tree into the envelope instead of serializing it through json! again.
-            let mut payload = json!({"component":{"type":17, "accent_color":accent}});
-            payload["component"]["components"] = Value::Array(parts);
-            payload.to_string().replace('<', "\\u003c")
+            container(parts, accent)
         };
 
         if !truncated && full_size <= MAX_BYTES {
@@ -137,6 +134,13 @@ pub(super) fn component(
     }
 }
 
+pub(super) fn container(parts: Vec<Value>, accent: u32) -> String {
+    // Move the tree into the envelope instead of serializing it through json! again.
+    let mut payload = json!({"component":{"type":17, "accent_color":accent}});
+    payload["component"]["components"] = Value::Array(parts);
+    payload.to_string().replace('<', "\\u003c")
+}
+
 fn gallery(link: &Link, media: &[Media], origin: Option<&str>) -> Vec<Value> {
     media
         .iter()
@@ -181,7 +185,7 @@ fn byline(link: &Link, preview: &Preview, avatar: Option<&str>, text: Option<&st
     parts
 }
 
-fn display(content: String) -> Value {
+pub(super) fn display(content: String) -> Value {
     json!({"type":10, "content":content})
 }
 

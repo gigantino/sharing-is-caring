@@ -1,4 +1,8 @@
+pub mod github;
+#[cfg(test)]
+mod github_tests;
 mod shared;
+pub use github::GitHub;
 pub use shared::Share;
 
 pub const LINK_LIMIT: usize = 4096;
@@ -18,6 +22,7 @@ pub fn destination(path: &str, user_agent: &str) -> Option<String> {
 /// Only fields that change the upstream response belong in the cache key.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum Post {
+    GitHub(GitHub, String),
     Shared(Share, String),
     X(String),
     Instagram(String),
@@ -28,6 +33,7 @@ pub enum Post {
 impl Post {
     pub fn site(&self) -> &'static str {
         match self {
+            Self::GitHub(..) => "GitHub",
             Self::Shared(share, _) => share.site(),
             Self::X(_) => "X",
             Self::Instagram(_) => "Instagram",
@@ -103,6 +109,7 @@ impl Link {
         // Keep /sv/status/20 valid for an X account named "sv".
         if let Some((prefix, path)) = input.strip_prefix('/').and_then(|s| s.split_once('/'))
             && (prefix.len() == 2 || prefix.contains(','))
+            && prefix != "gh"
             && !path.starts_with("status/")
             && !path.starts_with("statuses/")
             && let Some(languages) = targets(prefix)
@@ -123,10 +130,11 @@ impl Link {
             .split_once('#')
             .map_or((rest, None), |(p, f)| (p, Some(f)));
         let (path, params) = rest.split_once('?').unwrap_or((rest, ""));
-        // The longest supported path is https://x.com/user/status/id/photo/1.
-        let mut parts = [""; 8];
+        // Keep the remaining GitHub file path in the last slot. Other
+        // platforms validate every component and reject embedded slashes.
+        let mut parts = [""; 9];
         let mut len = 0;
-        for part in path.trim_end_matches('/').split('/') {
+        for part in path.trim_end_matches('/').splitn(parts.len(), '/') {
             *parts.get_mut(len)? = part;
             len += 1;
         }
@@ -157,6 +165,8 @@ impl Link {
                 fragment,
             ),
             _ if !share => None,
+            ["gh", path @ ..] => github::link(path, params, fragment, true),
+            ["gist", path @ ..] => github::gist(path, params, fragment),
             ["x", id] => Self::x(&["status", id]),
             ["x", user, id] if !reserved_path(user) => Self::x(&[user, "status", id]),
             ["x", user, id, suffix] => {
@@ -210,6 +220,9 @@ impl Link {
         }
         let host = host.strip_prefix("www.").unwrap_or(host);
         match host {
+            "github.com" => github::link(path, params, fragment, false),
+            "raw.githubusercontent.com" => github::raw(path, params, fragment),
+            "gist.github.com" => github::gist(path, params, fragment),
             "x.com" | "twitter.com" | "mobile.twitter.com" | "mobile.x.com" | "fixupx.com"
             | "fixvx.com" | "vxtwitter.com" | "fxtwitter.com" => Self::x(path),
             "instagram.com" | "ddinstagram.com" | "uuinstagram.com" => {

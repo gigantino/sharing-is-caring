@@ -111,14 +111,11 @@ mod runtime {
         origin: &str,
         ctx: &Context,
     ) -> Translations {
-        use std::hash::{DefaultHasher, Hash, Hasher};
         let Some(request) = translation::Request::new(link, preview) else {
             return vec![];
         };
         // One cache read and write for the pair keeps both languages within the request budget.
-        let mut digest = DefaultHasher::new();
-        request.hash(&mut digest);
-        let key = format!("{origin}/translations/{:016x}", digest.finish());
+        let key = format!("{origin}/translations/{:016x}", digest(&request));
         let cache = Cache::open("translations-v1".into()).await;
         if let Ok(Some(mut response)) = cache.get(&key, false).await
             && let Ok(entry) = response.json::<Translations>().await
@@ -135,6 +132,13 @@ mod runtime {
         entry
     }
 
+    fn digest(key: &impl std::hash::Hash) -> u64 {
+        use std::hash::{DefaultHasher, Hasher};
+        let mut hasher = DefaultHasher::new();
+        key.hash(&mut hasher);
+        hasher.finish()
+    }
+
     fn redirect(target: &str) -> Result<Response> {
         let mut response = Response::empty()?.with_status(307);
         response.headers_mut().set("Location", target)?;
@@ -146,6 +150,8 @@ mod runtime {
             let extra = self.x.fxtwitter_counts;
             // Store just the post. Each link keeps its own timestamp, gallery selection and target.
             let key = match post {
+                // Include comment IDs, even though GitHub uses URL fragments.
+                Post::GitHub(..) => format!("{origin}/github/{:016x}", digest(post)),
                 Post::Shared(kind, id) => format!("{origin}{}", kind.path(id)),
                 Post::X(id) => format!("{origin}/x/{id}?extra={extra}"),
                 Post::YouTube(id) => format!("{origin}/{id}"),

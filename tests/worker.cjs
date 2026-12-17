@@ -463,7 +463,7 @@ test('the README and API examples shorten and redirect without provider requests
   for (const [, input, path] of readme.matchAll(/^\| `(https:\/\/[^`]+)` \| \[.*?\]\(https:\/\/sharing\.sh(\/[^)]+)\)/gm)) {
     examples.push([input, path])
   }
-  assert.equal(examples.length, 9)
+  assert.equal(examples.length, 11)
   for (const [body, path] of examples) {
     const response = await request('/link', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body })
     assert.equal(response.status, 200)
@@ -705,7 +705,8 @@ test('the service worker resolves new navigation URLs locally with the same targ
     '/x/20', '/x/jack/20', '/sv,es/x.com/jack/status/20?s=19', '/x/sam/123/v1',
     '/sv/jNQXAC9IVRw?t=5', '/https://youtu.be/jNQXAC9IVRw?si=a&t=1m5s',
     '/b/bsky.app/3n4dna47nzk2g', '/p/CmUv48DLvxd?i=2',
-    '/www.instagram.com/reel/Dg4LBFxBQFx/?cnvx=discard'
+    '/www.instagram.com/reel/Dg4LBFxBQFx/?cnvx=discard',
+    '/gh/anomalyco/thorn/b/dev/cli/ui.blood?L21-L23', '/github.com/o/r/pull/42?issuecomment-76'
   ]) {
     const local = await open(path)
     const remote = await edge(path, { headers: { 'User-Agent': 'Mozilla' } })
@@ -838,4 +839,175 @@ test('unavailable shares fall back to the original without following a sign-in r
   assert.equal(response.status, 307)
   assert.equal(response.headers.get('Location'), 'https://private.demo.chatgpt.site/')
   assert.equal(response.headers.get('Cache-Control'), 'no-store')
+})
+
+test('GitHub selections survive editing and shortening in the browser', async t => {
+  serveBrowserParser(t)
+  const { githubInput, linkLanguages, selectLines, shareLink } = await import('../assets/share.js')
+  const origin = 'https://sharing.sh'
+  const file = 'https://github.com/anomalyco/thorn/blob/dev/cli%2Fui.blood'
+  const short = origin + '/gh/anomalyco/thorn/b/dev/cli/ui.blood'
+  const selected = selectLines(file, origin, 21, 23)
+  assert.equal(selected, file + '#L21-L23')
+  assert.deepEqual(githubInput(selected, origin), { file: true, from: '21', to: '23' })
+  assert.equal(await shareLink(selected, origin), short + '?L21-L23')
+  assert.equal(await shareLink(short + '?L21-L23', origin, []), short + '?L21-L23')
+  assert.deepEqual(linkLanguages(short, origin), [])
+  assert.equal(selectLines(short + '?L21-L23', origin, 3), short + '?L3')
+  assert.equal(selectLines(short + '?plain=1&L21-L23', origin), short + '?plain=1')
+  assert.equal(githubInput('https://github.com/o/r/pull/42', origin).file, false)
+  assert.equal(githubInput(origin + '/x/20', origin), undefined)
+})
+
+test('one bounded source fetch feeds Discord selections, Slack and the full file', async t => {
+  const calls = []
+  const request = worker(t, req => {
+    calls.push([req.url, req.headers.get('range')])
+    return new Response('\uFEFFnamespace sample;\r\n\r\nfn hello() {\r\n    print("</script>");\r\n}\r\n', { status: 206 })
+  })
+  const file = '/gh/test/repo/b/dev/cli/my_file.blood'
+  const relative = file + '?L3-L5'
+  const target = 'https://github.com/test/repo/blob/dev/cli/my_file.blood#L3-L5'
+  const link = await request('/link', { method: 'POST', body: target })
+  assert.equal(await link.text(), relative)
+  const browser = await request(relative, { headers: { 'User-Agent': 'Mozilla' } })
+  assert.equal(browser.status, 307)
+  assert.equal(browser.headers.get('Location'), target)
+  assert.equal(browser.headers.get('Content-Length') ?? '0', '0')
+  assert.deepEqual(calls, [])
+  const html = await (await request('/github.com/test/repo/blob/dev/cli%2Fmy_file.blood?L3-L5')).text()
+  const [header, code, footer] = discord(html)
+  assert.ok(header.content.includes('[cli/my_file.blood](' + target + ')'))
+  assert.equal(code.content, '```rust\nfn hello() {\n    print("</script>");\n}\n```')
+  assert.equal(footer.content, '-# Blood · Lines 3–5 of 5')
+  assert.equal(html.split('</script>').length, 2)
+  assert.doesNotMatch(html, /og:image|namespace sample/)
+  const slack = await (await request(file + '?L1', slackbot)).text()
+  assert.match(slack, /twitter:description" content="namespace sample;"/)
+  assert.doesNotMatch(slack, /hello|discord:component-embed/)
+  const full = discord(await (await request('/sv' + file)).text())
+  assert.match(full[1].content, /namespace sample;/)
+  assert.deepEqual(calls, [['https://raw.githubusercontent.com/test/repo/dev/cli/my_file.blood', 'bytes=0-131072']])
+})
+
+test('GitHub file cards handle nested fences, binary files and ignored Range requests', async t => {
+  const request = worker(t, req => {
+    const name = new URL(req.url).pathname.split('/').pop()
+    if (name === 'image.png') {
+      assert.equal(req.headers.get('range'), 'bytes=0-15')
+      return new Response(Uint8Array.from([137,80,78,71,13,10,26,10]))
+    }
+    if (name === 'bad.bin') return new Response('private\0bytes')
+    if (name === 'README.md') return new Response('# Project\n```js\nhello()\n```\n')
+    return new Response('line\n'.repeat(27000) + 'outside range')
+  })
+  const parts = async file => discord(await (await request('/gh/example/test/b/main/' + file)).text())
+  assert.equal((await parts('image.png'))[1].items[0].media.url, 'https://raw.githubusercontent.com/example/test/main/image.png')
+  assert.equal((await parts('bad.bin'))[1].content, 'Binary file')
+  assert.doesNotMatch((await parts('README.md'))[1].content, /```/)
+  const big = await parts('big.c?L27001')
+  assert.match(big.at(-1).content, /Open line 27001 on GitHub/)
+  assert.equal(big.length, 2)
+})
+
+test('GitHub PR summaries, comments, reviews and file links show distinct content', async t => {
+  const routes = []
+  const user = { login: 'user-name', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4' }
+  const base = 'https://github.com/org/my_repo/pull/42'
+  const patch = '@@ -10,2 +10,2 @@ fn a\n-if (old)\n+if (new)\n {}'
+  const request = worker(t, req => {
+    const { hostname, pathname } = new URL(req.url)
+    routes.push(pathname)
+    if (hostname === 'patch-diff.githubusercontent.com') {
+      assert.equal(pathname, '/raw/org/my_repo/pull/42.diff')
+      return new Response('diff --git a/foo.rs b/foo.rs\n' + patch)
+    }
+    assert.equal(hostname, 'api.github.com')
+    assert.equal(req.headers.get('accept'), 'application/vnd.github.text+json')
+    if (pathname.endsWith('/issues/comments/42')) return Response.json({
+      html_url: base + '#issuecomment-42', user, body: 'A reply'
+    })
+    if (pathname.endsWith('/pulls/comments/23')) return Response.json({
+      html_url: base + '#discussion_r23', user, body: 'A review', path: 'foo.rs', line: 10, diff_hunk: patch
+    })
+    if (pathname.endsWith('/reviews/33')) return Response.json({
+      html_url: base + '#pullrequestreview-33', state: 'APPROVED', user, body: 'Ship it'
+    })
+    return Response.json({
+      title: 'Fix [the_name] 👋', body_text: 'Summary\n\n#123 is fixed', merged: true, state: 'closed', user,
+      additions: 31, deletions: 1, changed_files: 1, comments: 1, review_comments: 4
+    })
+  })
+  const parts = async suffix => discord(await (await request('/gh/org/my_repo/pr/42' + suffix)).text())
+  const [header, summary, footer] = await parts('')
+  const content = header.components[0].content
+  assert.ok(content.includes('[org/my_repo](https://github.com/org/my_repo)'))
+  assert.ok(content.includes('[Pull request #42](' + base + ')'))
+  assert.match(content, /Merged · @user-name/)
+  assert.ok(summary.content.includes('123 is fixed') && !summary.content.includes('Summary'))
+  assert.equal(footer.content, '-# +31 −1 · 1 file · 5 comments · [Diff](' + base + '/files)')
+  assert.equal((await parts('?issuecomment-42'))[1].content, 'A reply')
+  const review = await parts('/files?discussion_r23')
+  assert.equal(review[1].content, 'A review')
+  assert.match(review[2].content, /```diff\n-if \(old\)\n\+if \(new\)/)
+  assert.match((await parts('?pullrequestreview-33'))[0].components[0].content, /Approved/)
+  const files = await parts('/files')
+  assert.equal(files[2].content, '-# +1 −1')
+  assert.match(files[1].content, /```diff/)
+  assert.equal(routes.length, 5)
+  const unrelated = await request('/gh/org/my_repo/pr/45?issuecomment-42')
+  assert.equal(unrelated.status, 307)
+})
+
+test('GitHub API fallback uses the public page and follows only numeric repository moves', async t => {
+  const calls = []
+  const request = worker(t, req => {
+    const { hostname, pathname } = new URL(req.url)
+    calls.push(hostname + pathname)
+    if (hostname === 'github.com') return new Response(
+      '<meta property="og:title" content="Fast &amp; small · Issue #2 · o/r">' +
+      '<meta property="og:description" content="Details &amp; context">')
+    if (pathname.endsWith('/issues/2')) return new Response('', { status: 429 })
+    if (pathname.startsWith('/repositories/')) return Response.json({ title: 'After move', state: 'open' })
+    const url = pathname.endsWith('/issues/1') ? 'https://api.github.com/repositories/15/issues/1' : 'https://example.org/other'
+    return Response.json({ message: 'Moved Permanently', url }, { status: 301 })
+  })
+  const moved = discord(await (await request('/gh/o/r/i/1')).text())
+  assert.match(moved[0].content, /After move/)
+  const limited = discord(await (await request('/gh/o/r/i/2')).text())
+  assert.match(limited[0].content, /Fast & small/)
+  assert.equal(limited[1].content, 'Details & context')
+  assert.equal((await request('/gh/o/r/i/3')).status, 307)
+  assert.deepEqual(calls, ['api.github.com/repos/o/r/issues/1', 'api.github.com/repositories/15/issues/1',
+    'api.github.com/repos/o/r/issues/2', 'github.com/o/r/issues/2', 'api.github.com/repos/o/r/issues/3'])
+})
+
+test('public GitHub pages use their own content and omit private Gists', async t => {
+  const data = {
+    '/users/ada': { login: 'ada', name: 'Ada', bio: 'Compiler engineer', public_repos: 2 },
+    '/repos/ada/test': { full_name: 'ada/test', description: 'Tiny compiler', stargazers_count: 21, forks_count: 1 },
+    '/repos/ada/test/contents/src': [{ name: 'lib.rs', type: 'file' }, { name: 'tests', type: 'dir' }],
+    '/repos/ada/test/releases/tags/v1': { name: 'Stable', tag_name: 'v1', body_text: 'First stable release' },
+    '/repos/ada/test/commits/abc1234': { sha: 'abc1234', commit: {message:'Fix a typo'}, stats: { additions:1, deletions:1 } },
+    '/repos/ada/test/compare/a...b': { total_commits: 2 },
+    '/gists/123abc': { public: true, owner: { login: 'ada' }, files: { 'lib.rs': {content:'zero\none\ntwo'} } },
+    '/gists/123def': { public: false, owner: { login: 'ada' }, files: { 'lib.rs': {content:'hidden'} } }
+  }
+  const request = worker(t, req => {
+    const url = new URL(req.url)
+    assert.equal(url.hostname, 'api.github.com')
+    assert.ok(Object.hasOwn(data, url.pathname), url.pathname)
+    return Response.json(data[url.pathname])
+  })
+  for (const [path, expected] of [
+    ['/gh/ada', '2 public repos'], ['/gh/ada/test', '21 stars · 1 fork'],
+    ['/gh/ada/test/tree/main/src', 'lib.rs\ntests/'], ['/gh/ada/test/releases/tag/v1', 'First stable release'],
+    ['/gh/ada/test/c/abc1234', 'Fix a typo'], ['/gh/ada/test/compare/a...b', '2 commits'],
+    ['/gist/ada/123abc?file-lib-rs-L2', '```rust\none\n```']
+  ]) {
+    const parts = discord(await (await request(path)).text())
+    assert.ok(parts.some(p => p.content.includes(expected)), path)
+  }
+  assert.equal((await request('/gist/ada/123def')).status, 307)
+  assert.equal((await request('/gist/someone/123abc')).status, 307)
 })

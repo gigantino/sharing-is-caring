@@ -286,3 +286,43 @@ async fn homepage_keeps_agent_links_in_the_head() {
     }
     assert!(content.contains("github.com/notes-supply/sharing-is-caring"));
 }
+
+#[tokio::test]
+async fn github_clicks_skip_lookups_and_cache_by_source_revision() {
+    use providers::github::{Code, Details};
+    let app = Arc::new(App::new(None));
+    let path = "/github.com/org/repo/blob/dev/src%2Flib.rs?L2";
+    let post = Link::parse(path).unwrap().post;
+    let response = get_path(&app, path, "Mozilla").await;
+    assert_eq!(
+        response.headers()[header::LOCATION],
+        "https://github.com/org/repo/blob/dev/src/lib.rs#L2"
+    );
+    assert!(!app.cache.contains_key(&post));
+    let preview = Arc::new(Preview {
+        title: "src/lib.rs".into(),
+        github: Some(Box::new(Details {
+            repo: "org/repo".into(),
+            context: "dev".into(),
+            code: Some(Code::Source {
+                text: "first\nsecond\n".into(),
+                total: Some(2),
+            }),
+            ..Details::default()
+        })),
+        ..Preview::default()
+    });
+    let pinned = Link::parse(&format!("/gh/org/repo/b/{}/src/lib.rs", "a".repeat(40))).unwrap();
+    assert_eq!(preview_ttl(&pinned.post, Some(&preview)), 3600);
+    assert_eq!(preview_ttl(&pinned.post, None), 15);
+    assert_eq!(preview_ttl(&post, Some(&preview)), 300);
+    app.cache.insert(post, Some(preview)).await;
+    for (path, expected, other) in [
+        (path, "second", "first"),
+        ("/gh/org/repo/b/dev/src/lib.rs?L1", "first", "second"),
+    ] {
+        let html = body(get_path(&app, path, "Discordbot").await).await;
+        assert!(html.contains(expected));
+        assert!(!html.contains(other));
+    }
+}

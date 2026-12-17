@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sharing is Caring | Link previews for Discord, Slack and Telegram</title>
-  <meta name="description" content="Make short links for public posts on X, Instagram, YouTube, Bluesky, Claude and ChatGPT. Show previews in Discord, Slack and Telegram. Each link opens the original post.">
+  <meta name="description" content="Make short links for public posts on X, Instagram, YouTube, Bluesky, GitHub, Claude and ChatGPT. Show previews in Discord, Slack and Telegram. Each link opens the original post.">
   <link rel="canonical" href="https://sharing.sh/">
   <link rel="icon" href="/icon.png" sizes="512x512" type="image/png">
   <link rel="apple-touch-icon" href="/icon.png">
@@ -15,14 +15,14 @@
   <meta property="og:site_name" content="Sharing is Caring">
   <meta property="og:url" content="https://sharing.sh/">
   <meta property="og:title" content="Sharing is Caring">
-  <meta property="og:description" content="Share X, Instagram, YouTube, Bluesky, Claude and ChatGPT posts with previews in Discord, Slack and Telegram.">
+  <meta property="og:description" content="Share X, Instagram, YouTube, Bluesky, GitHub, Claude and ChatGPT posts with previews in Discord, Slack and Telegram.">
   <meta property="og:image" content="https://sharing.sh/social.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Sharing is Caring. Link previews for Discord, Slack and Telegram.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Sharing is Caring">
-  <meta name="twitter:description" content="Share X, Instagram, YouTube, Bluesky, Claude and ChatGPT posts with previews in Discord, Slack and Telegram.">
+  <meta name="twitter:description" content="Share X, Instagram, YouTube, Bluesky, GitHub, Claude and ChatGPT posts with previews in Discord, Slack and Telegram.">
   <meta name="twitter:image" content="https://sharing.sh/social.png">
   <meta name="twitter:image:alt" content="Sharing is Caring. Link previews for Discord, Slack and Telegram.">
   <script type="application/ld+json">
@@ -41,7 +41,7 @@
           "name": "Sharing is Caring",
           "url": "https://sharing.sh/",
           "isPartOf": { "@id": "https://sharing.sh/#site" },
-          "description": "Make short links that show previews of public posts on X, Instagram, YouTube, Bluesky, Claude and ChatGPT in chat apps.",
+          "description": "Make short links that show previews of public posts on X, Instagram, YouTube, Bluesky, GitHub, Claude and ChatGPT in chat apps.",
           "applicationCategory": "UtilitiesApplication",
           "operatingSystem": "Any",
           "image": "https://sharing.sh/social.png",
@@ -64,20 +64,21 @@
     img { height: auto; width: clamp(112px, 30vw, 154px); display: block; margin: auto }
     h1 { font-size: clamp(2rem, 8.5vw, 4.1rem); line-height: 1.12; letter-spacing: -.066em; font-weight: 850; margin: 16px 0 }
     p { margin: auto; font-size: 1.1rem; color: var(--muted); text-wrap: balance }
-    form { margin: 36px 0 15px; display: flex; padding: 7px; gap: 8px; align-items: center; border: 2px solid var(--ink); border-radius: 20px; box-shadow: 0 5px var(--ink); background: white }
+    main > form { margin: 36px 0 15px; display: flex; padding: 7px; gap: 8px; align-items: center; border: 2px solid var(--ink); border-radius: 20px; box-shadow: 0 5px var(--ink); background: white }
     input, button { font: inherit; color: inherit; min-width: 0; border: none; background: none }
     input { flex: 1; width: 100%; padding: 12px; font-size: 1.05rem }
     input::placeholder { color: #777890 }
     input:focus { outline: none }
-    form:focus-within { outline: 4px solid #c3bdff; outline-offset: 5px }
+    main > form:focus-within { outline: 4px solid #c3bdff; outline-offset: 5px }
     button { display: inline-flex; cursor: pointer; align-items: center; justify-content: center; gap: 8px; font-weight: 650; border-radius: 12px }
     button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px }
     button[type=submit] { background: var(--violet); padding: 14px 22px; color: white; white-space: nowrap }
     button[type=submit]:hover { background: #4034be }
     svg { width: 1.1em; height: 1.1em; flex: none }
-    .tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 4px }
-    #translate { font-size: .92rem; padding: 8px; color: var(--muted); white-space: nowrap }
-    #translate:hover, #translate.active { background: #e4e6ff; color: #4034be }
+    .tools { min-height: 38px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 4px }
+    button[hidden] { display: none }
+    #translate, #lines { font-size: .92rem; padding: 8px; color: var(--muted); white-space: nowrap }
+    #lines:hover, #translate:hover, #translate.active { background: #e4e6ff; color: #4034be }
     #translate .arrow { width: .85em }
     dialog { color: var(--ink); width: min(390px, 94vw); text-align: left; padding: 24px; border: 2px solid; border-radius: 20px; box-shadow: 0 5px var(--ink) }
     dialog::backdrop { background: #16153855 }
@@ -88,7 +89,11 @@
     dialog select:disabled { opacity: .5 }
     dialog footer { margin-top: 24px; display: flex; justify-content: space-between }
     dialog button { padding: 10px 14px; color: var(--violet) }
-    #apply { background: var(--violet); color: white; min-width: 90px }
+    #range .fields { display: flex; gap: 12px }
+    #range label { flex: 1; min-width: 0; margin: 0 }
+    #range input { display: block; margin-top: 4px; font-size: 1rem; border: 1px solid #acacca; border-radius: 10px }
+    #range input:focus { outline: 3px solid #c3bdff }
+    #range button[type=submit], #apply { background: var(--violet); color: white; min-width: 90px }
     output { display: block; min-height: 1lh; font-size: .92rem; color: var(--violet); font-weight: 600 }
     output.error { color: #a42c46 }
     .examples { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 6px; color: var(--muted); margin: 6px auto 0; font-size: .9rem }
@@ -105,11 +110,14 @@
     }
     @media (max-width: 560px) {
       p { font-size: 1rem }
-      form { flex-direction: column; align-items: stretch; margin-top: 28px }
+      main > form { flex-direction: column; align-items: stretch; margin-top: 28px }
       .examples { gap: 0 2px }
       .examples span { width: 100% }
       .examples button { padding: 10px 6px; font-size: .84rem }
-      .tools { flex-direction: column; gap: 0 }
+      .tools { flex-direction: column; gap: 0; min-height: 60px; justify-content: flex-end }
+    }
+    @media (max-width: 445px) {
+      .examples { max-width: 280px }
     }
   </style>
 </head>
@@ -117,7 +125,7 @@
   <main>
     <img src="/icon.svg" width="170" height="116" alt="">
     <h1>Sharing is Caring</h1>
-    <p>Paste a post from X, Instagram, YouTube or Bluesky, a Claude Artifact or a ChatGPT Site. Copy the short link into Discord, Slack or Telegram.</p>
+    <p>Paste a post, GitHub link, Claude Artifact or ChatGPT Site. Copy the short link into Discord, Slack or Telegram.</p>
     <form>
       <input type="text" inputmode="url" aria-label="Post URL" placeholder="Paste a public link" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="4096" required>
       <button type="submit">
@@ -131,6 +139,10 @@
         <span>Translate preview</span>
         <svg class="arrow" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m2 4 4 4 4-4"/></svg>
       </button>
+      <button id="lines" type="button" aria-haspopup="dialog" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7l-5 5 5 5m10-10 5 5-5 5m-3-13-4 16"/></svg>
+        <span>Choose lines</span>
+      </button>
       <output role="status" aria-atomic="true"></output>
     </div>
     <dialog aria-labelledby="dialog-title" closedby="any">
@@ -142,6 +154,20 @@
         <button id="reset" type="button">Use original</button>
         <button id="apply" type="button">Done</button>
       </footer>
+    </dialog>
+    <dialog id="range" aria-labelledby="range-title" closedby="any">
+      <form method="dialog">
+        <h2 id="range-title">Choose lines</h2>
+        <p>Leave the end blank for one line. The link opens your full selection on GitHub, even if only part fits in chat.</p>
+        <div class="fields">
+          <label>From line<input id="start" type="number" inputmode="numeric" min="1" max="4294967295" required autofocus></label>
+          <label>To line<input id="end" type="number" inputmode="numeric" min="1" max="4294967295"></label>
+        </div>
+        <footer>
+          <button type="button" id="clear-lines">Clear selection</button>
+          <button type="submit">Done</button>
+        </footer>
+      </form>
     </dialog>
     <div class="examples">
       <span>Try an example</span>
@@ -156,6 +182,9 @@
       </button>
       <button data-link="https://bsky.app/profile/bsky.app/post/3n4dna47nzk2g">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 11C9 5 1-1 1 5c0 8 1 9 7 8-10 2 1 15 4 3 3 12 14-1 4-3 6 1 7 0 7-8 0-6-8 0-11 6Z"/></svg>Bluesky
+      </button>
+      <button data-link="https://github.com/anomalyco/thorn/blob/dev/cli/ui.blood#L21-L23">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7l-5 5 5 5m10-10 5 5-5 5m-3-13-4 16"/></svg>GitHub
       </button>
     </div>
     <p class="shortcut">
@@ -172,7 +201,7 @@
     </a>
   </main>
   <script type="module">
-    import { linkLanguages, registerShareTool, shareLink } from '/share.js?v=4'
+    import { githubInput, linkLanguages, registerShareTool, selectLines, shareLink } from '/share.js?v=5'
 
     const field = document.querySelector('input')
     const status = document.querySelector('output')
@@ -257,18 +286,47 @@
     }
     document.querySelector('#apply').onclick = () => apply([first.value, second.value].filter(Boolean))
     document.querySelector('#reset').onclick = () => apply([])
-    field.oninput = () => {
+    const lines = document.querySelector('#lines')
+    const range = document.querySelector('#range')
+    const start = document.querySelector('#start')
+    const end = document.querySelector('#end')
+    function updateInput() {
       report()
-      if (field.value.trim().startsWith(location.origin + '/')) {
+      const github = githubInput(field.value, location.origin)
+      translate.hidden = !!github
+      lines.hidden = !github?.file
+      if (github) {
+        selectLanguages([])
+        const { from, to } = github
+        lines.querySelector('span').textContent = !from ? 'Choose lines' : to ? 'Lines ' + from + '–' + to : 'Line ' + from
+      } else if (field.value.trim().startsWith(location.origin + '/')) {
         selectLanguages(linkLanguages(field.value, location.origin))
       }
     }
+    lines.onclick = () => {
+      const { from, to } = githubInput(field.value, location.origin)
+      start.value = from || ''
+      end.value = to || ''
+      end.min = from || '1'
+      range.showModal()
+    }
+    start.oninput = () => { end.min = start.value || '1' }
+    function chooseLines(from, to) {
+      field.value = selectLines(field.value, location.origin, from, to)
+      updateInput()
+    }
+    range.querySelector('form').onsubmit = () => chooseLines(start.valueAsNumber, end.valueAsNumber)
+    document.querySelector('#clear-lines').onclick = () => {
+      chooseLines()
+      range.close()
+    }
+    field.oninput = updateInput
     document.querySelectorAll('[data-link]').forEach(button => {
       button.onclick = () => {
         field.value = button.dataset.link
         field.focus()
         field.select()
-        report()
+        updateInput()
       }
     })
     document.querySelector('form').onsubmit = async event => {
@@ -281,6 +339,7 @@
         if (field.value.trim() !== raw || languages !== selection) return
         if (!link) return report('Use a supported public link.', true)
         field.value = link
+        updateInput()
         try {
           await navigator.clipboard.writeText(field.value)
           report('Link copied.')

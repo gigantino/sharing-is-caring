@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 def verify():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--local", action="store_true", help="use the loopback Worker from Spelter dev")
-    parser.add_argument("--previews", action="store_true", help="check X and YouTube previews")
+    parser.add_argument("--previews", action="store_true", help="check GitHub, X and YouTube previews")
     options = parser.parse_args()
     if options.local:
         url = urlsplit(os.environ["SPELTER_URL"])
@@ -40,6 +40,10 @@ def verify():
     check("/healthz", 200, expected=b"ok\n")
     check("/x.com/jack/status/20?ref=discard", 307, location="https://x.com/jack/status/20")
     check("/link", 200, body="https://youtu.be/jNQXAC9IVRw?si=discard&t=5", expected=b"/jNQXAC9IVRw?t=5")
+    code = "/gh/anomalyco/thorn/b/dev/cli/ui.blood?L21-L23"
+    check("/link", 200, body="https://github.com/anomalyco/thorn/blob/dev/cli%2Fui.blood#L21-L23",
+          expected=code.encode())
+    check(code, 307, location="https://github.com/anomalyco/thorn/blob/dev/cli/ui.blood#L21-L23")
     check("/languages.txt", 200, mime="text/plain")
     check("/link", 200, body="/sv,es/https://x.com/jack/status/20?s=19", expected=b"/sv,es/x/jack/20")
     check("/sv,es/x/jack/20", 307, location="https://x.com/jack/status/20")
@@ -62,12 +66,16 @@ def verify():
                 or b"discord:component-embed" in page):
             raise SystemExit("/x/jack/20 has the wrong Slack preview")
         for agent in ("Discordbot/2.0", slack):
+            page = check(code, 200, agent=agent, mime="text/html")
+            if (b"cli/ui.blood" not in page or "Lines 21–23".encode() not in page
+                    or (b"discord:component-embed" in page) != (agent == "Discordbot/2.0")):
+                raise SystemExit(f"{agent} preview lost the GitHub selection")
             page = check("/jNQXAC9IVRw?t=5", 200, agent=agent, mime="text/html")
             if b'property="og:video:url" content="https://www.youtube.com/embed/jNQXAC9IVRw?start=5"' not in page:
                 raise SystemExit(f"{agent} preview has no timestamped YouTube player URL")
             if b"discord:component-embed" in page:
                 raise SystemExit("YouTube preview contains a gallery instead of the player")
-        print("Verified the X preview, browser redirect and YouTube player metadata for Discord and Slack.")
+        print("Verified the GitHub selection, X preview, browser redirect and YouTube player metadata for Discord and Slack.")
     client.close()
 
 

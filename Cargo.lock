@@ -1943,10 +1943,12 @@ dependencies = [
  "html-escape",
  "linkify",
  "moka",
+ "percent-encoding",
  "reqwest",
  "scraper",
  "serde",
  "serde_json",
+ "sha2",
  "sharing-links",
  "spelter-cloudflare",
  "spelter-worker",
@@ -1962,6 +1964,7 @@ name = "sharing-links"
 version = "0.1.0"
 dependencies = [
  "form_urlencoded",
+ "percent-encoding",
  "wasm-bindgen",
 ]
 

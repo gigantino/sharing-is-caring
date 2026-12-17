@@ -64,6 +64,13 @@ impl Crawler {
 
 pub fn preview_ttl(post: &link::Post, preview: Option<&providers::Preview>) -> u64 {
     let Some(preview) = preview else { return 15 };
+    if let link::Post::GitHub(link::GitHub::File | link::GitHub::Commit, path) = post
+        && let Some(rev) = path.split('/').nth(3)
+        && rev.len() == 40
+        && rev.bytes().all(|c| c.is_ascii_hexdigit())
+    {
+        return 3600;
+    }
     // A slow watch page can leave a playable oEmbed card with no counts.
     if matches!(post, link::Post::YouTube(_))
         && preview.counts.views.is_none()

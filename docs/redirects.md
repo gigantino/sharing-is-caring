@@ -14,7 +14,7 @@ YouTube usually redirects phone browsers from `www.youtube.com` to `m.youtube.co
 
 The service worker handles GET navigations on the share origin. It leaves the homepage, API requests and Instagram media requests alone. If the parser is missing or can't handle a link, the server takes over. Chat crawlers get uncached responses, including when a failed lookup falls back to a redirect.
 
-The trade-off is an earlier download of the same parser the builder uses to shorten links, about 27 KiB gzipped. With Data Saver enabled it waits until you shorten a link. The service worker stores the parser only. The browser manages its own HTTP cache and history. Clearing site data removes local routing. The standalone server uses the HTTP cache and server paths.
+The trade-off is an earlier download of the same parser the builder uses to shorten links, about 33 KiB gzipped. With Data Saver enabled it waits until you shorten a link. The service worker stores the parser only. The browser manages its own HTTP cache and history. Clearing site data removes local routing. The standalone server uses the HTTP cache and server paths.
 
 ## Measuring the redirect
 

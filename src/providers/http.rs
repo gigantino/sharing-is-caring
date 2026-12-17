@@ -33,31 +33,104 @@ pub async fn get(client: &Client, url: Url) -> Result<String> {
     get_for(client, url, 3000).await
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub async fn get_for(client: &Client, url: Url, ms: u32) -> Result<String> {
-    let user_agent = agent(&url);
-    let mut response = client
-        .get(url)
-        .header("User-Agent", user_agent)
-        .timeout(std::time::Duration::from_millis(ms.into()))
-        .send()
-        .await
-        .map_err(|_| "request failed")?;
-    if !response.status().is_success() {
-        return Err(response.status().canonical_reason().unwrap_or("HTTP error"));
+    let bytes = request(client, url, ms, Read::Full(BODY_LIMIT)).await?;
+    String::from_utf8(bytes).map_err(|_| "invalid response")
+}
+
+pub(super) async fn github_json(client: &Client, url: Url) -> Result<serde_json::Value> {
+    async fn get(client: &Client, url: Url) -> Result<serde_json::Value> {
+        let data = request(client, url, 2500, Read::GitHub).await?;
+        serde_json::from_slice(&data).map_err(|_| "invalid JSON")
     }
+    let data = get(client, url).await?;
+    // A renamed repository returns a 301 with its stable numeric API URL.
+    // Follow at most one move and only within GitHub's repository API.
+    if data["message"] == "Moved Permanently" {
+        let target = data["url"]
+            .as_str()
+            .filter(|s| {
+                s.strip_prefix("https://api.github.com/repositories/")
+                    .and_then(|path| path.split('/').next())
+                    .is_some_and(|id| id.parse::<u64>().is_ok())
+            })
+            .ok_or("unexpected GitHub redirect")?;
+        return get(client, Url::parse(target).map_err(|_| "invalid redirect")?).await;
+    }
+    Ok(data)
+}
+
+pub(super) async fn prefix(client: &Client, url: Url, bytes: usize) -> Result<Vec<u8>> {
+    request(client, url, 3000, Read::Prefix(bytes)).await
+}
+
+#[derive(Clone, Copy)]
+enum Read {
+    GitHub,
+    Full(usize),
+    Prefix(usize),
+}
+
+impl Read {
+    fn header(self) -> Option<(&'static str, String)> {
+        match self {
+            Self::Prefix(n) => Some(("Range", format!("bytes=0-{}", n - 1))),
+            Self::GitHub => Some(("Accept", "application/vnd.github.text+json".into())),
+            _ => None,
+        }
+    }
+
+    // Some upstreams ignore Range. Drop the stream as soon as the requested
+    // prefix is available, but never accept a partial API response.
+    fn append(self, bytes: &mut Vec<u8>, chunk: &[u8]) -> Result<bool> {
+        match self {
+            Self::Prefix(n) => {
+                bytes.extend_from_slice(&chunk[..chunk.len().min(n - bytes.len())]);
+                Ok(bytes.len() == n)
+            }
+            Self::GitHub => Self::Full(512 * 1024).append(bytes, chunk),
+            Self::Full(n) if chunk.len() > n - bytes.len() => Err("response too large"),
+            Self::Full(_) => {
+                bytes.extend_from_slice(chunk);
+                Ok(false)
+            }
+        }
+    }
+}
+
+fn status(code: u16, read: Read) -> Result<()> {
+    match code {
+        200..=299 => Ok(()),
+        403 | 429 => Err("rate limited"),
+        301 if matches!(read, Read::GitHub) => Ok(()),
+        _ => Err("HTTP error"),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn request(client: &Client, url: Url, ms: u32, read: Read) -> Result<Vec<u8>> {
+    let agent = agent(&url);
+    let header = read.header();
+    let mut request = client
+        .get(url)
+        .header("User-Agent", agent)
+        .timeout(std::time::Duration::from_millis(ms.into()));
+    if let Some((name, value)) = header {
+        request = request.header(name, value);
+    }
+    let mut response = request.send().await.map_err(|_| "request failed")?;
+    status(response.status().as_u16(), read)?;
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| "read failed")? {
-        if body.len() + chunk.len() > BODY_LIMIT {
-            return Err("response too large");
+        if read.append(&mut body, &chunk)? {
+            break;
         }
-        body.extend_from_slice(&chunk);
     }
-    String::from_utf8(body).map_err(|_| "invalid response")
+    Ok(body)
 }
 
 #[cfg(target_arch = "wasm32")]
-pub async fn get_for(client: &Client, url: Url, ms: u32) -> Result<String> {
+async fn request(client: &Client, url: Url, ms: u32, read: Read) -> Result<Vec<u8>> {
     use worker::{Date, Fetch, Request, RequestInit, RequestRedirect, web_sys};
     let remaining = client.deadline.saturating_sub(Date::now().as_millis());
     if remaining == 0 {
@@ -69,33 +142,45 @@ pub async fn get_for(client: &Client, url: Url, ms: u32) -> Result<String> {
     init.headers
         .set("User-Agent", agent(&url))
         .map_err(|_| "header")?;
+    if let Some((name, value)) = read.header() {
+        init.headers.set(name, &value).map_err(|_| "header")?;
+    }
     let request = Request::new_with_init(url.as_str(), &init).map_err(|_| "request")?;
     let mut response = Fetch::Request(request)
         .send_with_signal(&signal)
         .await
         .map_err(|_| "request failed")?;
-    if !(200..300).contains(&response.status_code()) {
-        return Err("HTTP error");
-    }
+    status(response.status_code(), read)?;
     let stream = response.stream().map_err(|_| "missing response")?;
-    read_text(stream, BODY_LIMIT)
-        .await
-        .map_err(|_| "invalid response")
+    read_stream(stream, read).await.map_err(|status| {
+        if status == 413 {
+            "response too large"
+        } else {
+            "invalid response"
+        }
+    })
 }
 
 #[cfg(target_arch = "wasm32")]
-pub(crate) async fn read_text(
+async fn read_stream(
     mut stream: worker::ByteStream,
-    limit: usize,
-) -> std::result::Result<String, u16> {
+    read: Read,
+) -> std::result::Result<Vec<u8>, u16> {
     use futures_util::StreamExt;
     let mut bytes = Vec::new();
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.map_err(|_| 400u16)?;
-        if bytes.len() + chunk.len() > limit {
-            return Err(413);
+        if read.append(&mut bytes, &chunk).map_err(|_| 413u16)? {
+            break;
         }
-        bytes.extend_from_slice(&chunk);
     }
-    String::from_utf8(bytes).map_err(|_| 400)
+    Ok(bytes)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) async fn read_text(
+    stream: worker::ByteStream,
+    limit: usize,
+) -> std::result::Result<String, u16> {
+    String::from_utf8(read_stream(stream, Read::Full(limit)).await?).map_err(|_| 400)
 }

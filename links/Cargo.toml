@@ -14,4 +14,5 @@ browser = ["dep:wasm-bindgen"]
 
 [dependencies]
 form_urlencoded = "1"
+percent-encoding = "2"
 wasm-bindgen = { version = "0.2", optional = true }

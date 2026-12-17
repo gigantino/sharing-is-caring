@@ -56,6 +56,18 @@ impl App {
                 .expect("HTTP client"),
             cache: Cache::builder()
                 .max_capacity(1024)
+                // A 128 KiB source file should not cost the same as a caption.
+                .weigher(|_: &Post, entry: &Entry| {
+                    let code = entry
+                        .as_ref()
+                        .and_then(|post| post.github.as_ref()?.code.as_ref());
+                    match code {
+                        Some(providers::github::Code::Source { text, .. }) => {
+                            text.len().div_ceil(4096).max(1) as u32
+                        }
+                        _ => 1,
+                    }
+                })
                 .expire_after(Expiration)
                 .build(),
             translations: Cache::builder()

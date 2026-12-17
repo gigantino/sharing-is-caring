@@ -9,6 +9,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 mod caption;
 mod discord;
+mod github;
 mod slack;
 
 pub(crate) use caption::translation_source;
@@ -22,6 +23,9 @@ pub fn page(
     crawler: Crawler,
     translations: &[Option<String>],
 ) -> String {
+    if let (Post::GitHub(kind, _), Some(details)) = (&link.post, preview.github.as_deref()) {
+        return github::page(link, *kind, preview, details, crawler);
+    }
     let author_link = link.with_x_author(preview.handle.as_deref().unwrap_or(&preview.title));
     let link = author_link.as_ref().unwrap_or(link);
     let slack = crawler == Crawler::Slack;
@@ -30,6 +34,7 @@ pub fn page(
         Post::X(_) | Post::Instagram(_) | Post::Bluesky { .. }
     );
     let accent = match link.post {
+        Post::GitHub(..) => 0x4493f8,
         Post::Shared(Share::Artifact | Share::PublishedArtifact, _) => 0xd97757,
         Post::Shared(_, _) => 0x10a37f,
         Post::X(_) => 0x1d9bf0,
@@ -49,14 +54,6 @@ pub fn page(
     let og_media = match &preview.quote {
         Some(q) if media.is_empty() && link.media_index.is_none() => q.post.media.as_slice(),
         _ => media,
-    };
-    let video = og_media.first().and_then(|item| item.video.as_deref());
-    let (kind, card) = if video.is_some() || matches!(link.post, Post::YouTube(_)) {
-        ("video.other", "player")
-    } else if og_media.is_empty() {
-        ("article", "summary")
-    } else {
-        ("article", "summary_large_image")
     };
     let youtube = matches!(link.post, Post::YouTube(_));
     let versions = crate::providers::translation::versions(link, preview, translations);
@@ -101,7 +98,7 @@ pub fn page(
         };
         (card_title(&name, video_titles, limit), None)
     };
-    let site = escape(source.as_deref().unwrap_or(site));
+    let site = source.as_deref().unwrap_or(site);
     // Discord hides player descriptions. Keep the player and oEmbed channel attribution intact.
     let player_title = (crawler == Crawler::Discord && youtube)
         .then(|| counts_line(&link.post, &preview.counts, compact))
@@ -131,6 +128,80 @@ pub fn page(
         }
         description.push_str(&stats);
     }
+    let component = if crawler == Crawler::Discord && !youtube {
+        discord::component(
+            link,
+            preview,
+            media,
+            origin,
+            accent,
+            &caption,
+            quoted.as_ref(),
+        )
+    } else {
+        None
+    };
+    let avatar = (slack && social && link.media_index.is_none())
+        .then_some(preview.avatar.as_deref())
+        .flatten()
+        .map(|url| {
+            (
+                url,
+                preview.handle.as_ref().unwrap_or(&preview.title).as_str(),
+            )
+        });
+    document(
+        link,
+        crawler,
+        origin,
+        Metadata {
+            site,
+            title: &title,
+            description: &description,
+            accent,
+            player_title: player_title.as_deref(),
+            player_size: preview.player_size,
+            media: og_media,
+            avatar,
+            component,
+        },
+    )
+}
+
+struct Metadata<'a> {
+    site: &'a str,
+    title: &'a str,
+    description: &'a str,
+    accent: u32,
+    player_title: Option<&'a str>,
+    player_size: Option<(u32, u32)>,
+    media: &'a [Media],
+    avatar: Option<(&'a str, &'a str)>,
+    component: Option<String>,
+}
+
+fn document(link: &Link, crawler: Crawler, origin: Option<&str>, meta: Metadata<'_>) -> String {
+    let Metadata {
+        site,
+        title,
+        description,
+        accent,
+        player_title,
+        player_size,
+        media: og_media,
+        avatar,
+        component,
+    } = meta;
+    let site = escape(site);
+    let slack = crawler == Crawler::Slack;
+    let video = og_media.first().and_then(|item| item.video.as_deref());
+    let (kind, card) = if video.is_some() || matches!(link.post, Post::YouTube(_)) {
+        ("video.other", "player")
+    } else if og_media.is_empty() {
+        ("article", "summary")
+    } else {
+        ("article", "summary_large_image")
+    };
     let original = escape(&link.original);
     let mut html = format!(
         r##"<!doctype html><html lang="en"><head>
@@ -146,18 +217,18 @@ pub fn page(
 <meta name="twitter:card" content="{card}">
 <meta name="theme-color" content="#{accent:06x}">
 "##,
-        html_escape::encode_text(&title),
-        escape(player_title.as_deref().unwrap_or(&title)),
-        escape(&description)
+        html_escape::encode_text(title),
+        escape(player_title.unwrap_or(title)),
+        escape(description)
     );
 
-    if slack || matches!(link.post, Post::Shared(..)) {
+    if slack || matches!(link.post, Post::Shared(..) | Post::GitHub(..)) {
         writeln!(
             html,
             r#"<meta name="twitter:title" content="{}">
 <meta name="twitter:description" content="{}">"#,
-            escape(&title),
-            escape(&description)
+            escape(title),
+            escape(description)
         )
         .unwrap();
         if let Some(image) = og_media.first() {
@@ -169,14 +240,10 @@ pub fn page(
                 escape(&excerpt(&image.alt, 1024, 20))
             )
             .unwrap();
-        } else if slack
-            && social
-            && link.media_index.is_none()
-            && let Some(avatar) = &preview.avatar
-        {
+        } else if let Some((avatar, author)) = avatar {
             // Slack reserves a thumbnail even on text-only cards.
             let avatar = escape(avatar);
-            let author = escape(preview.handle.as_ref().unwrap_or(&preview.title));
+            let author = escape(author);
             writeln!(
                 html,
                 r#"<meta property="og:image" content="{avatar}">
@@ -220,7 +287,7 @@ pub fn page(
         if let Some(start) = link.start_seconds {
             write!(player, "?start={start}").unwrap();
         }
-        let (width, height) = preview.player_size.unwrap_or((640, 360));
+        let (width, height) = player_size.unwrap_or((640, 360));
         writeln!(
             html,
             r#"<meta property="og:video" content="{player}">
@@ -260,18 +327,7 @@ pub fn page(
         }
     }
 
-    if crawler == Crawler::Discord
-        && !youtube
-        && let Some(payload) = discord::component(
-            link,
-            preview,
-            media,
-            origin,
-            accent,
-            &caption,
-            quoted.as_ref(),
-        )
-    {
+    if let Some(payload) = component {
         writeln!(
             html,
             r#"<script id="discord:component-embed" type="application/json">{payload}</script>"#
@@ -281,7 +337,7 @@ pub fn page(
     write!(
         html,
         r#"</head><body><a href="{original}">{}</a></body></html>"#,
-        html_escape::encode_text(&title)
+        html_escape::encode_text(title)
     )
     .unwrap();
     html
@@ -352,7 +408,7 @@ fn exact(n: u64) -> String {
     digits
 }
 
-fn compact(n: u64) -> String {
+pub(crate) fn compact(n: u64) -> String {
     if n < 1000 {
         return format!("{n}");
     }
