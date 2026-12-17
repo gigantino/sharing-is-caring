@@ -68,20 +68,27 @@ pub(super) async fn github_page(client: &Client, url: Url, bytes: usize) -> Resu
     request(client, url, 3000, Read::GitHubPage(bytes)).await
 }
 
+pub(super) async fn github_sidebar(client: &Client, url: Url) -> Result<serde_json::Value> {
+    let data = request(client, url, 1750, Read::Sidebar { follow: true }).await?;
+    serde_json::from_slice(&data).map_err(|_| "invalid GitHub sidebar")
+}
+
 #[derive(Clone, Copy)]
 enum Read {
     GitHub,
     GitHubPage(usize),
+    Sidebar { follow: bool },
     Full(usize),
     Prefix(usize),
 }
 
 impl Read {
-    // Repository moves change only the owner/repo part. A second request is
-    // a plain prefix read, so it cannot follow another redirect.
-    fn moved(self, old: &Url, location: &str) -> Option<(Url, usize)> {
-        let Self::GitHubPage(limit) = self else {
-            return None;
+    // Repository moves change only the owner/repo part. Follow at most once.
+    fn moved(self, old: &Url, location: &str) -> Option<(Url, Self)> {
+        let next = match self {
+            Self::GitHubPage(limit) => Self::Prefix(limit),
+            Self::Sidebar { follow: true } => Self::Sidebar { follow: false },
+            _ => return None,
         };
         let new = location.strip_prefix("https://github.com/")?;
         let mut path = new.splitn(3, '/');
@@ -98,13 +105,14 @@ impl Read {
         if old.host_str()? != "github.com" || path.next() != route {
             return None;
         }
-        Some((Url::parse(location).ok()?, limit))
+        Some((Url::parse(location).ok()?, next))
     }
 
     fn header(self) -> Option<(&'static str, String)> {
         match self {
             Self::Prefix(n) | Self::GitHubPage(n) => Some(("Range", format!("bytes=0-{}", n - 1))),
             Self::GitHub => Some(("Accept", "application/vnd.github.text+json".into())),
+            Self::Sidebar { .. } => Some(("Accept", "application/json".into())),
             _ => None,
         }
     }
@@ -118,6 +126,7 @@ impl Read {
                 Ok(bytes.len() == n)
             }
             Self::GitHub => Self::Full(512 * 1024).append(bytes, chunk),
+            Self::Sidebar { .. } => Self::Full(16 * 1024).append(bytes, chunk),
             Self::Full(n) if chunk.len() > n - bytes.len() => Err("response too large"),
             Self::Full(_) => {
                 bytes.extend_from_slice(chunk);
@@ -153,9 +162,9 @@ async fn request(client: &Client, url: Url, ms: u32, read: Read) -> Result<Vec<u
             .headers()
             .get("location")
             .and_then(|v| v.to_str().ok())
-        && let Some((new, limit)) = read.moved(response.url(), location)
+        && let Some((new, next)) = read.moved(response.url(), location)
     {
-        return Box::pin(prefix(client, new, limit)).await;
+        return Box::pin(self::request(client, new, ms, next)).await;
     }
     status(response.status().as_u16(), read)?;
     let mut body = Vec::new();
@@ -190,9 +199,9 @@ async fn request(client: &Client, url: Url, ms: u32, read: Read) -> Result<Vec<u
         .map_err(|_| "request failed")?;
     if response.status_code() == 301
         && let Ok(Some(location)) = response.headers().get("Location")
-        && let Some((new, limit)) = read.moved(&url, &location)
+        && let Some((new, next)) = read.moved(&url, &location)
     {
-        return Box::pin(prefix(client, new, limit)).await;
+        return Box::pin(self::request(client, new, ms, next)).await;
     }
     status(response.status_code(), read)?;
     let stream = response.stream().map_err(|_| "missing response")?;

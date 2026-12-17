@@ -304,8 +304,10 @@ pub(super) fn draw(
         }
     } else {
         if !snippet.language.is_empty() {
-            canvas.dot(x + 10, y, 10, ACCENT);
-            x = canvas.text(x + 36, y, sans(29, LIGHT), snippet.language);
+            if !canvas.language(x, y, snippet.language) {
+                canvas.icon(x, y, 38, ACCENT, Icon::Code);
+            }
+            x = canvas.text(x + MARK + 16, y, sans(29, LIGHT), snippet.language);
         }
         if let Some(length) = file_size {
             let label = if length < 1024 {
@@ -339,6 +341,9 @@ pub(super) fn draw(
     let label = sans(29, if selected { ACCENT } else { GREY });
     let right = label.fit(&right, right_edge(height) - x - 48, false);
     let end = right_edge(height) - label.width(&right);
+    if patch && end - x > MARK + 48 {
+        canvas.language(end - MARK - 16, y, code::syntax(name).1);
+    }
     canvas.text(end, y, label, &right);
     if let Some(n) = total_lines.filter(|&n| n > 0)
         && end - x > 240

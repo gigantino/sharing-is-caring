@@ -83,7 +83,6 @@ fn badge(kind: GitHub, details: &Details, anchor: &str, title: &str) -> (Icon, &
     }
     match kind {
         GitHub::Profile => (Icon::Person, "Profile"),
-        GitHub::Repository => (Icon::Repo, "Repository"),
         GitHub::Discussion => (Icon::Discussion, "Discussion"),
         GitHub::Release => (Icon::Tag, "Release"),
         GitHub::Compare => (Icon::Compare, "Compare"),
@@ -110,7 +109,6 @@ fn illustrate(
     }
     let top = (bottom + 108 - ART_HEIGHT) / 2;
     let layer: &[u8] = match kind {
-        GitHub::Repository => include_bytes!("../art/repo.deflate"),
         GitHub::Profile => include_bytes!("../art/profile.deflate"),
         GitHub::Release => include_bytes!("../art/release.deflate"),
         GitHub::Pull if matches!(details.state, Some(State::Merged)) => {
@@ -183,7 +181,9 @@ fn directory(post: &Preview, details: &Details, text: &str) -> Canvas {
         let folder = file.ends_with('/');
         let icon = if folder { Icon::Folder } else { Icon::CodeFile };
         let label = mono(32, WHITE);
-        c.icon(x, y, 38, if folder { BLUE } else { GREY }, icon);
+        if folder || !c.language(x, y, super::super::code::syntax(file).1) {
+            c.icon(x, y, 38, if folder { BLUE } else { GREY }, icon);
+        }
         c.text(x + 60, y, label, &label.fit(file, width - 82, true));
     }
     c.rect(0, c.height - FOOTER, WIDTH, 2, RULE);
@@ -195,33 +195,15 @@ pub(super) fn draw(kind: GitHub, post: &Preview, details: &Details, anchor: &str
     if let Some(Code::Directory(text)) = &details.code {
         return directory(post, details, text);
     }
-    let repository = kind == GitHub::Repository;
     let (icon, badge) = badge(kind, details, anchor, &post.title);
     let color = theme(kind, details, &post.title);
-    let (owner, title) = if repository {
-        post.title
-            .split_once('/')
-            .unwrap_or(("GitHub", &post.title))
+    let owner = if details.repo.is_empty() {
+        "GitHub"
     } else {
-        (
-            if details.repo.is_empty() {
-                "GitHub"
-            } else {
-                details.repo.as_str()
-            },
-            post.title.as_str(),
-        )
+        details.repo.as_str()
     };
-    let name = sans(
-        if repository {
-            80
-        } else if title.chars().count() > 40 {
-            56
-        } else {
-            64
-        },
-        WHITE,
-    );
+    let title = post.title.as_str();
+    let name = sans(if title.chars().count() > 40 { 56 } else { 64 }, WHITE);
     let mut heading = wrap(title, name, TEXT_WIDTH, 3);
     if heading.len() == 1
         && name.width(title) > TEXT_WIDTH - ART_WIDTH - ART_GAP
@@ -237,7 +219,7 @@ pub(super) fn draw(kind: GitHub, post: &Preview, details: &Details, anchor: &str
     let heading_end = y + (heading.len() as i32 - 1) * line;
     let branch = details.branches.as_ref();
     let text_style = sans(34, LIGHT);
-    let body = if matches!(kind, GitHub::Repository | GitHub::Profile) {
+    let body = if kind == GitHub::Profile {
         wrap(&post.text, text_style, TEXT_WIDTH, 3)
     } else {
         vec![]

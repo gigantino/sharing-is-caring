@@ -65,8 +65,15 @@ def verify():
                 or 'property="og:site_name" content="@jack · X"'.encode() not in page
                 or b"discord:component-embed" in page):
             raise SystemExit("/x/jack/20 has the wrong Slack preview")
-        image = "/card/v2/gh/anomalyco/thorn/b/dev/cli/ui.blood.png?L21-L23"
+        image = "/card/v3/gh/anomalyco/thorn/b/dev/cli/ui.blood.png?L21-L23"
+        repo = "/gh/notes-supply/sharing-is-caring"
+        card = f"/card/v3{repo}.png"
         for agent in ("Discordbot/2.0", slack):
+            page = check(repo, 200, agent=agent, mime="text/html")
+            if not all(token in page for token in (card.encode(), b"contributor", b"commits", b"open PR", b"Rust ")):
+                raise SystemExit(f"{agent} preview lost the GitHub repository stats")
+            if agent == "Discordbot/2.0" and b"[README](" not in page:
+                raise SystemExit("Missing GitHub README shortcut")
             page = check(code, 200, agent=agent, mime="text/html")
             if (image.encode() not in page or "Lines 21–23".encode() not in page
                     or (b"discord:component-embed" in page) != (agent == "Discordbot/2.0")):
@@ -76,10 +83,10 @@ def verify():
                 raise SystemExit(f"{agent} preview has no timestamped YouTube player URL")
             if b"discord:component-embed" in page:
                 raise SystemExit("YouTube preview contains a gallery instead of the player")
-        png = check(image, 200, mime="image/png")
-        if not png.startswith(b"\x89PNG\r\n\x1a\n"):
-            raise SystemExit("GitHub selection returned an invalid image")
-        print("Verified the GitHub selection and image, X preview, browser redirect and YouTube player metadata for Discord and Slack.")
+        for path in (image, card):
+            if not check(path, 200, mime="image/png").startswith(b"\x89PNG\r\n\x1a\n"):
+                raise SystemExit(f"{path} returned an invalid image")
+        print("Verified the GitHub repository and selection images, X preview, browser redirect and YouTube player metadata for Discord and Slack.")
     client.close()
 
 

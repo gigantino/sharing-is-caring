@@ -28,16 +28,19 @@ Paste a public file URL into the builder. **Choose lines** lets you select a ran
 
 | GitHub link | Preview |
 | --- | --- |
+| [Repository](https://sharing.sh/gh/notes-supply/sharing-is-caring) | Description, stars, forks, contributors, commits, open issues and pull requests, plus GitHub’s language breakdown |
 | [File](https://github.com/anomalyco/thorn/blob/dev/cli/ui.blood#L21-L23) or public Gist | Code with line numbers, syntax colors and the selected range highlighted. Image files show the original image. |
 | [Pull request](https://github.com/react/react/pull/13502) | Status, author, summary, lines added and removed, files changed and comments |
 | [Files changed](https://github.com/react/react/pull/13502/files), commit or comparison | A short diff from the first changed text file or the change you linked to |
 | Issue, discussion or release | The title and opening text |
 | Issue comment or pull request review | The comment and, for inline reviews, the surrounding change |
-| Repository, folder or profile | Project details, a directory listing or the public bio |
+| Folder or profile | A directory listing or the public bio |
 
 When editing a file link in chat, insert `sharing.sh/` after `https://` and change `#L21-L23` to `?L21-L23`. Chat apps omit fragments when fetching previews. The builder makes this change for you and the redirect puts the highlight back. Use a commit permalink to keep the selection stable as the branch changes.
 
-Discord and Slack can display a PNG drawn from the public content. Short selections include a few surrounding lines in gray. For a file, use **Raw** in Discord to open the source for copying. If a snippet contains characters the bundled fonts can't draw, the preview keeps it as text.
+In Discord, a repository card links to its README, releases, commits, issues and pull requests when available. The chart uses GitHub’s percentages. If there are more than six entries, the image groups the smaller ones under **Other**. The image description keeps GitHub’s full list and exact counts, including GitHub’s **5K+** limit for large issue and pull request lists.
+
+Discord and Slack can display a PNG drawn from the public content. Short selections include a few surrounding lines in gray. In Discord, **Raw** opens the file for copying, **Blame** shows who changed the selected lines, and **History** opens the file’s commits. If a snippet contains characters the bundled fonts can't draw, the preview keeps it as text.
 
 File and pull request diff previews read up to 128 KiB from GitHub. File previews start with up to 12 lines, or 18 selected lines when they fit. A click always opens the full selection. GitHub previews never go to the translation service.
 

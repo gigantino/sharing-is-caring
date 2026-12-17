@@ -103,7 +103,7 @@ generated browser files and both Worker modules.
 Expect `unchanged` for both resources after a matching deploy. The live
 check tests health, redirects, URL shortening and errors. The optional
 `--previews` requests check X, YouTube and GitHub metadata for Discord
-and Slack, then fetch the PNG for a GitHub line selection. Playback still
+and Slack, then fetch the PNGs for a repository and a line selection. Playback still
 depends on the client and the original platform.
 
 ## Recovery

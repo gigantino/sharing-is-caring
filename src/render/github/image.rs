@@ -5,6 +5,7 @@ use crate::{
 };
 
 mod editor;
+mod repository;
 mod summary;
 
 const PAD: i32 = 52;
@@ -38,7 +39,7 @@ pub(super) fn theme(kind: GitHub, details: &Details, title: &str) -> u32 {
         Some(State::Draft) => 0xa2b4d2,
         Some(State::Closed) => 0xff7081,
         Some(State::Completed | State::Merged) => 0xb390ff,
-        None if kind == GitHub::Repository => 0x66e0c3,
+        None if kind == GitHub::Repository => repository::accent(details),
         None if kind == GitHub::Release => 0xffc674,
         None => match filename.rsplit('.').next().unwrap_or("") {
             "blood" | "rb" => 0xff607e,
@@ -61,6 +62,12 @@ pub(super) fn available(
     snippet: &Snippet,
 ) -> bool {
     let label = sans(32, WHITE);
+    if kind == GitHub::Repository {
+        return label.supports(&post.title)
+            && details.repository.as_deref().is_some_and(|r| {
+                r.metrics().next().is_some() && r.languages.iter().all(|l| label.supports(&l.name))
+            });
+    }
     post.media.is_empty()
         && label.supports(&post.title)
         && label.supports(&details.context)
@@ -79,8 +86,7 @@ pub(super) fn available(
             Some(Code::Directory(names)) => !names.is_empty() && mono(32, WHITE).supports(names),
             None => {
                 !matches!(kind, GitHub::File | GitHub::Directory | GitHub::Gist)
-                    && (!matches!(kind, GitHub::Repository | GitHub::Profile)
-                        || label.supports(&post.text))
+                    && (kind != GitHub::Profile || label.supports(&post.text))
             }
         }
 }
@@ -97,6 +103,9 @@ pub fn draw(link: &Link, post: &Preview) -> Option<Vec<u8>> {
     }
     let anchor = path.split_once('#').map_or("", |(_, anchor)| anchor);
     let canvas = match &details.code {
+        _ if let Some(stats) = details.repository.as_deref() => {
+            repository::draw(post, details, stats)
+        }
         Some(Code::Source { .. } | Code::Patch { .. }) => {
             editor::draw(kind, post, details, &snippet, selected.is_some(), anchor)?
         }

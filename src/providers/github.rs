@@ -9,6 +9,8 @@ use serde_json::Value;
 use url::Url;
 
 mod diff;
+mod repository;
+pub use repository::{Language, Metric, Repository};
 mod source;
 mod web;
 
@@ -19,6 +21,8 @@ pub struct Details {
     pub state: Option<State>,
     pub facts: Vec<String>,
     pub code: Option<Code>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repository: Option<Box<Repository>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub changes: Option<[u64; 2]>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -131,6 +135,9 @@ pub(super) async fn fetch(client: &Client, kind: GitHub, path: &str) -> Result<P
     let repo = &path[..user.len() + 1 + name.len()];
     let arg = route.split_once('/').map_or("", |(_, value)| value);
     let id = arg.split('/').next().unwrap_or_default();
+    if kind == Repository {
+        return repository::fetch(client, repo).await;
+    }
     if kind == File {
         return source::file(client, repo, arg).await;
     }
@@ -149,7 +156,6 @@ pub(super) async fn fetch(client: &Client, kind: GitHub, path: &str) -> Result<P
         format!("/pulls/{id}/reviews/{review}")
     } else {
         match kind {
-            Repository => String::new(),
             Issue => format!("/issues/{id}"),
             Pull => format!("/pulls/{id}"),
             Commit => format!(
@@ -179,11 +185,7 @@ pub(super) async fn fetch(client: &Client, kind: GitHub, path: &str) -> Result<P
             return diff::unified(client, kind, repo, arg, change).await;
         }
         Err("rate limited" | "response too large")
-            if anchor.is_empty()
-                && matches!(
-                    kind,
-                    Repository | Issue | Pull | Release | Commit | Directory
-                ) =>
+            if anchor.is_empty() && matches!(kind, Issue | Pull | Release | Commit | Directory) =>
         {
             return web::fetch(client, kind, path, repo, id).await;
         }
@@ -193,7 +195,6 @@ pub(super) async fn fetch(client: &Client, kind: GitHub, path: &str) -> Result<P
         return comment(&data, repo, kind, id, anchor).ok_or("missing comment");
     }
     match kind {
-        Repository => repository(&data, repo),
         Issue | Pull => ticket(&data, repo, id, kind),
         Commit => commit(&data, repo, change),
         Compare => compare(
@@ -221,39 +222,6 @@ fn profile(data: &Value) -> Option<Preview> {
         data,
         &Value::Null,
     ))
-}
-
-fn repository(data: &Value, repo: &str) -> Option<Preview> {
-    if data["private"] == true {
-        return None;
-    }
-    let mut details = Details::new(
-        repo,
-        if data["archived"] == true {
-            "Archived repository"
-        } else {
-            "GitHub"
-        },
-    );
-    if let Some(lang) = data["language"].as_str() {
-        details.facts.push(lang.into());
-    }
-    details.count(&data["stargazers_count"], "star");
-    details.count(&data["forks_count"], "fork");
-    if let Some(license) = data["license"]["spdx_id"]
-        .as_str()
-        .filter(|s| *s != "NOASSERTION")
-    {
-        details.facts.push(license.into());
-    }
-    let mut post = details.finish(
-        data["full_name"].as_str()?,
-        data["description"].as_str().unwrap_or_default(),
-        &data["owner"],
-        &Value::Null,
-    );
-    post.handle = None;
-    Some(post)
 }
 
 fn body(data: &Value) -> String {

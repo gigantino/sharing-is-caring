@@ -178,6 +178,9 @@ mod runtime {
             // Store just the post. Each link keeps its own timestamp, gallery selection and target.
             let key = match post {
                 // Include comment IDs, even though GitHub uses URL fragments.
+                Post::GitHub(crate::link::GitHub::Repository, _) => {
+                    format!("{origin}/repository/{:016x}", digest(post))
+                }
                 Post::GitHub(..) => format!("{origin}/github/{:016x}", digest(post)),
                 Post::Shared(kind, id) => format!("{origin}{}", kind.path(id)),
                 Post::X(id) => format!("{origin}/x/{id}?extra={extra}"),

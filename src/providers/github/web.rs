@@ -12,7 +12,7 @@ pub(super) async fn fetch(
 ) -> Result<Preview> {
     let (page, limit) = match kind {
         GitHub::Pull => (format!("{repo}/pull/{id}/files"), 160),
-        GitHub::Issue | GitHub::Repository | GitHub::Directory => (path.to_owned(), 192),
+        GitHub::Issue | GitHub::Directory => (path.to_owned(), 192),
         GitHub::Profile => (path.to_owned(), 144),
         GitHub::Commit => (path.to_owned(), 208),
         _ => (path.to_owned(), 64),
@@ -94,14 +94,18 @@ fn profile(html: &str, login: &str) -> Option<Preview> {
     ))
 }
 
-fn attr<'a>(html: &'a str, marker: &str) -> Option<&'a str> {
+pub(super) fn attr<'a>(html: &'a str, marker: &str) -> Option<&'a str> {
     Some(html.split_once(marker)?.1.split_once('"')?.0)
 }
 
-fn embedded(html: &str, key: &str) -> Option<Value> {
+pub(super) fn embedded(html: &str, key: &str) -> Option<Value> {
     let data = html
         .split_once(r#"data-target="react-app.embeddedData">"#)?
         .1;
+    field(data, key)
+}
+
+pub(super) fn field(data: &str, key: &str) -> Option<Value> {
     let value = data.split_once(key)?.1;
     // Read the one object we use. The rest of the page may be incomplete.
     serde_json::Deserializer::from_str(value)
@@ -141,13 +145,7 @@ fn parse(html: &str, kind: GitHub, repo: &str, id: &str) -> Option<Preview> {
         _ => "GitHub".into(),
     };
     let mut details = Details::new(repo, context);
-    let name = if kind == GitHub::Repository {
-        if let Some(about) = embedded(html, r#""sidebarAbout":"#) {
-            details.count(&about["stargazerCount"], "star");
-            details.count(&about["forksCount"], "fork");
-        }
-        repo
-    } else if kind == GitHub::Discussion {
+    let name = if kind == GitHub::Discussion {
         // GitHub appends the project and discussion number after the title.
         let project = repo.strip_prefix("orgs/").unwrap_or(repo);
         title

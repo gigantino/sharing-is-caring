@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     link::{GitHub, Post, github::Lines},
-    providers::github::{Details, State},
+    providers::github::{Details, Repository, State},
 };
 use serde_json::json;
 use std::fmt::Write;
@@ -63,6 +63,12 @@ pub(super) fn page(
     let changes = details.changes.map(|[a, d]| format!("+{a} −{d}"));
     facts.extend(changes.as_deref());
     facts.extend(details.facts.iter().map(String::as_str));
+    let repo_facts = details
+        .repository
+        .as_deref()
+        .map(Repository::facts)
+        .unwrap_or_default();
+    facts.extend(repo_facts.iter().map(String::as_str));
     let footer = facts.join(" · ");
     let context = excerpt(&details.context, 90, 1);
     let mut site = vec![];
@@ -123,6 +129,9 @@ pub(super) fn page(
         });
     let component = (crawler == Crawler::Discord)
         .then(|| {
+            if let Some(repo) = details.repository.as_deref() {
+                return card.repository(&link.original, repo, image.as_ref());
+            }
             image
                 .as_ref()
                 .and_then(|item| card.gallery(link, item))
@@ -178,7 +187,7 @@ impl Card<'_> {
             GitHub::File | GitHub::Directory | GitHub::Gist | GitHub::Repository | GitHub::Profile
         ) && label(title)
         {
-            if !self.context.is_empty() {
+            if !self.context.is_empty() && self.kind != GitHub::Repository {
                 top.push(markdown(self.context));
             }
             format!("[{title}]({url})")
@@ -222,6 +231,97 @@ impl Card<'_> {
         header
     }
 
+    fn repository(&self, url: &str, repo: &Repository, image: Option<&Media>) -> Option<String> {
+        let mut links = Vec::new();
+        if repo.readme {
+            links.push(format!("[README]({url}#readme)"));
+        }
+        if let Some(n) = repo.releases.filter(|n| *n > 0) {
+            let suffix = if n == 1 { "" } else { "s" };
+            links.push(format!("[{n} release{suffix}]({url}/releases)"));
+        }
+        if repo.commits.is_some_and(|n| n > 0) {
+            links.push(format!("[Commits]({url}/commits)"));
+        }
+        if repo.issues.is_some() {
+            links.push(format!("[Issues]({url}/issues)"));
+        }
+        if repo.pulls.is_some() {
+            links.push(format!("[Pull requests]({url}/pulls)"));
+        }
+        let title = &self.post.title;
+        let mut header = self.header(url);
+        if self.context != "GitHub" {
+            write!(header, " · {}", markdown(self.context)).unwrap();
+        }
+        let caption = Captions::new(self.post, &[]);
+        for compact in [false, true] {
+            let body = if compact {
+                caption.fit(640, url)?
+            } else {
+                caption.full().into_owned()
+            };
+            let mut text = header.clone();
+            if !body.is_empty() {
+                write!(text, "\n{body}").unwrap();
+            }
+            let heading = display(text);
+            let mut parts = vec![if !compact
+                && !body.is_empty()
+                && let Some(url) = &self.post.avatar
+            {
+                json!({"type":9,"components":[heading],"accessory":{"type":11,"media":{"url":url}}})
+            } else {
+                heading
+            }];
+            if let Some(image) = image {
+                let alt = excerpt(&format!("{title} · {}", self.footer), 900, 2);
+                parts.push(
+                    json!({"type":12,"items":[{"media":{"url":image.image},"description":alt}]}),
+                );
+            } else if !self.footer.is_empty() {
+                parts.push(display(markdown(self.footer)));
+            }
+            if !links.is_empty() {
+                parts.push(display(links.join(" · ")));
+            }
+            let payload = container(parts, self.accent);
+            if payload.len() <= MAX_BYTES {
+                return Some(payload);
+            }
+        }
+        self.component(url)
+    }
+
+    fn shortcuts(&self, url: &str) -> Vec<String> {
+        match self.kind {
+            GitHub::File if self.details.code.is_some() => {
+                let repo = &self.details.repo;
+                let base = format!("https://github.com/{repo}");
+                let Some(path) = url.strip_prefix(&format!("{base}/blob/")) else {
+                    return Vec::new();
+                };
+                // Blame understands line anchors. History is always for the
+                // whole file and Raw doesn't need GitHub's ?plain=1 flag.
+                let file = path.split(['?', '#']).next().unwrap();
+                let anchor = path.find('#').map_or("", |i| &path[i..]);
+                vec![
+                    format!("[Raw](https://raw.githubusercontent.com/{repo}/{file})"),
+                    format!("[Blame]({base}/blame/{file}{anchor})"),
+                    format!("[History]({base}/commits/{file})"),
+                ]
+            }
+            GitHub::Pull if !url.contains('#') => {
+                let base = pull_url(url);
+                vec![
+                    format!("[Diff]({base}/files)"),
+                    format!("[Commits]({base}/commits)"),
+                ]
+            }
+            _ => Vec::new(),
+        }
+    }
+
     fn gallery(&self, link: &Link, image: &Media) -> Option<String> {
         let url = &link.original;
         let repo = &self.details.repo;
@@ -251,25 +351,16 @@ impl Card<'_> {
             _ => "GitHub",
         };
         links.push(format!("[{target}]({url})"));
-        if let Post::GitHub(GitHub::File, path) = &link.post
-            && let Some(file) = path.strip_prefix(repo)?.strip_prefix("/blob/")
-        {
-            links.push(format!(
-                "[Raw](https://raw.githubusercontent.com/{repo}/{file})"
-            ));
-        }
-        if self.kind == GitHub::Pull && !url.contains('#') {
-            links.push(format!("[Diff]({}/files)", pull_url(url)));
-        }
+        let shortcuts = self.shortcuts(url);
+        let mut byline = vec![];
         if self.details.code.is_some()
             && let Some(user) = &self.post.handle
         {
-            links.push(markdown(user));
+            byline.push(markdown(user));
         }
         if let Some(ts) = self.post.published {
-            links.push(format!("<t:{ts}:R>"));
+            byline.push(format!("<t:{ts}:R>"));
         }
-        let footer = format!("-# {}", links.join(" · "));
         let caption = (!self.post.text.is_empty()
             && !matches!(self.kind, GitHub::Repository | GitHub::Profile))
         .then(|| Captions::new(self.post, &[]));
@@ -293,7 +384,19 @@ impl Card<'_> {
                 };
                 parts.push(display(content));
             }
-            parts.push(display(footer.clone()));
+            let actions = if compact {
+                &shortcuts[..shortcuts.len().min(1)]
+            } else {
+                &shortcuts
+            };
+            let footer = links
+                .iter()
+                .chain(actions)
+                .chain(&byline)
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join(" · ");
+            parts.push(display(format!("-# {footer}")));
             let json = container(parts, self.accent);
             if json.len() <= MAX_BYTES {
                 return Some(json);
@@ -304,14 +407,8 @@ impl Card<'_> {
 
     fn component(&self, url: &str) -> Option<String> {
         let header = self.header(url);
-        let mut footer = markdown(self.footer);
-        if self.kind == GitHub::Pull && !url.contains('#') {
-            if !footer.is_empty() {
-                footer.push_str(" · ");
-            }
-            let base = pull_url(url);
-            write!(footer, "[Diff]({base}/files)").unwrap();
-        }
+        let footer = markdown(self.footer);
+        let shortcuts = self.shortcuts(url);
         let text = (!self.post.text.is_empty()).then(|| Captions::new(self.post, &[]));
         let code = &self.snippet.text;
         let body = if code.contains("```") {
@@ -344,14 +441,23 @@ impl Card<'_> {
             if let Some(item) = self.post.media.first() {
                 parts.push(json!({"type":12,"items":[{"media":{"url":item.image},"description":item.alt}]}));
             }
-            if !footer.is_empty() {
-                parts.push(display(format!("-# {footer}")));
+            let mut line = footer.clone();
+            if !compact {
+                for action in &shortcuts {
+                    if !line.is_empty() {
+                        line.push_str(" · ");
+                    }
+                    line.push_str(action);
+                }
+            }
+            if !line.is_empty() {
+                parts.push(display(format!("-# {line}")));
             }
             let payload = container(parts, self.accent);
             if payload.len() <= MAX_BYTES {
                 return Some(payload);
             }
-            if self.post.avatar.is_none() && text.is_none() {
+            if self.post.avatar.is_none() && text.is_none() && shortcuts.is_empty() {
                 break;
             }
         }
@@ -374,7 +480,7 @@ pub use image::draw;
 
 // Discord caches images separately from the page. Bump this when the layout
 // changes so even an existing share link can advertise the new artwork.
-const CARD_ROOT: &str = "/card/v2";
+const CARD_ROOT: &str = "/card/v3";
 
 pub fn card_link(path: &str) -> Option<Link> {
     let path = path.strip_prefix(CARD_ROOT)?;

@@ -12,7 +12,7 @@ The shortener runs in your browser. It strips tracking parameters like `si`, `s`
 | `https://bsky.app/profile/bsky.app/post/3n4dna47nzk2g` | [sharing.sh/b/bsky.app/3n4dna47nzk2g](https://sharing.sh/b/bsky.app/3n4dna47nzk2g) |
 | `https://github.com/anomalyco/thorn/blob/dev/cli/ui.blood#L21-L23` | [sharing.sh/gh/anomalyco/thorn/b/dev/cli/ui.blood?L21-L23](https://sharing.sh/gh/anomalyco/thorn/b/dev/cli/ui.blood?L21-L23) |
 
-The [GitHub example](docs/previews.md#github) highlights three lines of code in the preview. Click the link to open the same selection on GitHub. Share a pull request for its status and change counts, or the **Files changed** tab for a diff.
+The [GitHub example](docs/previews.md#github) highlights three lines of code. Click the link to open the same selection on GitHub. Share a [repository](https://sharing.sh/gh/notes-supply/sharing-is-caring) for its stats and language breakdown, a pull request for its status, or **Files changed** for a diff.
 
 For an interactive app, share the [Claude Artifact or published ChatGPT Site](docs/previews.md#claude-and-chatgpt). A ChatGPT conversation link opens the chat and can show a generic preview.
 

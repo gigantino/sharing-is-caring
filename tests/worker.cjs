@@ -861,7 +861,7 @@ test('GitHub selections survive editing and shortening in the browser', async t 
 
 function card(parts) {
   const item = parts.find(p => p.type === 12)?.items[0]
-  assert.ok(item?.media.url.startsWith('https://sharing.sh/card/v2/'))
+  assert.ok(item?.media.url.startsWith('https://sharing.sh/card/v3/'))
   assert.ok(item.description.length > 0 && item.description.length <= 1024)
   return item
 }
@@ -899,9 +899,11 @@ test('one bounded source fetch feeds Discord selections, Slack and the full file
   const html = await (await request('/github.com/test/repo/blob/dev/cli%2Fmy_file.blood?L3-L5')).text()
   const parts = discord(html)
   const item = card(parts)
-  assert.equal(item.media.url, 'https://sharing.sh/card/v2' + file + '.png?L3-L5')
+  assert.equal(item.media.url, 'https://sharing.sh/card/v3' + file + '.png?L3-L5')
   assert.ok(parts.at(-1).content.includes('[cli/my_file.blood](' + target + ')'))
   assert.ok(parts.at(-1).content.includes('[Raw](https://raw.githubusercontent.com/test/repo/dev/cli/my_file.blood)'))
+  assert.ok(parts.at(-1).content.includes('[Blame](https://github.com/test/repo/blame/dev/cli/my_file.blood#L3-L5)'))
+  assert.ok(parts.at(-1).content.includes('[History](https://github.com/test/repo/commits/dev/cli/my_file.blood)'))
   assert.ok(item.description.endsWith('fn hello() {\n    print("</script>");\n}'))
   assert.match(item.description, /Lines 3–5 of 5/)
   assert.equal(html.split('</script>').length, 2)
@@ -912,7 +914,7 @@ test('one bounded source fetch feeds Discord selections, Slack and the full file
   const slack = await (await request(file + '?L1', slackbot)).text()
   assert.match(slack, /twitter:description" content="namespace sample;"/)
   assert.doesNotMatch(slack, /hello|discord:component-embed/)
-  const lineOne = 'https://sharing.sh/card/v2' + file + '.png?L1'
+  const lineOne = 'https://sharing.sh/card/v3' + file + '.png?L1'
   assert.ok(slack.includes('name="twitter:image" content="' + lineOne + '"'))
   assert.notDeepEqual(await readCard(request, lineOne), png)
   const full = card(discord(await (await request('/sv' + file)).text()))
@@ -976,7 +978,7 @@ test('GitHub PR summaries, comments, reviews and file links show distinct conten
   assert.ok(content.includes('[Pull request #42](' + base + ')'))
   assert.match(content, /Merged · @user-name/)
   assert.ok(summary.content.includes('123 is fixed') && !summary.content.includes('Summary'))
-  assert.equal(footer.content, '-# +31 −1 · 1 file · 5 comments · [Diff](' + base + '/files)')
+  assert.equal(footer.content, '-# +31 −1 · 1 file · 5 comments · [Diff](' + base + '/files) · [Commits](' + base + '/commits)')
   assert.equal((await parts('?issuecomment-42'))[1].content, 'A reply')
   const review = await parts('/files?discussion_r23')
   assert.equal(review[1].content, 'A review')
@@ -1014,10 +1016,98 @@ test('GitHub API fallback uses the public page and follows only numeric reposito
     'api.github.com/repos/o/r/issues/2', 'github.com/o/r/issues/2', 'api.github.com/repos/o/r/issues/3'])
 })
 
+test('a single repository lookup feeds native links, the graph, alt text and Slack', async t => {
+  const calls = []
+  const base = 'https://github.com/owner/my_repo'
+  const about = {
+    description: 'A tiny library for 🦀 and 日本語', stargazerCount: 5001, forksCount: 1,
+    sections: { releases: { releaseCount: 4 } },
+    repo: { ownerAvatarUrl: 'https://avatars.githubusercontent.com/u/1?s=60&v=4' }
+  }
+  const request = worker(t, req => {
+    const { hostname, pathname } = new URL(req.url)
+    assert.equal(hostname, 'github.com')
+    calls.push(pathname)
+    if (pathname === '/owner/my_repo') {
+      assert.equal(req.headers.get('range'), 'bytes=0-245759')
+      return new Response(`<meta property="og:url" content="${base}">
+        <script>{"localNavigation":[{"id":"issues","count":5001},{"id":"pull-requests","count":0}]}</script>
+        <script data-target="react-app.embeddedData">{"payload":{"codeViewRepoRoute":{
+          "refInfo":{"name":"main"},"overview":{"commitCount":"12,345","overviewFiles":[
+          {"preferredFileType":"readme"},{"preferredFileType":"license","tabName":"MIT"},
+          {"preferredFileType":"license","tabName":"Apache-2.0"}],"sidebarAboutData":${JSON.stringify(about)}}}}}</script>`)
+    }
+    assert.equal(req.headers.get('accept'), 'application/json')
+    if (pathname.endsWith('/contributors')) return Response.json({ contributorCount: 2 })
+    assert.equal(pathname, '/owner/my_repo/_sidebar/languages')
+    return Response.json({ languages: [
+      { name: 'Rust', percentage: 80.4, color: '#dea584' },
+      { name: 'C++', percentage: 19.6, color: '#f34b7d' }
+    ] })
+  })
+  const path = '/gh/owner/my_repo'
+  const browser = await request(path, { headers: { 'User-Agent': 'Mozilla' } })
+  assert.equal(browser.status, 307)
+  assert.equal(browser.headers.get('location'), base)
+  assert.deepEqual(calls, [])
+  const parts = discord(await (await request(path)).text())
+  assert.equal(parts[0].components[0].content, '## [owner/my_repo](' + base + ')\n' + about.description)
+  assert.equal(parts[0].accessory.media.url, 'https://avatars.githubusercontent.com/u/1?s=192&v=4')
+  const item = card(parts)
+  assert.match(item.description, /5001 stars · 1 fork · 2 contributors · 12345 commits · 5K\+ open issues · 0 open PRs/)
+  assert.match(item.description, /MIT · Apache-2.0 · Rust 80\.4% · C\+\+ 19\.6%/)
+  const links = parts.at(-1).content
+  for (const suffix of ['#readme', '/releases', '/commits', '/issues', '/pulls']) {
+    assert.ok(links.includes('](' + base + suffix + ')'), links)
+  }
+  const png = await readCard(request, item.media.url)
+  assert.deepEqual(await readCard(request, item.media.url), png)
+  const slack = await (await request(path, slackbot)).text()
+  assert.match(slack, /Rust 80\.4%/)
+  assert.match(slack, /12345 commits/)
+  assert.ok(slack.includes(item.media.url))
+  assert.doesNotMatch(slack, /discord:component-embed/)
+  assert.deepEqual(calls.sort(), ['/owner/my_repo', '/owner/my_repo/_sidebar/contributors', '/owner/my_repo/_sidebar/languages'])
+})
+
+test('repository previews stay honest on missing sidebars, disabled issues and oversized READMEs', async t => {
+  const calls = []
+  const request = worker(t, req => {
+    const { hostname, pathname } = new URL(req.url)
+    assert.equal(hostname, 'github.com')
+    calls.push(pathname)
+    if (pathname.endsWith('/languages')) return new Response('x'.repeat(17000))
+    if (pathname.endsWith('/contributors')) return new Response('', { status: 429 })
+    if (pathname.endsWith('/about')) return Response.json({
+      description: 'Read this', stargazerCount: 99, forksCount: 0, watcherCount: 2,
+      repo: { isArchived: true, ownerAvatarUrl: 'https://example.org/a.png' }
+    })
+    return new Response(`<meta property="og:url" content="https://github.com/o/r">
+      <script>{"localNavigation":[{"id":"pull-requests","count":1}]}</script>
+      <script data-target="react-app.embeddedData">{"commitCount":"1","overviewFiles":[
+        {"preferredFileType":"readme","richText":"${'x'.repeat(250000)}"}],"sidebarAboutData":{"stargazerCount":80}}`)
+  })
+  const parts = discord(await (await request('/gh/o/r')).text())
+  assert.match(parts[0].content, /Archived repository\nRead this/)
+  assert.match(card(parts).description, /99 stars · 0 forks · 1 commit · 1 open PR · 2 watchers/)
+  assert.doesNotMatch(JSON.stringify(parts), /example\.org|contributors|issues|%|releases/)
+  assert.ok(parts.at(-1).content.includes('/pulls)'))
+  await readCard(request, card(parts).media.url)
+  assert.equal(calls.length, 4)
+})
+
+test('a private repository never gets a card, even when a sidebar responds', async t => {
+  const request = worker(t, req => new URL(req.url).pathname.includes('/_sidebar/')
+    ? Response.json({ contributorCount: 4 })
+    : new Response('<meta property="og:url" content="https://github.com/o/r"><meta name="octolytics-dimension-repository_public" content="false">'))
+  assert.equal((await request('/gh/o/r')).status, 307)
+  assert.equal((await request('/card/v3/gh/o/r.png')).status, 404)
+})
+
 test('public GitHub pages use their own content and omit private Gists', async t => {
   const data = {
     '/users/ada': { login: 'ada', name: 'Ada', bio: 'Compiler engineer', public_repos: 2 },
-    '/repos/ada/test': { full_name: 'ada/test', description: 'Tiny compiler', stargazers_count: 21, forks_count: 1 },
+    '/repos/ada/test': { full_name: 'ada/test', description: 'Tiny compiler', stargazers_count: 21, forks_count: 1, open_issues_count: 19 },
     '/repos/ada/test/contents/src': [{ name: 'lib.rs', type: 'file' }, { name: 'tests', type: 'dir' }],
     '/repos/ada/test/releases/tags/v1': { name: 'Stable', tag_name: 'v1', body_text: 'First stable release' },
     '/repos/ada/test/commits/abc1234': { sha: 'abc1234', commit: {message:'Fix a typo'}, stats: { additions:1, deletions:1 } },
@@ -1027,6 +1117,9 @@ test('public GitHub pages use their own content and omit private Gists', async t
   }
   const request = worker(t, req => {
     const url = new URL(req.url)
+    if (url.hostname === 'github.com' && url.pathname.startsWith('/ada/test')) {
+      return new Response('', { status: 503 })
+    }
     assert.equal(url.hostname, 'api.github.com')
     assert.ok(Object.hasOwn(data, url.pathname), url.pathname)
     return Response.json(data[url.pathname])
@@ -1039,6 +1132,7 @@ test('public GitHub pages use their own content and omit private Gists', async t
   ]) {
     const parts = discord(await (await request(path)).text())
     assert.ok(card(parts).description.includes(expected), path)
+    if (path === '/gh/ada/test') assert.doesNotMatch(card(parts).description, /issue|PR|100%/)
     await readCard(request, card(parts).media.url)
   }
   assert.equal((await request('/gist/ada/123def')).status, 307)
@@ -1183,9 +1277,9 @@ test('card URLs accept only canonical GitHub paths and skip unsupported glyphs',
     return new Response('const key = "你好世界";\nnext();')
   })
   for (const path of [
-    '/card/v2/x/20.png', '/card/v2/gh/org/project/b/dev/a.js.png?L2-L1',
-    '/card/v2/https://github.com/org/project.png', '/card/v2/gh/org/project.png?unused',
-    '/card/v2/gh/org/project/b/dev/a.js', '/card/v2/gh/org/project/blob/dev/a.js.png'
+    '/card/v3/x/20.png', '/card/v3/gh/org/project/b/dev/a.js.png?L2-L1',
+    '/card/v3/https://github.com/org/project.png', '/card/v3/gh/org/project.png?unused',
+    '/card/v3/gh/org/project/b/dev/a.js', '/card/v3/gh/org/project/blob/dev/a.js.png'
   ]) {
     assert.equal((await request(path)).status, 404, path)
   }
@@ -1194,7 +1288,7 @@ test('card URLs accept only canonical GitHub paths and skip unsupported glyphs',
   const native = discord(await (await request(file)).text())
   assert.ok(!native.some(p => p.type === 12))
   assert.match(native[1].content, /你好世界/)
-  assert.equal((await request('/card/v2' + file + '.png')).status, 404)
+  assert.equal((await request('/card/v3' + file + '.png')).status, 404)
   const selected = card(discord(await (await request(file + '?L2')).text()))
   await readCard(request, selected.media.url)
   assert.equal(calls.length, 1)
