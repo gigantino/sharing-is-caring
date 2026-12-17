@@ -109,9 +109,12 @@ pub(super) async fn fetch(client: &Client, kind: GitHub, path: &str) -> Result<P
     use GitHub::*;
     let (path, anchor) = path.split_once('#').map_or((path, ""), |(p, a)| (p, a));
     if kind == Profile {
-        let data =
-            http::github_json(client, url(format!("https://api.github.com/users/{path}"))?).await?;
-        return profile(&data).ok_or("missing profile");
+        let api = url(format!("https://api.github.com/users/{path}"))?;
+        return match http::github_json(client, api).await {
+            Ok(data) => profile(&data).ok_or("missing profile"),
+            Err("rate limited") => web::fetch(client, kind, path, "", "").await,
+            Err(error) => Err(error),
+        };
     }
     let (user, rest) = path.split_once('/').ok_or("missing owner")?;
     if kind == Gist {
@@ -131,7 +134,7 @@ pub(super) async fn fetch(client: &Client, kind: GitHub, path: &str) -> Result<P
     }
     let change = anchor.strip_prefix("diff-");
     if kind == Files && (anchor.is_empty() || change.is_some()) {
-        return diff::pull(client, repo, id, change).await;
+        return diff::unified(client, kind, repo, id, change).await;
     }
     let endpoint = if let Some(comment) = anchor.strip_prefix("issuecomment-") {
         format!("/issues/comments/{comment}")
@@ -167,9 +170,15 @@ pub(super) async fn fetch(client: &Client, kind: GitHub, path: &str) -> Result<P
         {
             return web::comment(client, kind, repo, id, anchor).await;
         }
+        Err("rate limited" | "response too large") if kind == Compare => {
+            return diff::unified(client, kind, repo, arg, change).await;
+        }
         Err("rate limited" | "response too large")
             if anchor.is_empty()
-                && matches!(kind, Repository | Issue | Pull | Release | Commit) =>
+                && matches!(
+                    kind,
+                    Repository | Issue | Pull | Release | Commit | Directory
+                ) =>
         {
             return web::fetch(client, kind, path, repo, id).await;
         }
@@ -182,7 +191,12 @@ pub(super) async fn fetch(client: &Client, kind: GitHub, path: &str) -> Result<P
         Repository => repository(&data, repo),
         Issue | Pull => ticket(&data, repo, id, kind),
         Commit => commit(&data, repo, change),
-        Compare => compare(&data, repo, arg, change),
+        Compare => compare(
+            repo,
+            arg,
+            &data["total_commits"],
+            diff::patch(&data["files"], change),
+        ),
         Directory => source::directory(&data, repo, arg),
         Release => release(&data, repo),
         _ => None,
@@ -392,10 +406,10 @@ fn commit(data: &Value, repo: &str, change: Option<&str>) -> Option<Preview> {
     ))
 }
 
-fn compare(data: &Value, repo: &str, range: &str, change: Option<&str>) -> Option<Preview> {
+fn compare(repo: &str, range: &str, count: &Value, code: Option<Code>) -> Option<Preview> {
     let mut details = Details::new(repo, "Compare");
-    details.count(&data["total_commits"], "commit");
-    details.code = diff::patch(&data["files"], change);
+    details.count(count, "commit");
+    details.code = code;
     let (base, head) = range.split_once("...")?;
     Some(details.finish(
         &format!("{} → {}", decoded(base), decoded(head)),

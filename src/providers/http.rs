@@ -64,17 +64,46 @@ pub(super) async fn prefix(client: &Client, url: Url, bytes: usize) -> Result<Ve
     request(client, url, 3000, Read::Prefix(bytes)).await
 }
 
+pub(super) async fn github_page(client: &Client, url: Url, bytes: usize) -> Result<Vec<u8>> {
+    request(client, url, 3000, Read::GitHubPage(bytes)).await
+}
+
 #[derive(Clone, Copy)]
 enum Read {
     GitHub,
+    GitHubPage(usize),
     Full(usize),
     Prefix(usize),
 }
 
 impl Read {
+    // Repository moves change only the owner/repo part. A second request is
+    // a plain prefix read, so it cannot follow another redirect.
+    fn moved(self, old: &Url, location: &str) -> Option<(Url, usize)> {
+        let Self::GitHubPage(limit) = self else {
+            return None;
+        };
+        let new = location.strip_prefix("https://github.com/")?;
+        let mut path = new.splitn(3, '/');
+        for segment in [path.next()?, path.next()?] {
+            if matches!(segment, "" | "." | "..")
+                || !segment
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+            {
+                return None;
+            }
+        }
+        let route = old.path().strip_prefix('/')?.splitn(3, '/').nth(2);
+        if old.host_str()? != "github.com" || path.next() != route {
+            return None;
+        }
+        Some((Url::parse(location).ok()?, limit))
+    }
+
     fn header(self) -> Option<(&'static str, String)> {
         match self {
-            Self::Prefix(n) => Some(("Range", format!("bytes=0-{}", n - 1))),
+            Self::Prefix(n) | Self::GitHubPage(n) => Some(("Range", format!("bytes=0-{}", n - 1))),
             Self::GitHub => Some(("Accept", "application/vnd.github.text+json".into())),
             _ => None,
         }
@@ -84,7 +113,7 @@ impl Read {
     // prefix is available, but never accept a partial API response.
     fn append(self, bytes: &mut Vec<u8>, chunk: &[u8]) -> Result<bool> {
         match self {
-            Self::Prefix(n) => {
+            Self::Prefix(n) | Self::GitHubPage(n) => {
                 bytes.extend_from_slice(&chunk[..chunk.len().min(n - bytes.len())]);
                 Ok(bytes.len() == n)
             }
@@ -119,6 +148,15 @@ async fn request(client: &Client, url: Url, ms: u32, read: Read) -> Result<Vec<u
         request = request.header(name, value);
     }
     let mut response = request.send().await.map_err(|_| "request failed")?;
+    if response.status().as_u16() == 301
+        && let Some(location) = response
+            .headers()
+            .get("location")
+            .and_then(|v| v.to_str().ok())
+        && let Some((new, limit)) = read.moved(response.url(), location)
+    {
+        return Box::pin(prefix(client, new, limit)).await;
+    }
     status(response.status().as_u16(), read)?;
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| "read failed")? {
@@ -150,6 +188,12 @@ async fn request(client: &Client, url: Url, ms: u32, read: Read) -> Result<Vec<u
         .send_with_signal(&signal)
         .await
         .map_err(|_| "request failed")?;
+    if response.status_code() == 301
+        && let Ok(Some(location)) = response.headers().get("Location")
+        && let Some((new, limit)) = read.moved(&url, &location)
+    {
+        return Box::pin(prefix(client, new, limit)).await;
+    }
     status(response.status_code(), read)?;
     let stream = response.stream().map_err(|_| "missing response")?;
     read_stream(stream, read).await.map_err(|status| {

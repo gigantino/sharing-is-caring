@@ -118,28 +118,25 @@ pub(super) fn gist(data: &Value, user: &str, anchor: &str) -> Option<Preview> {
 }
 
 pub(super) fn directory(data: &Value, repo: &str, arg: &str) -> Option<Preview> {
-    let entries = data.as_array()?;
+    let entries = data.as_array().or_else(|| data["items"].as_array())?;
+    let count = data["totalCount"].as_u64().unwrap_or(entries.len() as u64);
     let (reference, name) = arg.split_once('/').unwrap_or((arg, ""));
     let mut details = Details::new(repo, reference_label(reference));
     let mut listing = Vec::new();
     for entry in entries.iter().take(12) {
         let mut item = excerpt(entry["name"].as_str()?, 90, 1);
-        if entry["type"] == "dir" {
+        if entry["type"] == "dir" || entry["contentType"] == "directory" {
             item.push('/');
         }
         listing.push(item);
     }
-    if entries.len() == 1000 {
+    if data.is_array() && entries.len() == 1000 {
         details.facts.push("1,000+ entries".into());
     } else {
         details.facts.push(format!(
             "{} {}",
-            entries.len(),
-            if entries.len() == 1 {
-                "entry"
-            } else {
-                "entries"
-            }
+            count,
+            if count == 1 { "entry" } else { "entries" }
         ));
     }
     details.code = Some(Code::Directory(listing.join("\n")));

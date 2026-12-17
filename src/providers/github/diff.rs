@@ -1,18 +1,25 @@
-use super::{Client, Code, Details, Preview, Result, Value, excerpt, http, url};
+use super::{Client, Code, Details, GitHub, Preview, Result, Value, excerpt, http, url};
 use sha2::{Digest, Sha256};
 
-// The Files tab has a public unified diff. Fetch one bounded prefix, with no
-// GitHub API calls or requests for the individual changed files.
-pub(super) async fn pull(
+// One bounded diff contains the changes, without separate requests for
+// each file. Comparisons also have this option when the API is unavailable.
+pub(super) async fn unified(
     client: &Client,
+    kind: GitHub,
     repo: &str,
     id: &str,
     change: Option<&str>,
 ) -> Result<Preview> {
-    let endpoint = url(format!(
-        "https://patch-diff.githubusercontent.com/raw/{repo}/pull/{id}.diff"
-    ))?;
-    let bytes = http::prefix(client, endpoint, 128 * 1024 + 1).await?;
+    let limit = 128 * 1024 + 1;
+    let bytes = if kind == GitHub::Compare {
+        let endpoint = url(format!("https://github.com/{repo}/compare/{id}.diff"))?;
+        http::github_page(client, endpoint, limit).await?
+    } else {
+        let endpoint = url(format!(
+            "https://patch-diff.githubusercontent.com/raw/{repo}/pull/{id}.diff"
+        ))?;
+        http::prefix(client, endpoint, limit).await?
+    };
     let data = String::from_utf8_lossy(&bytes);
     let data = data.strip_prefix("diff --git ").ok_or("missing diff")?;
     let mut files = data.split("\ndiff --git ").take(128).peekable();
@@ -28,6 +35,10 @@ pub(super) async fn pull(
             continue;
         };
         let patch = &file[start + 1..];
+        if kind == GitHub::Compare {
+            let code = named_hunk(name, patch, target).ok_or("missing selected line")?;
+            return super::compare(repo, id, &Value::Null, Some(code)).ok_or("missing comparison");
+        }
         let mut details = Details::new(repo, format!("Pull request #{id} · Files"));
         if bytes.len() <= 128 * 1024 || files.peek().is_some() {
             let (mut added, mut removed) = (0, 0);
@@ -61,17 +72,21 @@ pub(super) fn patch(files: &Value, change: Option<&str>) -> Option<Code> {
     files.as_array()?.iter().take(128).find_map(|file| {
         let name = file["filename"].as_str()?;
         let target = target(name, change)?;
-        let mut path = excerpt(name, 150, 1);
-        let (text, start) = hunk(file["patch"].as_str()?, target)?;
-        if !target.is_empty() {
-            path.push_str(" · ");
-            path.push_str(&location(target));
-        }
-        Some(Code::Patch {
-            path,
-            text,
-            start: Some(start),
-        })
+        named_hunk(name, file["patch"].as_str()?, target)
+    })
+}
+
+pub(super) fn named_hunk(name: &str, patch: &str, target: &str) -> Option<Code> {
+    let mut path = excerpt(name, 150, 1);
+    let (text, start) = hunk(patch, target)?;
+    if !target.is_empty() {
+        path.push_str(" · ");
+        path.push_str(&location(target));
+    }
+    Some(Code::Patch {
+        path,
+        text,
+        start: Some(start),
     })
 }
 

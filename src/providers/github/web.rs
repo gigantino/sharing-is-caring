@@ -12,16 +12,86 @@ pub(super) async fn fetch(
 ) -> Result<Preview> {
     let (page, limit) = match kind {
         GitHub::Pull => (format!("{repo}/pull/{id}/files"), 160),
-        GitHub::Issue | GitHub::Repository => (path.to_owned(), 192),
+        GitHub::Issue | GitHub::Repository | GitHub::Directory => (path.to_owned(), 192),
+        GitHub::Profile => (path.to_owned(), 144),
+        GitHub::Commit => (path.to_owned(), 208),
         _ => (path.to_owned(), 64),
     };
-    let data = http::prefix(
+    let data = http::github_page(
         client,
         url(format!("https://github.com/{page}"))?,
         limit * 1024,
     )
     .await?;
-    parse(&String::from_utf8_lossy(&data), kind, repo, id).ok_or("no public GitHub metadata")
+    let html = String::from_utf8_lossy(&data);
+    if html.contains(r#"name="octolytics-dimension-repository_public" content="false""#) {
+        return Err("unavailable repository");
+    }
+    if kind == GitHub::Profile {
+        return profile(&html, path).ok_or("missing profile");
+    }
+    if kind == GitHub::Directory {
+        let arg = path.split_once("/tree/").ok_or("missing directory")?.1;
+        let tree = embedded(&html, r#""tree":"#).ok_or("missing tree")?;
+        return super::source::directory(&tree, repo, arg).ok_or("missing directory");
+    }
+    parse(&html, kind, repo, id).ok_or("no public GitHub metadata")
+}
+
+fn profile(html: &str, login: &str) -> Option<Preview> {
+    let profile =
+        attr(html, r#"property="og:url" content=""#)?.strip_prefix("https://github.com/")?;
+    if !profile.eq_ignore_ascii_case(login) {
+        return None;
+    }
+    let field = |key| {
+        html.split_once(key)?
+            .1
+            .split_once('<')
+            .map(|(v, _)| v.trim())
+    };
+    let name = field(r#"itemprop="name">"#)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(profile);
+    let bio = attr(html, r#"data-bio-text=""#).unwrap_or_default();
+    let repos = attr(html, r#"property="og:description" content=""#).and_then(|s| {
+        s.strip_prefix(profile)?
+            .strip_prefix(" has ")?
+            .split_whitespace()
+            .next()?
+            .replace(',', "")
+            .parse::<u64>()
+            .ok()
+    });
+    let mut details = Details::new("", "GitHub");
+    details.count(&json!(repos), "public repo");
+    if let Some((_, rest)) = html.split_once(&format!(
+        r#"href="https://github.com/{profile}?tab=followers">"#
+    )) && let Some((link, _)) = rest.split_once("</a>")
+        && let Some((_, count)) = link.split_once(r#"<span class="text-bold color-fg-default">"#)
+        && let Some((count, _)) = count.split_once("</span>")
+        && !count.is_empty()
+        && count.len() < 12
+        && count
+            .bytes()
+            .all(|b| b.is_ascii_digit() || b".,kmKM".contains(&b))
+    {
+        details.facts.push(format!(
+            "{} {}",
+            count.to_ascii_uppercase(),
+            if count == "1" {
+                "follower"
+            } else {
+                "followers"
+            }
+        ));
+    }
+    Some(details.finish(
+        &html_escape::decode_html_entities(name),
+        &html_escape::decode_html_entities(bio),
+        &json!({"login":profile}),
+        &Value::Null,
+    ))
 }
 
 fn attr<'a>(html: &'a str, marker: &str) -> Option<&'a str> {
@@ -41,9 +111,6 @@ fn embedded(html: &str, key: &str) -> Option<Value> {
 }
 
 fn parse(html: &str, kind: GitHub, repo: &str, id: &str) -> Option<Preview> {
-    if html.contains(r#"name="octolytics-dimension-repository_public" content="false""#) {
-        return None;
-    }
     let title = attr(html, r#"property="og:title" content=""#)?;
     let title = html_escape::decode_html_entities(title);
     let text = attr(html, r#"property="og:description" content=""#).unwrap_or_default();
@@ -80,9 +147,49 @@ fn parse(html: &str, kind: GitHub, repo: &str, id: &str) -> Option<Preview> {
             details.count(&about["forksCount"], "fork");
         }
         repo
+    } else if kind == GitHub::Discussion {
+        // GitHub appends the project and discussion number after the title.
+        let project = repo.strip_prefix("orgs/").unwrap_or(repo);
+        title
+            .strip_suffix(&format!(" · {project} · Discussion #{id}"))
+            .unwrap_or(&title)
+    } else if kind == GitHub::Issue {
+        title
+            .strip_suffix(&format!(" · Issue #{id} · {repo}"))
+            .unwrap_or(&title)
     } else {
-        title.split(" · ").next().unwrap_or(&title)
+        title
+            .rsplit_once(" · ")
+            .map_or(title.as_ref(), |(name, _)| name)
     };
+    if kind == GitHub::Release {
+        let title = name.strip_prefix("Release ").unwrap_or(name);
+        return Some(details.finish(title, text, &Value::Null, &Value::Null));
+    }
+    if kind == GitHub::Commit
+        && let Some(commit) = embedded(html, r#""commitRoute":{"commit":"#)
+    {
+        details.context = format!("Commit {}", commit["oid"].as_str()?.get(..7)?);
+        if let Some(stats) = embedded(html, r#""headerInfo":"#) {
+            details.changes(&stats);
+        }
+        // The abbreviated page can end in the middle of a large diff. Use
+        // just the first complete file, or keep the commit summary alone.
+        if let Some(first) = embedded(html, r#""diffEntryData":["#)
+            && let Some(path) = first["path"].as_str()
+            && let Some(lines) = first["diffLines"].as_array()
+        {
+            let patch = lines
+                .iter()
+                .filter_map(|line| line["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("\n");
+            details.code = super::diff::named_hunk(path, &patch, "");
+        }
+        let author = &commit["authors"][0];
+        let user = json!({"login":author["login"],"avatar_url":author["avatarUrl"]});
+        return Some(details.finish(name, text, &user, &commit["authoredDate"]));
+    }
     Some(details.finish(name, text, &Value::Null, &Value::Null))
 }
 

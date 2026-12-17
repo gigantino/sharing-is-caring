@@ -1080,6 +1080,69 @@ test('rate-limited GitHub cards retain the PR diffstat and issue body at the edg
   assert.deepEqual(calls, ['/repos/org/test/pulls/42', '/org/test/pull/42/files', '/repos/org/test/issues/7', '/org/test/issues/7'])
 })
 
+test('public GitHub pages retain code and metadata when the API is busy', async t => {
+  const pages = {
+    '/ada': `<meta property="og:url" content="https://github.com/ada">
+      <meta property="og:description" content="ada has 8 repositories available.">
+      <span itemprop="name">Ada</span><div data-bio-text="Code &amp; diagrams"></div>
+      <a href="https://github.com/ada?tab=followers"><span class="text-bold color-fg-default">3.1k</span></a>`,
+    '/orgs/ada/discussions/1': '<meta property="og:title" content="Plans · Q2 · ada · Discussion #1">',
+    '/ada/r/tree/main/src': `<script data-target="react-app.embeddedData">{"payload":{"tree":{"items":[
+      {"name":"log.rs","contentType":"file"},{"name":"tests","contentType":"directory"}],"totalCount":2},"rest":`,
+    '/ada/r/compare/a...b.diff': 'diff --git a/log.rs b/log.rs\n@@ -1 +1 @@\n-old\n+new',
+    '/ada/r/commit/abc1234': `<meta property="og:title" content="Ready · ada/r@abc1234">
+      <script data-target="react-app.embeddedData">{"payload":{"commitRoute":{"commit":{"oid":"abc1234",
+      "authors":[{"login":"ada"}]},"diffEntryData":[{"path":"log.rs","diffLines":[{"text":"@@ -1 +1 @@"},
+      {"text":"-old"},{"text":"+new"}]}],"headerInfo":{"additions":1,"deletions":1}}}}`,
+    '/ada/r/commit/def5678': `<meta property="og:title" content="Summary only · ada/r@def5678">
+      <script data-target="react-app.embeddedData">{"payload":{"commitRoute":{"commit":{"oid":"def5678"},
+      "diffEntryData":[{"path":"incomplete.rs","diffLines":[`
+  }
+  const calls = []
+  const request = worker(t, req => {
+    const { hostname, pathname } = new URL(req.url)
+    if (hostname === 'api.github.com') return new Response('', { status: 429 })
+    calls.push(pathname)
+    assert.equal(hostname, 'github.com')
+    assert.ok(Object.hasOwn(pages, pathname))
+    return new Response(pages[pathname])
+  })
+  for (const [path, text] of [
+    ['/gh/ada', ['@ada', 'Code & diagrams', '8 public repos', '3.1K followers']],
+    ['/gh/orgs/ada/discussions/1', ['Discussion #1 · Plans · Q2']],
+    ['/gh/ada/r/tree/main/src', ['log.rs\ntests/', '2 entries']],
+    ['/gh/ada/r/compare/a...b', ['a → b', 'log.rs', '-old\n+new']],
+    ['/gh/ada/r/c/abc1234', ['Ready', '@ada', 'log.rs', '-old\n+new', '+1 −1']],
+    ['/gh/ada/r/c/def5678', ['Summary only', 'Commit def5678']]
+  ]) {
+    const item = card(discord(await (await request(path)).text()))
+    for (const token of text) assert.ok(item.description.includes(token), item.description)
+    assert.doesNotMatch(item.description, /incomplete\.rs|Q2 · ada/)
+    await readCard(request, item.media.url)
+  }
+  assert.equal((await request('/gist/ada/123def')).status, 307)
+  assert.deepEqual(calls, Object.keys(pages))
+})
+
+test('GitHub pages follow one repository move and keep the original resource', async t => {
+  const calls = []
+  const request = worker(t, req => {
+    const { hostname, pathname } = new URL(req.url)
+    if (hostname === 'api.github.com') return new Response('', { status: 403 })
+    calls.push(req.url)
+    if (pathname === '/new/r/issues/1') return new Response('<meta property="og:title" content="Moved">')
+    if (pathname === '/old/r/issues/2') return Response.redirect('https://example.org/new/r/issues/2', 301)
+    if (pathname === '/old/r/issues/3') return Response.redirect('https://github.com/new/r/issues/4', 301)
+    return Response.redirect('https://github.com/new/r/issues/' + pathname.at(-1), 301)
+  })
+  const item = card(discord(await (await request('/gh/old/r/i/1')).text()))
+  assert.match(item.description, /Moved/)
+  await readCard(request, item.media.url)
+  for (const id of [2, 3, 5]) assert.equal((await request('/gh/old/r/i/' + id)).status, 307)
+  assert.deepEqual(calls, ['old/r/issues/1', 'new/r/issues/1', 'old/r/issues/2', 'old/r/issues/3',
+    'old/r/issues/5', 'new/r/issues/5'].map(path => 'https://github.com/' + path))
+})
+
 test('card URLs accept only canonical GitHub paths and skip unsupported glyphs', async t => {
   const calls = []
   const request = worker(t, req => {
