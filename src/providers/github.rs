@@ -10,6 +10,7 @@ use url::Url;
 
 mod diff;
 mod source;
+mod web;
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Details {
@@ -103,7 +104,7 @@ pub(super) async fn fetch(client: &Client, kind: GitHub, path: &str) -> Result<P
         return source::file(client, repo, arg).await;
     }
     if kind == Discussion {
-        return public_page(client, path, repo, format!("Discussion #{id}")).await;
+        return web::fetch(client, kind, path, repo, id).await;
     }
     let change = anchor.strip_prefix("diff-");
     if kind == Files && (anchor.is_empty() || change.is_some()) {
@@ -141,14 +142,7 @@ pub(super) async fn fetch(client: &Client, kind: GitHub, path: &str) -> Result<P
             if anchor.is_empty()
                 && matches!(kind, Repository | Issue | Pull | Release | Commit) =>
         {
-            let label = match kind {
-                Issue => format!("Issue #{id}"),
-                Pull => format!("Pull request #{id}"),
-                Release => "Release".into(),
-                Commit => "Commit".into(),
-                _ => String::new(),
-            };
-            return public_page(client, path, repo, label).await;
+            return web::fetch(client, kind, path, repo, id).await;
         }
         Err(error) => return Err(error),
     };
@@ -401,29 +395,4 @@ fn release(data: &Value, repo: &str) -> Option<Preview> {
         details.count(&Value::from(assets.len()), "asset");
     }
     Some(details.finish(title, &body(data), &data["author"], &data["published_at"]))
-}
-
-// Discussions have no anonymous REST endpoint. The public Open Graph summary
-// also works when a shared worker has exhausted its anonymous API budget.
-async fn public_page(client: &Client, path: &str, repo: &str, context: String) -> Result<Preview> {
-    let data = http::prefix(client, url(format!("https://github.com/{path}"))?, 65536).await?;
-    let head = String::from_utf8_lossy(&data);
-    let attr = |name: &str| {
-        let (_, rest) = head.split_once(&format!("property=\"og:{name}\" content=\""))?;
-        Some(html_escape::decode_html_entities(rest.split_once('"')?.0).into_owned())
-    };
-    let title = attr("title").ok_or("no GitHub metadata")?;
-    let title = if context.is_empty() {
-        repo
-    } else {
-        title.split(" · ").next().unwrap_or(&title)
-    };
-    let text = attr("description").unwrap_or_default();
-    let text = text.strip_suffix(&format!(" - {repo}")).unwrap_or(&text);
-    let context = if context.is_empty() {
-        "GitHub".into()
-    } else {
-        context
-    };
-    Ok(Details::new(repo, context).finish(title, text, &Value::Null, &Value::Null))
 }

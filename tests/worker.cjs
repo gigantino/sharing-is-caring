@@ -1011,3 +1011,32 @@ test('public GitHub pages use their own content and omit private Gists', async t
   assert.equal((await request('/gist/ada/123def')).status, 307)
   assert.equal((await request('/gist/someone/123abc')).status, 307)
 })
+
+test('rate-limited GitHub cards retain the PR diffstat and issue body at the edge', async t => {
+  const calls = []
+  const request = worker(t, req => {
+    const {hostname,pathname} = new URL(req.url)
+    calls.push(pathname)
+    if (hostname === 'api.github.com') return new Response('', { status: 403 })
+    assert.equal(hostname, 'github.com')
+    if (pathname === '/org/test/pull/42/files') return new Response(`
+      <meta property="og:title" content="Compare a &amp; b by Ada · Pull Request #42 · org/test">
+      <meta property="og:description" content="Use a &amp;gt; b">
+      <span title="Status: Merged"></span><relative-time datetime="2026-01-01T00:00:00Z"></relative-time>
+      <span id="diffstat"><span class="color-fg-success">+1,231</span><span class="color-fg-danger">−1</span></span>
+      <span id="files_tab_counter" title="3"></span><span id="conversation_tab_counter" title="1"></span>`)
+    return new Response(`<meta property="og:title" content="Issue title">
+      <meta property="og:description" content="Cut off ...">
+      <script data-target="react-app.embeddedData">{"payload":{"issue":{"number":7,"title":"Issue title",
+      "body":"The full body","author":{"login":"Lin"},"totalCommentsCount":2,"state":"OPEN"},"rest":`)
+  })
+  const [header, summary, footer] = discord(await (await request('/gh/org/test/pr/42')).text())
+  assert.match(header.components[0].content, /## Compare a & b\n-# Merged · @Ada/)
+  assert.equal(summary.content, 'Use a \\> b')
+  assert.match(footer.content, /\+1231 −1 · 3 files · 1 comment/)
+  const issue = discord(await (await request('/gh/org/test/i/7')).text())
+  assert.match(issue[0].content, /Open · @Lin/)
+  assert.equal(issue[1].content, 'The full body')
+  assert.equal(issue[2].content, '-# 2 comments')
+  assert.deepEqual(calls, ['/repos/org/test/pulls/42', '/org/test/pull/42/files', '/repos/org/test/issues/7', '/org/test/issues/7'])
+})
