@@ -49,6 +49,8 @@ GitHub repository previews fetch a page prefix and two small sidebar responses i
 
 The [Worker](../src/edge.rs) and [wrangler.toml](../wrangler.toml) limit each invocation to 20 milliseconds of CPU time and nine subrequests. A GitHub preview reserves two [cache operations](https://developers.cloudflare.com/workers/platform/limits/#cache-api-limits) for metadata, leaving up to seven upstream requests including redirects. A PNG request reserves two more for the image, leaving five.
 
+On a repository image cache miss, the Worker uses the remaining requests for up to three 84-pixel contributor photos in parallel. Each photo has a 32 KiB limit and a 750 ms timeout. If both caches are cold, the Worker can skip writing the metadata to fit one more photo. It still caches the finished PNG.
+
 The original platform serves photos and videos. Social post counts are text in the preview. GitHub cards use a separate PNG request when the chat app loads the image.
 
 Check requests and CPU time under **Workers & Pages** in the **Metrics** tab. All Workers on the account share the [included usage](https://developers.cloudflare.com/workers/platform/pricing/). On Workers Paid, set [spending alerts](https://developers.cloudflare.com/billing/manage/spend-management/) with **Block usage** off for email only. These alerts cover account-wide Workers overages and exclude the subscription fee.

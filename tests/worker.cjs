@@ -1072,14 +1072,58 @@ test('one repository lookup feeds the compact image, activity links, alt text an
   assert.deepEqual(calls.sort(), ['/owner/my_repo', '/owner/my_repo/_sidebar/contributors', '/owner/my_repo/_sidebar/languages'])
 })
 
+test('only an uncached repository image asks for up to three contributor portraits', async t => {
+  const cdn = 'https://avatars.githubusercontent.com/u/'
+  const calls = []
+  // Solid #13bf47, 84 by 84. The decoded color must reach the card palette.
+  const avatar = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAFQAAABUCAMAAAArteDzAAAAA1BMVEUTv0cy/0a3AAAAHklEQVRYw+3BAQ0AAADCoPdPbQ43oAAAAAAAAIAnAxvkAAEeS6SYAAAAAElFTkSuQmCC', 'base64')
+  const request = worker(t, req => {
+    calls.push(req.url)
+    if (req.url.startsWith(cdn + '1?')) return new Response(avatar)
+    if (req.url.startsWith(cdn + '2?')) return Response.redirect('https://example.org/avatar')
+    if (req.url.startsWith(cdn + '3?')) return new Response('x'.repeat(32769))
+    if (req.url.endsWith('/contributors')) return Response.json({
+      contributorCount: 4,
+      contributors: [1, 2, 3, 4].map(id => ({ avatarUrl: cdn + id + '?s=64&extra=ignore' }))
+    })
+    if (req.url.endsWith('/languages')) return Response.json({ languages: [
+      { name: 'Go', percentage: 100, color: '#00add8' }
+    ] })
+    return new Response(`<meta property="og:url" content="${req.url}">
+      <script data-target="react-app.embeddedData">{"commitCount":42,"sidebarAboutData":{
+        "description":"A small project","stargazerCount":5,"forksCount":2}}</script>`)
+  })
+  const path = '/gh/o/r'
+  assert.equal((await request(path, { headers: { 'User-Agent': 'Mozilla' } })).status, 307)
+  assert.equal(calls.length, 0)
+  const parts = discord(await (await request(path)).text())
+  assert.deepEqual(parts.map(p => p.type), [12, 10])
+  assert.match(card(parts).description, /o\/r · 5 stars · 2 forks · 4 contributors .*Go 100%\nA small project/)
+  assert.equal(parts[1].content, '[42 commits](https://github.com/o/r/commits)')
+  assert.equal(calls.length, 3)
+  for (const url of [card(parts).media.url, 'https://sharing.sh/card/v3/gh/o/cold.png']) {
+    // The second image arrives at an edge without cached metadata.
+    calls.length = 0
+    const png = await readCard(request, url)
+    assert.ok(png.readUInt32BE(20) > 500)
+    assert.ok(png.includes(Buffer.from([0x13, 0xbf, 0x47])))
+    assert.deepEqual(await readCard(request, url), png)
+    assert.equal(calls.length, url.includes('cold') ? 6 : 3)
+    assert.deepEqual(calls.slice(-3).sort(), [1, 2, 3].map(id => cdn + id + '?s=84&v=4'))
+  }
+})
+
 test('activity updates change the links without invalidating the same repository image', async t => {
-  async function preview(stars, pulls, commits) {
+  async function preview(stars, pulls, commits, description = '', user = 7) {
     const request = worker(t, req => {
+      if (req.url.endsWith('/contributors')) return Response.json({
+        contributors: [{ avatarUrl: 'https://avatars.githubusercontent.com/u/' + user }]
+      })
       if (req.url.includes('/_sidebar/')) return Response.json({})
       return new Response(`<meta property="og:url" content="https://github.com/o/r">
         <script>{"localNavigation":[{"id":"pull-requests","count":${pulls}}]}</script>
         <script data-target="react-app.embeddedData">{"commitCount":${commits},
-          "sidebarAboutData":{"stargazerCount":${stars},"forksCount":2}}</script>`)
+          "sidebarAboutData":{"stargazerCount":${stars},"forksCount":2,"description":"${description}"}}</script>`)
     })
     return discord(await (await request('/gh/o/r')).text())
   }
@@ -1089,6 +1133,8 @@ test('activity updates change the links without invalidating the same repository
   assert.equal(more.at(-1).content, '[1 commit](https://github.com/o/r/commits) · [2 PRs](https://github.com/o/r/pulls)')
   assert.equal(card(first).media.url, card(more).media.url)
   assert.notEqual(card(more).media.url, card(await preview(41, 2, 1)).media.url)
+  assert.notEqual(card(more).media.url, card(await preview(40, 2, 1, 'New text')).media.url)
+  assert.notEqual(card(more).media.url, card(await preview(40, 2, 1, '', 8)).media.url)
 })
 
 test('a lone repository counter stays in native text', async t => {

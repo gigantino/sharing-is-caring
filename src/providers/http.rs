@@ -20,6 +20,14 @@ impl Client {
             remaining: std::cell::Cell::new(requests),
         }
     }
+
+    pub fn remaining(&self) -> u8 {
+        self.remaining.get()
+    }
+
+    pub fn release_reservation(&self) {
+        self.remaining.set(self.remaining.get() + 1);
+    }
 }
 
 fn agent(url: &Url) -> &'static str {
@@ -77,6 +85,10 @@ pub(super) async fn github_diff(client: &Client, url: Url, bytes: usize) -> Resu
 pub(super) async fn github_sidebar(client: &Client, url: Url) -> Result<serde_json::Value> {
     let data = request(client, url, 1750, Read::Sidebar { follow: true }).await?;
     serde_json::from_slice(&data).map_err(|_| "invalid GitHub sidebar")
+}
+
+pub(super) async fn avatar(client: &Client, url: Url) -> Result<Vec<u8>> {
+    request(client, url, 750, Read::Full(32 * 1024)).await
 }
 
 // With one result per page, the last page number is the count. If there's

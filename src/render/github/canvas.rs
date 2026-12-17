@@ -3,6 +3,8 @@
 use ab_glyph::{Font, FontRef, PxScale};
 use std::{collections::HashMap, sync::OnceLock};
 
+mod portraits;
+
 pub const WIDTH: i32 = 1280;
 pub type Ink = u8;
 
@@ -356,15 +358,11 @@ impl Canvas {
         true
     }
 
-    // Repository cards have a flat background. Give each language a
-    // full antialiasing ramp in the space otherwise used for the glow.
+    // Repository cards use the dim text slots for solid language swatches.
     pub fn language_color(&mut self, i: usize, color: u32) -> Ink {
-        let start = GLOW as usize + 16 * i;
-        let ramp = &mut self.palette[start * 3..(start + 16) * 3];
-        for (level, rgb) in ramp.chunks_exact_mut(3).enumerate() {
-            rgb.copy_from_slice(&mix(color, level as u32, 15));
-        }
-        (start + 15) as Ink
+        let ink = DIM as usize - 15 + i;
+        self.palette[ink * 3..ink * 3 + 3].copy_from_slice(&color.to_be_bytes()[1..]);
+        ink as Ink
     }
 
     pub fn dot(&mut self, x: i32, y: i32, r: i32, ink: Ink) {

@@ -8,6 +8,8 @@ mod editor;
 mod repository;
 mod summary;
 
+pub(super) use repository::cover;
+
 const PAD: i32 = 52;
 const HEADER: i32 = 178;
 const FOOTER: i32 = 95;
@@ -39,7 +41,7 @@ pub(super) fn theme(kind: GitHub, details: &Details, title: &str) -> u32 {
         Some(State::Draft) => 0xa2b4d2,
         Some(State::Closed) => 0xff7081,
         Some(State::Completed | State::Merged) => 0xb390ff,
-        None if kind == GitHub::Repository => repository::accent(details),
+        None if kind == GitHub::Repository => repository::MINT,
         None if kind == GitHub::Release => 0xffc674,
         None => match filename.rsplit('.').next().unwrap_or("") {
             "blood" | "rb" => 0xff607e,
@@ -91,7 +93,7 @@ pub(super) fn available(
         }
 }
 
-pub fn draw(link: &Link, post: &Preview) -> Option<Vec<u8>> {
+pub fn draw(link: &Link, post: &Preview, avatars: &[Vec<u8>]) -> Option<Vec<u8>> {
     let Post::GitHub(kind, ref path) = link.post else {
         return None;
     };
@@ -103,7 +105,9 @@ pub fn draw(link: &Link, post: &Preview) -> Option<Vec<u8>> {
     }
     let anchor = path.split_once('#').map_or("", |(_, anchor)| anchor);
     let canvas = match &details.code {
-        _ if let Some(stats) = details.repository.as_deref() => repository::draw(stats),
+        _ if let Some(stats) = details.repository.as_deref() => {
+            repository::draw(cover(post, details), stats, avatars)
+        }
         Some(Code::Source { .. } | Code::Patch { .. }) => {
             editor::draw(kind, post, details, &snippet, selected.is_some(), anchor)?
         }

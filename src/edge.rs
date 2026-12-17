@@ -86,10 +86,12 @@ mod runtime {
                 if let Ok(Some(response)) = cache.get(key, false).await {
                     return Ok(response);
                 }
-                let Some(post) = self.lookup(&link.post, origin, &ctx, IMAGE_REQUESTS).await else {
+                let client = Client::for_lookup(IMAGE_REQUESTS);
+                let Some(post) = self.lookup(&link.post, origin, &ctx, Some(&client)).await else {
                     return Response::error("Post unavailable.", 404);
                 };
-                let Some(png) = render::github_image(&link, &post) else {
+                let avatars = providers::github::avatars(&client, &post).await;
+                let Some(png) = render::github_image(&link, &post, &avatars) else {
                     return Response::error("Image unavailable.", 404);
                 };
                 let ttl = preview_ttl(&link.post, Some(&post));
@@ -111,9 +113,7 @@ mod runtime {
                     .split_once('/')
                     .and_then(|(code, file)| MediaRequest::parse(code, file));
                 if let Some(media) = media
-                    && let Some(data) = self
-                        .lookup(&media.post, origin, &ctx, PREVIEW_REQUESTS)
-                        .await
+                    && let Some(data) = self.lookup(&media.post, origin, &ctx, None).await
                     && let Some(target) = media.url(&data)
                 {
                     return redirect(target);
@@ -126,9 +126,7 @@ mod runtime {
             let agent = req.headers().get("User-Agent")?.unwrap_or_default();
             let crawler = Crawler::from_user_agent(&agent);
             let mut response = if let Some(crawler) = crawler
-                && let Some(data) = self
-                    .lookup(&link.post, origin, &ctx, PREVIEW_REQUESTS)
-                    .await
+                && let Some(data) = self.lookup(&link.post, origin, &ctx, None).await
             {
                 let translations = translations(&link, &data, origin, &ctx).await;
                 Response::from_html(render::page(
@@ -195,14 +193,14 @@ mod runtime {
             post: &Post,
             origin: &str,
             ctx: &Context,
-            requests: u8,
+            image_client: Option<&Client>,
         ) -> Option<Preview> {
             let extra = self.x.fxtwitter_counts;
             // Store just the post. Each link keeps its own timestamp, gallery selection and target.
             let key = match post {
                 // Include comment IDs, even though GitHub uses URL fragments.
                 Post::GitHub(crate::link::GitHub::Repository, _) => {
-                    format!("{origin}/repository/{:016x}", digest(post))
+                    format!("{origin}/repository-v2/{:016x}", digest(post))
                 }
                 Post::GitHub(..) => format!("{origin}/github/{:016x}", digest(post)),
                 Post::Shared(kind, id) => format!("{origin}{}", kind.path(id)),
@@ -217,9 +215,27 @@ mod runtime {
             {
                 return entry;
             }
-            let entry = providers::fetch(&Client::for_lookup(requests), post, &self.x)
-                .await
-                .ok();
+            let page_client;
+            let client = match image_client {
+                Some(client) => client,
+                None => {
+                    page_client = Client::for_lookup(PREVIEW_REQUESTS);
+                    &page_client
+                }
+            };
+            let entry = providers::fetch(client, post, &self.x).await.ok();
+            // A cold PNG at a different edge can need all three GitHub reads
+            // and three photos. Cache the finished PNG instead of writing
+            // metadata as well when that last request buys another portrait.
+            if image_client.is_some()
+                && let Some(repo) = entry
+                    .as_ref()
+                    .and_then(|p| p.github.as_ref()?.repository.as_ref())
+                && repo.avatar_ids.len() > usize::from(client.remaining())
+            {
+                client.release_reservation();
+                return entry;
+            }
             let ttl = preview_ttl(post, entry.as_ref());
             store(cache, key, &entry, ttl, ctx);
             entry

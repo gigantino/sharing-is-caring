@@ -7,7 +7,7 @@ use super::{
 const ART_GAP: i32 = 6;
 const TEXT_WIDTH: i32 = right_edge(0) - PAD;
 
-fn wrap(text: &str, style: Style, width: i32, max: usize) -> Vec<String> {
+pub(super) fn wrap(text: &str, style: Style, width: i32, max: usize) -> Vec<String> {
     let mut lines = Vec::new();
     let mut line = String::new();
     let mut used = 0;

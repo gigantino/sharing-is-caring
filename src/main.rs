@@ -297,8 +297,9 @@ async fn github_card(
             let data = app.lookup(&link.post).await?;
             let ttl = preview_ttl(&link.post, Some(&data));
             let _slot = app.slots.try_acquire().ok()?;
+            let avatars = providers::github::avatars(&app.client, &data).await;
             tokio::task::spawn_blocking(move || {
-                render::github_image(&link, &data).map(|png| Card {
+                render::github_image(&link, &data, &avatars).map(|png| Card {
                     png: png.into(),
                     ttl,
                 })

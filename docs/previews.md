@@ -40,7 +40,9 @@ When editing a file link in chat, insert `sharing.sh/` after `https://` and chan
 
 In Discord, click a count below the image to see the releases, commits, open issues or pull requests. The README link jumps to the project’s introduction.
 
-The image shows stars, forks and contributors. The bar labels up to three languages and groups the rest in gray. The image description includes GitHub’s full language list and counts. GitHub caps large issue and pull request counts at **5K+**.
+The image shows stars, forks and contributors, with up to three contributor photos. The bar names the main language and shows the others in GitHub’s colors. The image description lists the languages and counts. GitHub caps large issue and pull request counts at **5K+**.
+
+Long descriptions, links and text the image fonts can’t draw stay in the Discord message above the stats.
 
 If GitHub’s sidebar is unavailable, the card can use [language byte counts](https://docs.github.com/en/rest/repos/repos#list-repository-languages) and [author records](https://docs.github.com/en/rest/repos/repos#list-repository-contributors). **Authors** includes anonymous records and can differ from **Contributors**. Incomplete repository previews expire after a minute on the server. Chat apps can keep their own copies longer.
 

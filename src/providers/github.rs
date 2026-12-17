@@ -10,7 +10,7 @@ use url::Url;
 
 mod diff;
 mod repository;
-pub use repository::{Language, Metric, Repository};
+pub use repository::{AVATAR_SIZE, Language, Metric, Repository, avatars};
 mod source;
 mod web;
 

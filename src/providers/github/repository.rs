@@ -9,6 +9,8 @@ pub struct Repository {
     pub stars: Option<u64>,
     pub forks: Option<u64>,
     pub contributors: Option<u64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub avatar_ids: Vec<u64>,
     pub authors: Option<u64>,
     pub commits: Option<u64>,
     pub issues: Option<u64>,
@@ -154,6 +156,15 @@ impl Repository {
 
     fn supplement(&mut self, contributors: &Value, languages: &Value) {
         self.contributors = contributors["contributorCount"].as_u64();
+        if let Some(people) = contributors["contributors"].as_array() {
+            for person in people.iter().take(3) {
+                if let Some(id) = person["avatarUrl"].as_str().and_then(avatar_id)
+                    && !self.avatar_ids.contains(&id)
+                {
+                    self.avatar_ids.push(id);
+                }
+            }
+        }
         let Some(items) = languages["languages"].as_array() else {
             return;
         };
@@ -223,6 +234,37 @@ impl Repository {
         }
         facts
     }
+}
+
+// Keep only the public account ID. Neither the host nor the query string
+// from a sidebar entry is forwarded to the image loader.
+fn avatar_id(url: &str) -> Option<u64> {
+    let path = url.strip_prefix("https://avatars.githubusercontent.com/u/")?;
+    let id = path.split('?').next()?;
+    if !id.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    id.parse().ok().filter(|n| *n > 0)
+}
+
+pub const AVATAR_SIZE: usize = 84;
+
+pub async fn avatars(client: &Client, post: &Preview) -> Vec<Vec<u8>> {
+    let Some(repo) = post.github.as_ref().and_then(|d| d.repository.as_ref()) else {
+        return Vec::new();
+    };
+    let photos = repo.avatar_ids.iter().take(3).map(|id| async move {
+        let src = url(format!(
+            "https://avatars.githubusercontent.com/u/{id}?s={AVATAR_SIZE}&v=4"
+        ))
+        .ok()?;
+        http::avatar(client, src).await.ok()
+    });
+    futures_util::future::join_all(photos)
+        .await
+        .into_iter()
+        .flatten()
+        .collect()
 }
 
 async fn sidebar(client: &Client, repo: &str, part: &str) -> Result<Value> {
@@ -466,6 +508,22 @@ fn api(data: &Value, repo: &str) -> Option<(Preview, Repository)> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn portraits_require_public_account_ids() {
+        assert_eq!(
+            avatar_id("https://avatars.githubusercontent.com/u/42?s=64&v=4"),
+            Some(42)
+        );
+        for invalid in [
+            "https://example.org/u/42",
+            "https://avatars.githubusercontent.com/u/42/more",
+            "https://avatars.githubusercontent.com/u/0",
+            "https://avatars.githubusercontent.com/u/+42",
+        ] {
+            assert_eq!(avatar_id(invalid), None);
+        }
+    }
 
     #[test]
     fn language_byte_totals_use_the_whole_repo_and_keep_the_largest_entries() {

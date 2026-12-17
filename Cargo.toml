@@ -39,6 +39,7 @@ sha2 = { version = "0.11", default-features = false }
 sharing-links = { path = "links" }
 unicode-segmentation = "1"
 url = "2"
+zune-jpeg = { version = "0.5.15", default-features = false }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 worker = "0.9"

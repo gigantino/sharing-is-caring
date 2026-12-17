@@ -153,7 +153,7 @@ pub(super) fn page(
     };
     let image = origin
         .filter(|_| image::available(kind, post, details, &snippet))
-        .and_then(|origin| card_url(origin, link, details.repository.as_deref()))
+        .and_then(|origin| card_url(origin, link, post, details))
         .map(|url| Media {
             image: url,
             video: None,
@@ -319,32 +319,39 @@ impl Card<'_> {
             links.push(format!("[{text}]({url}/{path})"));
         }
         let title = &self.post.title;
-        let mut header = self.header(url);
-        if self.context != "GitHub" {
-            write!(header, " · {}", markdown(self.context)).unwrap();
+        let covered = image.is_some() && image::cover(self.post, self.details).is_some();
+        if covered && links.is_empty() {
+            links.push(format!("[{title}]({url})"));
         }
-        let caption = Captions::new(self.post, &[]);
+        let caption = (!covered).then(|| Captions::new(self.post, &[]));
         for compact in [false, true] {
-            let body = if compact {
-                caption.fit(640, url)?
-            } else {
-                caption.full().into_owned()
-            };
-            let mut text = header.clone();
-            if !body.is_empty() {
-                write!(text, "\n{body}").unwrap();
+            let mut parts = Vec::new();
+            if let Some(caption) = &caption {
+                let mut header = self.header(url);
+                if self.context != "GitHub" {
+                    write!(header, " · {}", markdown(self.context)).unwrap();
+                }
+                let body = if compact {
+                    caption.fit(640, url)?
+                } else {
+                    caption.full().into_owned()
+                };
+                if !body.is_empty() {
+                    write!(header, "\n{body}").unwrap();
+                }
+                let heading = display(header);
+                parts.push(if !compact && !body.is_empty() && let Some(url) = &self.post.avatar {
+                    json!({"type":9,"components":[heading],"accessory":{"type":11,"media":{"url":url}}})
+                } else {
+                    heading
+                });
             }
-            let heading = display(text);
-            let mut parts = vec![if !compact
-                && !body.is_empty()
-                && let Some(url) = &self.post.avatar
-            {
-                json!({"type":9,"components":[heading],"accessory":{"type":11,"media":{"url":url}}})
-            } else {
-                heading
-            }];
             if let Some(image) = image {
-                let alt = excerpt(&format!("{title} · {}", self.footer), 900, 2);
+                let mut alt = format!("{title} · {}", self.footer);
+                if covered && !self.post.text.is_empty() {
+                    write!(alt, "\n{}", self.post.text).unwrap();
+                }
+                let alt = excerpt(&alt, if compact { 480 } else { 900 }, 4);
                 parts.push(
                     json!({"type":12,"items":[{"media":{"url":image.image},"description":alt}]}),
                 );
@@ -575,16 +582,20 @@ pub fn card_link(path: &str) -> Option<Link> {
     .then_some(link)
 }
 
-fn card_url(origin: &str, link: &Link, repo: Option<&Repository>) -> Option<String> {
+fn card_url(origin: &str, link: &Link, post: &Preview, details: &Details) -> Option<String> {
     let path = &link.share_path;
     let (base, query) = path.split_at(path.find('?').unwrap_or(path.len()));
     let mut url = format!("{origin}{CARD_ROOT}{base}.png{query}");
-    if let Some(stats) = repo {
-        // Link counts change more often than the image. Only invalidate
-        // Discord's copy when the totals or language distribution change.
+    if let Some(stats) = details.repository.as_deref() {
+        // Discord caches the PNG separately. Activity links can change
+        // without invalidating the artwork.
         use std::hash::{DefaultHasher, Hash, Hasher};
         let mut hash = DefaultHasher::new();
         super::REPOSITORY_CARDS.hash(&mut hash);
+        post.title.hash(&mut hash);
+        post.text.hash(&mut hash);
+        details.context.hash(&mut hash);
+        stats.avatar_ids.hash(&mut hash);
         for total in highlights(stats) {
             total.hash(&mut hash);
         }
