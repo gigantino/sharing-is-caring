@@ -1,0 +1,19 @@
+<svg viewBox="0 0 360 216" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="rail" gradientUnits="userSpaceOnUse" x1="1" x2="359"><stop stop-color="#000"/><stop offset=".18" stop-color="#555"/><stop offset=".7" stop-color="#888"/><stop offset="1" stop-color="#000"/></linearGradient>
+    <linearGradient id="path"><stop stop-color="#757575"/><stop offset="1" stop-color="#fff"/></linearGradient>
+    <radialGradient id="aura"><stop stop-color="#999"/><stop offset=".5" stop-color="#303030"/><stop offset="1"/></radialGradient>
+  </defs>
+  <circle cx="270" cy="64" r="63" fill="url(#aura)"/>
+  <g fill="none" stroke-width="5">
+    <path d="M1 150H359" stroke="url(#rail)"/>
+    <path d="M70 150C126 150 98 64 156 64H270" stroke="url(#path)"/>
+  </g>
+  <g fill="#101010" stroke-width="4">
+    <circle cx="70" cy="150" r="10" stroke="#828282"/>
+    <circle cx="176" cy="64" r="11" stroke="#bbb"/>
+    <circle cx="215" cy="150" r="9" stroke="#666"/>
+    <circle cx="270" cy="64" r="19" stroke="#eee"/>
+    <circle cx="270" cy="64" r="7" fill="#ddd"/>
+  </g>
+</svg>

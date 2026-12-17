@@ -326,3 +326,72 @@ async fn github_clicks_skip_lookups_and_cache_by_source_revision() {
         assert!(!html.contains(other));
     }
 }
+
+#[tokio::test]
+async fn github_images_use_the_configured_origin_and_have_a_separate_bounded_cache() {
+    use providers::github::{Code, Details};
+    let app = Arc::new(App::new(Some("https://share.example".into())));
+    let file = "/gh/org/project/b/main/file.rs";
+    let key = Link::parse(file).unwrap().post;
+    app.cache
+        .insert(
+            key.clone(),
+            Some(Arc::new(Preview {
+                title: "file.rs".into(),
+                github: Some(Box::new(Details {
+                    repo: "org/project".into(),
+                    context: "main".into(),
+                    code: Some(Code::Source {
+                        text: "fn hello() {\n    println!(\"hello\");\n}".into(),
+                        total: Some(3),
+                    }),
+                    ..Details::default()
+                })),
+                ..Preview::default()
+            })),
+        )
+        .await;
+    let selection = format!("{file}?L2");
+    let path = format!("/card{file}.png?L2");
+    for agent in ["Discordbot", "Slackbot-LinkExpanding", "Twitterbot"] {
+        let html = body(get_path(&app, &selection, agent).await).await;
+        assert!(html.contains(&format!(
+            "property=\"og:image\" content=\"https://share.example{path}\""
+        )));
+        assert!(html.contains("summary_large_image"));
+        assert!(html.contains("Line 2 of 3"));
+        assert!(!html.contains("fn hello()"));
+    }
+    assert!(app.cards.get(&selection).await.is_none());
+    let response = get_path(&app, &path, "Mozilla/5.0").await;
+    assert_eq!(response.headers()[header::CONTENT_TYPE], "image/png");
+    assert_eq!(
+        response.headers()[header::CACHE_CONTROL],
+        "public, max-age=300"
+    );
+    let image = to_bytes(response.into_body(), 256 * 1024).await.unwrap();
+    let mut reader = png::Decoder::new(std::io::Cursor::new(&image))
+        .read_info()
+        .unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut pixels).unwrap();
+    assert_eq!(info.width, 1280);
+    assert!(info.height <= 1280);
+    assert_eq!(info.color_type, png::ColorType::Indexed);
+    let highlighted = pixels
+        .chunks_exact(1280)
+        .filter(|row| row[0] != 0 && row[0] != row[800])
+        .count();
+    assert!(highlighted > 24);
+    app.cache.invalidate(&key).await;
+    assert_eq!(app.cards.get(&selection).await.as_ref(), Some(&image));
+    let hit = get_path(&app, &path, "Slack-ImgProxy").await;
+    assert_eq!(to_bytes(hit.into_body(), 256 * 1024).await.unwrap(), image);
+    assert!(!app.cache.contains_key(&key));
+    assert_eq!(
+        get_path(&app, "/card/x/20.png", "Discordbot")
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+}

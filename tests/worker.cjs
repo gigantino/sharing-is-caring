@@ -859,6 +859,27 @@ test('GitHub selections survive editing and shortening in the browser', async t 
   assert.equal(githubInput(origin + '/x/20', origin), undefined)
 })
 
+function card(parts) {
+  const item = parts.find(p => p.type === 12)?.items[0]
+  assert.ok(item?.media.url.startsWith('https://sharing.sh/card/'))
+  assert.ok(item.description.length > 0 && item.description.length <= 1024)
+  return item
+}
+
+async function readCard(request, url) {
+  const res = await request(url.slice('https://sharing.sh'.length), {headers:{'User-Agent':'Slack-ImgProxy'}})
+  assert.equal(res.status, 200)
+  assert.equal(res.headers.get('content-type'), 'image/png')
+  assert.equal(res.headers.get('x-content-type-options'), 'nosniff')
+  assert.equal(res.headers.get('cache-control'), 'public, max-age=300')
+  const png = Buffer.from(await res.arrayBuffer())
+  assert.equal(png.toString('hex', 0, 8), '89504e470d0a1a0a')
+  assert.equal(png.readUInt32BE(16), 1280)
+  assert.ok(png.readUInt32BE(20) <= 1280)
+  assert.ok(png.length < 150 * 1024)
+  return png
+}
+
 test('one bounded source fetch feeds Discord selections, Slack and the full file', async t => {
   const calls = []
   const request = worker(t, req => {
@@ -876,17 +897,27 @@ test('one bounded source fetch feeds Discord selections, Slack and the full file
   assert.equal(browser.headers.get('Content-Length') ?? '0', '0')
   assert.deepEqual(calls, [])
   const html = await (await request('/github.com/test/repo/blob/dev/cli%2Fmy_file.blood?L3-L5')).text()
-  const [header, code, footer] = discord(html)
-  assert.ok(header.content.includes('[cli/my_file.blood](' + target + ')'))
-  assert.equal(code.content, '```rust\nfn hello() {\n    print("</script>");\n}\n```')
-  assert.equal(footer.content, '-# Blood · Lines 3–5 of 5')
+  const parts = discord(html)
+  const item = card(parts)
+  assert.equal(item.media.url, 'https://sharing.sh/card' + file + '.png?L3-L5')
+  assert.ok(parts.at(-1).content.includes('[cli/my_file.blood](' + target + ')'))
+  assert.ok(parts.at(-1).content.includes('[Raw](https://raw.githubusercontent.com/test/repo/dev/cli/my_file.blood)'))
+  assert.ok(item.description.endsWith('fn hello() {\n    print("</script>");\n}'))
+  assert.match(item.description, /Lines 3–5 of 5/)
   assert.equal(html.split('</script>').length, 2)
-  assert.doesNotMatch(html, /og:image|namespace sample/)
+  assert.ok(html.includes('property="og:image" content="' + item.media.url + '"'))
+  assert.doesNotMatch(html, /namespace sample|<script>alert/)
+  const png = await readCard(request, item.media.url)
+  assert.deepEqual(await readCard(request, item.media.url), png)
   const slack = await (await request(file + '?L1', slackbot)).text()
   assert.match(slack, /twitter:description" content="namespace sample;"/)
   assert.doesNotMatch(slack, /hello|discord:component-embed/)
-  const full = discord(await (await request('/sv' + file)).text())
-  assert.match(full[1].content, /namespace sample;/)
+  const lineOne = 'https://sharing.sh/card' + file + '.png?L1'
+  assert.ok(slack.includes('name="twitter:image" content="' + lineOne + '"'))
+  assert.notDeepEqual(await readCard(request, lineOne), png)
+  const full = card(discord(await (await request('/sv' + file)).text()))
+  assert.match(full.description, /namespace sample;/)
+  assert.notDeepEqual(await readCard(request, full.media.url), png)
   assert.deepEqual(calls, [['https://raw.githubusercontent.com/test/repo/dev/cli/my_file.blood', 'bytes=0-131072']])
 })
 
@@ -904,7 +935,7 @@ test('GitHub file cards handle nested fences, binary files and ignored Range req
   const parts = async file => discord(await (await request('/gh/example/test/b/main/' + file)).text())
   assert.equal((await parts('image.png'))[1].items[0].media.url, 'https://raw.githubusercontent.com/example/test/main/image.png')
   assert.equal((await parts('bad.bin'))[1].content, 'Binary file')
-  assert.doesNotMatch((await parts('README.md'))[1].content, /```/)
+  assert.match(card(await parts('README.md')).description, /```js\nhello\(\)/)
   const big = await parts('big.c?L27001')
   assert.match(big.at(-1).content, /Open line 27001 on GitHub/)
   assert.equal(big.length, 2)
@@ -949,11 +980,12 @@ test('GitHub PR summaries, comments, reviews and file links show distinct conten
   assert.equal((await parts('?issuecomment-42'))[1].content, 'A reply')
   const review = await parts('/files?discussion_r23')
   assert.equal(review[1].content, 'A review')
-  assert.match(review[2].content, /```diff\n-if \(old\)\n\+if \(new\)/)
-  assert.match((await parts('?pullrequestreview-33'))[0].components[0].content, /Approved/)
+  assert.match(card(review).description, /-if \(old\)\n\+if \(new\)/)
+  assert.match(card(await parts('?pullrequestreview-33')).description, /Approved/)
   const files = await parts('/files')
-  assert.equal(files[2].content, '-# +1 −1')
-  assert.match(files[1].content, /```diff/)
+  assert.match(card(files).description, /\+1 −1/)
+  assert.match(card(files).description, /-if \(old\)\n\+if \(new\)/)
+  await readCard(request, card(files).media.url)
   assert.equal(routes.length, 5)
   const unrelated = await request('/gh/org/my_repo/pr/45?issuecomment-42')
   assert.equal(unrelated.status, 307)
@@ -973,9 +1005,9 @@ test('GitHub API fallback uses the public page and follows only numeric reposito
     return Response.json({ message: 'Moved Permanently', url }, { status: 301 })
   })
   const moved = discord(await (await request('/gh/o/r/i/1')).text())
-  assert.match(moved[0].content, /After move/)
+  assert.match(card(moved).description, /After move/)
   const limited = discord(await (await request('/gh/o/r/i/2')).text())
-  assert.match(limited[0].content, /Fast & small/)
+  assert.match(card(limited).description, /Fast & small/)
   assert.equal(limited[1].content, 'Details & context')
   assert.equal((await request('/gh/o/r/i/3')).status, 307)
   assert.deepEqual(calls, ['api.github.com/repos/o/r/issues/1', 'api.github.com/repositories/15/issues/1',
@@ -1003,10 +1035,11 @@ test('public GitHub pages use their own content and omit private Gists', async t
     ['/gh/ada', '2 public repos'], ['/gh/ada/test', '21 stars · 1 fork'],
     ['/gh/ada/test/tree/main/src', 'lib.rs\ntests/'], ['/gh/ada/test/releases/tag/v1', 'First stable release'],
     ['/gh/ada/test/c/abc1234', 'Fix a typo'], ['/gh/ada/test/compare/a...b', '2 commits'],
-    ['/gist/ada/123abc?file-lib-rs-L2', '```rust\none\n```']
+    ['/gist/ada/123abc?file-lib-rs-L2', 'Line 2 of 3\none']
   ]) {
     const parts = discord(await (await request(path)).text())
-    assert.ok(parts.some(p => p.content.includes(expected)), path)
+    assert.ok(card(parts).description.includes(expected), path)
+    await readCard(request, card(parts).media.url)
   }
   assert.equal((await request('/gist/ada/123def')).status, 307)
   assert.equal((await request('/gist/someone/123abc')).status, 307)
@@ -1024,19 +1057,83 @@ test('rate-limited GitHub cards retain the PR diffstat and issue body at the edg
       <meta property="og:description" content="Use a &amp;gt; b">
       <span title="Status: Merged"></span><relative-time datetime="2026-01-01T00:00:00Z"></relative-time>
       <span id="diffstat"><span class="color-fg-success">+1,231</span><span class="color-fg-danger">−1</span></span>
+      <span title="org/test:main" class="commit-ref css-truncate"></span>
+      <span title="Ada/test:new-feature" class="commit-ref css-truncate head-ref"></span>
       <span id="files_tab_counter" title="3"></span><span id="conversation_tab_counter" title="1"></span>`)
     return new Response(`<meta property="og:title" content="Issue title">
       <meta property="og:description" content="Cut off ...">
       <script data-target="react-app.embeddedData">{"payload":{"issue":{"number":7,"title":"Issue title",
       "body":"The full body","author":{"login":"Lin"},"totalCommentsCount":2,"state":"OPEN"},"rest":`)
   })
-  const [header, summary, footer] = discord(await (await request('/gh/org/test/pr/42')).text())
-  assert.match(header.components[0].content, /## Compare a & b\n-# Merged · @Ada/)
-  assert.equal(summary.content, 'Use a \\> b')
-  assert.match(footer.content, /\+1231 −1 · 3 files · 1 comment/)
+  const pr = discord(await (await request('/gh/org/test/pr/42')).text())
+  assert.match(card(pr).description, /Merged · @Ada · Compare a & b/)
+  assert.match(card(pr).description, /main ← new-feature/)
+  assert.equal(pr[1].content, 'Use a \\> b')
+  assert.match(card(pr).description, /\+1231 −1 · 3 files · 1 comment/)
+  assert.match(pr.at(-1).content, /\[Diff\]\(https:\/\/github.com\/org\/test\/pull\/42\/files\)/)
+  await readCard(request, card(pr).media.url)
   const issue = discord(await (await request('/gh/org/test/i/7')).text())
-  assert.match(issue[0].content, /Open · @Lin/)
+  assert.match(card(issue).description, /Open · @Lin/)
   assert.equal(issue[1].content, 'The full body')
-  assert.equal(issue[2].content, '-# 2 comments')
+  assert.match(card(issue).description, /2 comments/)
+  await readCard(request, card(issue).media.url)
   assert.deepEqual(calls, ['/repos/org/test/pulls/42', '/org/test/pull/42/files', '/repos/org/test/issues/7', '/org/test/issues/7'])
+})
+
+test('card URLs accept only canonical GitHub paths and skip unsupported glyphs', async t => {
+  const calls = []
+  const request = worker(t, req => {
+    calls.push(req.url)
+    return new Response('const key = "你好世界";\nnext();')
+  })
+  for (const path of [
+    '/card/x/20.png', '/card/gh/org/project/b/dev/a.js.png?L2-L1',
+    '/card/https://github.com/org/project.png', '/card/gh/org/project.png?unused',
+    '/card/gh/org/project/b/dev/a.js', '/card/gh/org/project/blob/dev/a.js.png'
+  ]) {
+    assert.equal((await request(path)).status, 404, path)
+  }
+  assert.deepEqual(calls, [])
+  const file = '/gh/org/project/b/dev/a.js'
+  const native = discord(await (await request(file)).text())
+  assert.ok(!native.some(p => p.type === 12))
+  assert.match(native[1].content, /你好世界/)
+  assert.equal((await request('/card' + file + '.png')).status, 404)
+  const selected = card(discord(await (await request(file + '?L2')).text()))
+  await readCard(request, selected.media.url)
+  assert.equal(calls.length, 1)
+})
+
+test('anonymous page fallback matches the exact review or reply only', async t => {
+  const request = worker(t, req => {
+    const {hostname,pathname} = new URL(req.url)
+    if (hostname === 'api.github.com') return new Response('', {status:429})
+    assert.equal(hostname, 'github.com')
+    if (pathname === '/org/test/issues/5') return new Response(`
+      <script data-target="react-app.embeddedData">{"payload":{"timelineItems":{"edges":[
+        {"node":{"url":"https://github.com/org/test/issues/5#issuecomment-6","body":"Right one","author":{"login":"Lin"}}},
+        {"node":{"url":"https://github.com/org/test/issues/7#issuecomment-8","body":"Wrong issue","author":{"login":"Ann"}}}
+      ]}}}</script>`)
+    assert.equal(pathname, '/org/test/pull/42')
+    return new Response(`
+      <div id="pullrequestreview-33" class="js-targetable-element">
+        <div><strong><a class="author" href="/Ada">Ada</a></strong> approved these changes
+          <a class="js-timestamp" href="#pullrequestreview-33"><relative-time datetime="2026-01-01T00:00:00Z"></relative-time></a>
+        </div>
+      </div>
+      <div id="issuecomment-88" class="js-targetable-element">
+        <a class="author" href="/Sam">Sam</a>
+        <a class="js-timestamp" href="#issuecomment-88"><relative-time datetime="2026-01-01T00:00:00Z"></relative-time></a>
+        <div class="js-comment-body">Follow <b>up</b></div>
+      </div>`)
+  })
+  const review = card(discord(await (await request('/gh/org/test/pr/42?pullrequestreview-33')).text()))
+  assert.match(review.description, /@Ada · Approved/)
+  assert.doesNotMatch(review.description, /Follow up|@Sam/)
+  const reply = card(discord(await (await request('/gh/org/test/pr/42?issuecomment-88')).text()))
+  assert.match(reply.description, /@Sam · Comment\nFollow up/)
+  assert.equal((await request('/gh/org/test/pr/42?pullrequestreview-3')).status, 307)
+  const issue = card(discord(await (await request('/gh/org/test/i/5?issuecomment-6')).text()))
+  assert.match(issue.description, /Right one/)
+  assert.equal((await request('/gh/org/test/i/5?issuecomment-8')).status, 307)
 })

@@ -66,6 +66,33 @@ mod runtime {
                 return Response::error("Use GET or HEAD.", 405);
             }
 
+            if path.starts_with("/card/") {
+                let Some(link) = render::card_link(path_and_query) else {
+                    return Response::error("Unknown card.", 404);
+                };
+                let cache = Cache::open("github-cards-v1".into()).await;
+                if let Ok(Some(response)) = cache.get(&url, false).await {
+                    return Ok(response);
+                }
+                let Some(post) = self.lookup(&link.post, origin, &ctx).await else {
+                    return Response::error("Post unavailable.", 404);
+                };
+                let Some(png) = render::github_image(&link, &post) else {
+                    return Response::error("Image unavailable.", 404);
+                };
+                let ttl = preview_ttl(&link.post, Some(&post));
+                let mut response = Response::from_bytes(png)?;
+                let headers = response.headers_mut();
+                headers.set("Content-Type", "image/png")?;
+                headers.set("X-Content-Type-Options", "nosniff")?;
+                headers.set("Cache-Control", &format!("public, max-age={ttl}"))?;
+                if let Ok(copy) = response.cloned() {
+                    ctx.wait_until(async move {
+                        let _ = cache.put(url, copy).await;
+                    });
+                }
+                return Ok(response);
+            }
             if let Some(path) = path.strip_prefix("/media/instagram/") {
                 let media = path
                     .split_once('/')

@@ -6,6 +6,7 @@ mod tests;
 
 use axum::{
     Router,
+    body::Bytes,
     extract::{DefaultBodyLimit, OriginalUri, Path, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{Html, IntoResponse, Redirect, Response},
@@ -38,6 +39,7 @@ impl Expiry<Post, Entry> for Expiration {
 struct App {
     client: Client,
     cache: Cache<Post, Entry>,
+    cards: Cache<String, Bytes>,
     translations: Cache<translation::Request, Translations>,
     slots: Semaphore,
     origin: Option<String>,
@@ -69,6 +71,11 @@ impl App {
                     }
                 })
                 .expire_after(Expiration)
+                .build(),
+            cards: Cache::builder()
+                .max_capacity(4 * 1024 * 1024)
+                .weigher(|key: &String, image: &Bytes| (key.len() + image.len()) as u32)
+                .time_to_live(Duration::from_secs(300))
                 .build(),
             translations: Cache::builder()
                 .max_capacity(1024)
@@ -261,8 +268,36 @@ fn router(app: Arc<App>) -> Router {
             post(make_link).layer(DefaultBodyLimit::max(LINK_LIMIT)),
         )
         .route("/media/instagram/{code}/{file}", get(instagram_media))
+        .route("/card/{*link}", get(github_card))
         .route("/{*link}", get(share))
         .with_state(app)
+}
+
+async fn github_card(
+    State(app): State<Arc<App>>,
+    OriginalUri(uri): OriginalUri,
+) -> Result<impl IntoResponse, StatusCode> {
+    let path = uri.path_and_query().unwrap().as_str();
+    let link = render::card_link(path).ok_or(StatusCode::NOT_FOUND)?;
+    let png = app
+        .cards
+        .optionally_get_with(link.share_path.clone(), async {
+            let data = app.lookup(&link.post).await?;
+            let _slot = app.slots.try_acquire().ok()?;
+            tokio::task::spawn_blocking(move || render::github_image(&link, &data).map(Bytes::from))
+                .await
+                .ok()?
+        })
+        .await
+        .ok_or(StatusCode::NOT_FOUND)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::CACHE_CONTROL, "public, max-age=300"),
+        ],
+        png,
+    ))
 }
 
 async fn make_link(raw: String) -> Result<String, StatusCode> {

@@ -1,0 +1,16 @@
+<svg viewBox="0 0 360 216" xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <linearGradient id="edge" x2="1" y2=".6"><stop stop-color="#333"/><stop offset=".55" stop-color="#c5c5c5"/><stop offset="1" stop-color="#666"/></linearGradient>
+    <linearGradient id="cover" x2=".36" y2="1"><stop stop-color="#535353"/><stop offset="1" stop-color="#111"/></linearGradient>
+    <linearGradient id="sides" x2="1" y2="0"><stop stop-color="#3a3a3a"/><stop offset=".52" stop-color="#555"/><stop offset=".535" stop-color="#1c1c1c"/><stop offset="1" stop-color="#101010"/></linearGradient>
+  </defs>
+  <path d="M88 133Q78 138 88 143L185 193Q195 198 205 193L290 149Q300 144 290 139" fill="none" stroke="#292929" stroke-width="2"/>
+  <path d="M87 73Q76 78 76 90V124Q76 133 86 138L185 188Q195 193 205 188L291 144Q300 140 300 130V96L195 138Z" fill="url(#sides)" stroke="url(#edge)" stroke-width="2"/>
+  <path d="M193 158L299 104M193 168L299 114M193 178L299 124" stroke="#575757" stroke-width="2"/>
+  <path d="M87 73L172 29Q182 24 192 29L291 79Q309 88 291 97L205 141Q195 146 185 141L87 91Q69 82 87 73Z" fill="url(#cover)" stroke="url(#edge)" stroke-width="3"/>
+  <path d="m101 98 107-55" stroke="#909090" stroke-width="2"/>
+  <path d="M229 134V182L241 167L255 169V121Z" fill="#bcbcbc" stroke="#dfdfdf" stroke-width="2"/>
+  <g fill="none" stroke="#fafafa" stroke-width="5">
+    <path d="m181 78-22 4 9 10M224 80l10 10-22 4M192 102l10-31"/>
+  </g>
+</svg>

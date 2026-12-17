@@ -9,9 +9,26 @@ pub(super) struct Snippet {
     pub language: &'static str,
     pub location: String,
     pub partial: bool,
+    pub first: usize,
+    start_byte: usize,
 }
 
 impl Snippet {
+    // Both the editor and minimap need nearby lines. Walk back from the
+    // selection instead of scanning a large file from line one each time.
+    pub fn nearby<'a>(
+        &self,
+        text: &'a str,
+        before: usize,
+    ) -> impl Iterator<Item = (usize, &'a str)> {
+        let start = text[..self.start_byte]
+            .rmatch_indices('\n')
+            .nth(before)
+            .map_or(0, |(pos, _)| pos + 1);
+        let number = self.first.saturating_sub(before).max(1);
+        (number..).zip(text[start..].lines())
+    }
+
     pub fn new(code: &Code, name: &str, selection: Option<Lines>, budget: usize) -> Self {
         match code {
             Code::Source { text, total } => {
@@ -21,7 +38,7 @@ impl Snippet {
                 snippet.language = language;
                 snippet
             }
-            Code::Patch { path, text } => Self {
+            Code::Patch { path, text, .. } => Self {
                 text: clip(text, budget.min(1100)),
                 syntax: "diff",
                 location: path.to_owned(),
@@ -70,8 +87,18 @@ fn opening_line(text: &str) -> usize {
 fn source(text: &str, total: Option<usize>, selection: Option<Lines>, mut room: usize) -> Snippet {
     let mut snippet = Snippet::default();
     let first = selection.map_or_else(|| opening_line(text), |s| s.first);
+    snippet.first = first;
     let count = selection.map_or(12, |s| (s.last - s.first + 1).min(18));
-    let mut selected = text.lines().skip(first - 1).take(count).peekable();
+    snippet.start_byte = if first == 1 {
+        0
+    } else {
+        text.bytes()
+            .enumerate()
+            .filter(|&(_, b)| b == b'\n')
+            .nth(first - 2)
+            .map_or(text.len(), |(i, _)| i + 1)
+    };
+    let mut selected = text[snippet.start_byte..].lines().take(count).peekable();
     if selected.peek().is_none() {
         snippet.location = match total {
             Some(0) => "Empty file".into(),
@@ -127,7 +154,7 @@ fn source(text: &str, total: Option<usize>, selection: Option<Lines>, mut room: 
 
 // Discord uses the fence language for native highlighting. Blood is close
 // enough to Rust to share its grammar while keeping its own display name.
-fn syntax(name: &str) -> (&'static str, &'static str) {
+pub(super) fn syntax(name: &str) -> (&'static str, &'static str) {
     let file = name.rsplit('/').next().unwrap_or(name);
     match file
         .rsplit('.')
@@ -188,6 +215,12 @@ mod tests {
         let code = "\tfirst\r\n    second\n\nlast\n";
         let part = source(code, Some(4), Lines::parse("L2-L4"), 1500);
         assert_eq!(part.text, "    second\n\nlast");
+        assert_eq!(part.nearby(code, 1).next(), Some((1, "\tfirst")));
+        let last = source(code, Some(4), Lines::parse("L4"), 1500);
+        assert_eq!(
+            last.nearby(code, 2).collect::<Vec<_>>(),
+            [(2, "    second"), (3, ""), (4, "last")]
+        );
         assert_eq!(part.location, "Lines 2–4 of 4");
         assert!(!part.partial);
         let part = source(&"ab\n".repeat(80), Some(80), Lines::parse("L14-L70"), 1500);

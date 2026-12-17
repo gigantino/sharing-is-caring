@@ -1,18 +1,27 @@
 use super::{
-    Crawler, Link, Metadata, Preview,
+    Crawler, Link, Media, Metadata, Preview,
     caption::{Captions, markdown},
     discord::{MAX_BYTES, container, display},
     document, excerpt,
 };
 use crate::{
-    link::{GitHub, github::Lines},
+    link::{GitHub, Post, github::Lines},
     providers::github::{Details, State},
 };
 use serde_json::json;
 use std::fmt::Write;
 
+mod canvas;
 mod code;
+mod highlight;
+mod image;
 use code::Snippet;
+
+fn pull_url(url: &str) -> &str {
+    url.strip_suffix("/commits")
+        .or_else(|| url.strip_suffix("/checks"))
+        .unwrap_or(url)
+}
 
 fn selection(url: &str) -> Option<Lines> {
     let (_, anchor) = url.split_once('#')?;
@@ -35,28 +44,12 @@ pub(super) fn page(
     kind: GitHub,
     post: &Preview,
     details: &Details,
+    origin: Option<&str>,
     crawler: Crawler,
 ) -> String {
-    let (state, accent) = match details.state {
-        Some(State::Open) => ("Open", 0x3fb950),
-        Some(State::Draft) => ("Draft", 0x9198a1),
-        Some(State::Closed) => ("Closed", 0xf85149),
-        Some(State::Completed) => ("Completed", 0xab7df8),
-        Some(State::Merged) => ("Merged", 0xab7df8),
-        None if post.title.ends_with(".blood") => ("", 0xe54b63),
-        None if post.title.ends_with(".rs") => ("", 0xdea584),
-        None => ("", 0x4493f8),
-    };
-    let snippet = details
-        .code
-        .as_ref()
-        .map(|code| {
-            let budget = 2200usize
-                .saturating_sub(link.original.len())
-                .clamp(320, 1500);
-            Snippet::new(code, &post.title, selection(&link.original), budget)
-        })
-        .unwrap_or_default();
+    let state = details.state.as_ref().map_or("", State::label);
+    let accent = image::theme(kind, details, &post.title);
+    let snippet = snippet(link, post, details);
     let mut facts = Vec::new();
     if !snippet.language.is_empty() {
         facts.push(snippet.language);
@@ -67,6 +60,8 @@ pub(super) fn page(
     if snippet.partial {
         facts.push("Excerpt");
     }
+    let changes = details.changes.map(|[a, d]| format!("+{a} −{d}"));
+    facts.extend(changes.as_deref());
     facts.extend(details.facts.iter().map(String::as_str));
     let footer = facts.join(" · ");
     let context = excerpt(&details.context, 90, 1);
@@ -87,10 +82,14 @@ pub(super) fn page(
     if let Some(author) = &post.handle {
         site.push(author);
     }
+    let site = site.join(" · ");
     if matches!(kind, GitHub::File | GitHub::Gist) && !snippet.location.is_empty() {
         write!(title, " · {}", snippet.location).unwrap();
     }
     let mut description = post.text.clone();
+    if let Some([base, head]) = &details.branches {
+        description = format!("{base} ← {head}\n{description}");
+    }
     if !snippet.text.is_empty() {
         if !description.is_empty() {
             description.push_str("\n\n");
@@ -113,15 +112,29 @@ pub(super) fn page(
         footer: &footer,
         accent,
     };
+    let image = origin
+        .filter(|_| image::available(kind, post, details, &snippet))
+        .and_then(|origin| card_url(origin, link))
+        .map(|url| Media {
+            image: url,
+            video: None,
+            dimensions: None,
+            alt: excerpt(&format!("{site} · {title}\n{description}"), 1000, 20),
+        });
     let component = (crawler == Crawler::Discord)
-        .then(|| card.component(&link.original))
+        .then(|| {
+            image
+                .as_ref()
+                .and_then(|item| card.gallery(link, item))
+                .or_else(|| card.component(&link.original))
+        })
         .flatten();
     document(
         link,
         crawler,
         None,
         Metadata {
-            site: &site.join(" · "),
+            site: &site,
             title: &excerpt(&title, if crawler == Crawler::Slack { 180 } else { 100 }, 1),
             description: &excerpt(
                 &description,
@@ -131,7 +144,7 @@ pub(super) fn page(
             accent,
             player_title: None,
             player_size: None,
-            media: &post.media,
+            media: image.as_ref().map_or(&post.media[..], std::slice::from_ref),
             avatar: post
                 .avatar
                 .as_deref()
@@ -209,6 +222,86 @@ impl Card<'_> {
         header
     }
 
+    fn gallery(&self, link: &Link, image: &Media) -> Option<String> {
+        let url = &link.original;
+        let repo = &self.details.repo;
+        let mut links = vec![];
+        if !repo.is_empty() && self.kind != GitHub::Repository {
+            links.push(format!("[{repo}](https://github.com/{repo})"));
+        }
+        let title = &self.post.title;
+        let target = match self.kind {
+            GitHub::File
+            | GitHub::Gist
+            | GitHub::Directory
+            | GitHub::Repository
+            | GitHub::Profile
+                if label(title) =>
+            {
+                title
+            }
+            GitHub::File | GitHub::Directory | GitHub::Profile => "GitHub",
+            _ if self
+                .context
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || " .#-_/·".contains(c)) =>
+            {
+                self.context
+            }
+            _ => "GitHub",
+        };
+        links.push(format!("[{target}]({url})"));
+        if let Post::GitHub(GitHub::File, path) = &link.post
+            && let Some(file) = path.strip_prefix(repo)?.strip_prefix("/blob/")
+        {
+            links.push(format!(
+                "[Raw](https://raw.githubusercontent.com/{repo}/{file})"
+            ));
+        }
+        if self.kind == GitHub::Pull && !url.contains('#') {
+            links.push(format!("[Diff]({}/files)", pull_url(url)));
+        }
+        if self.details.code.is_some()
+            && let Some(user) = &self.post.handle
+        {
+            links.push(markdown(user));
+        }
+        if let Some(ts) = self.post.published {
+            links.push(format!("<t:{ts}:R>"));
+        }
+        let footer = format!("-# {}", links.join(" · "));
+        let caption = (!self.post.text.is_empty()
+            && !matches!(self.kind, GitHub::Repository | GitHub::Profile))
+        .then(|| Captions::new(self.post, &[]));
+        for compact in [false, true] {
+            let alt = if compact {
+                excerpt(&image.alt, 260, 5)
+            } else {
+                image.alt.clone()
+            };
+            let mut parts =
+                vec![json!({"type":12,"items":[{"media":{"url":image.image},"description":alt}]})];
+            if matches!(self.kind, GitHub::Commit | GitHub::Compare) && self.details.code.is_some()
+            {
+                parts.push(display(format!("**{}**", markdown(title))));
+            }
+            if let Some(text) = &caption {
+                let content = if compact {
+                    text.fit(660, url)?
+                } else {
+                    text.full().into_owned()
+                };
+                parts.push(display(content));
+            }
+            parts.push(display(footer.clone()));
+            let json = container(parts, self.accent);
+            if json.len() <= MAX_BYTES {
+                return Some(json);
+            }
+        }
+        None
+    }
+
     fn component(&self, url: &str) -> Option<String> {
         let header = self.header(url);
         let mut footer = markdown(self.footer);
@@ -216,10 +309,7 @@ impl Card<'_> {
             if !footer.is_empty() {
                 footer.push_str(" · ");
             }
-            let base = url
-                .strip_suffix("/commits")
-                .or_else(|| url.strip_suffix("/checks"))
-                .unwrap_or(url);
+            let base = pull_url(url);
             write!(footer, "[Diff]({base}/files)").unwrap();
         }
         let text = (!self.post.text.is_empty()).then(|| Captions::new(self.post, &[]));
@@ -267,4 +357,35 @@ impl Card<'_> {
         }
         None
     }
+}
+
+fn snippet(link: &Link, post: &Preview, details: &Details) -> Snippet {
+    let budget = 2200usize
+        .saturating_sub(link.original.len())
+        .clamp(320, 1500);
+    details
+        .code
+        .as_ref()
+        .map(|code| Snippet::new(code, &post.title, selection(&link.original), budget))
+        .unwrap_or_default()
+}
+
+pub use image::draw;
+
+pub fn card_link(path: &str) -> Option<Link> {
+    let path = path.strip_prefix("/card")?;
+    let (base, query) = path.split_at(path.find('?').unwrap_or(path.len()));
+    let canonical = format!("{}{query}", base.strip_suffix(".png")?);
+    let link = Link::parse(&canonical)?;
+    (matches!(link.post, Post::GitHub(..))
+        && link.share_path == canonical
+        && !canonical.contains('#'))
+    .then_some(link)
+}
+
+fn card_url(origin: &str, link: &Link) -> Option<String> {
+    let path = &link.share_path;
+    let (base, query) = path.split_at(path.find('?').unwrap_or(path.len()));
+    let url = format!("{origin}/card{base}.png{query}");
+    (url.len() <= 2048 && !url.contains('#')).then_some(url)
 }

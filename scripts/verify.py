@@ -65,9 +65,10 @@ def verify():
                 or 'property="og:site_name" content="@jack · X"'.encode() not in page
                 or b"discord:component-embed" in page):
             raise SystemExit("/x/jack/20 has the wrong Slack preview")
+        image = "/card/gh/anomalyco/thorn/b/dev/cli/ui.blood.png?L21-L23"
         for agent in ("Discordbot/2.0", slack):
             page = check(code, 200, agent=agent, mime="text/html")
-            if (b"cli/ui.blood" not in page or "Lines 21–23".encode() not in page
+            if (image.encode() not in page or "Lines 21–23".encode() not in page
                     or (b"discord:component-embed" in page) != (agent == "Discordbot/2.0")):
                 raise SystemExit(f"{agent} preview lost the GitHub selection")
             page = check("/jNQXAC9IVRw?t=5", 200, agent=agent, mime="text/html")
@@ -75,7 +76,10 @@ def verify():
                 raise SystemExit(f"{agent} preview has no timestamped YouTube player URL")
             if b"discord:component-embed" in page:
                 raise SystemExit("YouTube preview contains a gallery instead of the player")
-        print("Verified the GitHub selection, X preview, browser redirect and YouTube player metadata for Discord and Slack.")
+        png = check(image, 200, mime="image/png")
+        if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise SystemExit("GitHub selection returned an invalid image")
+        print("Verified the GitHub selection and image, X preview, browser redirect and YouTube player metadata for Discord and Slack.")
     client.close()
 
 

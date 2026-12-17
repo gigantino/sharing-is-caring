@@ -119,13 +119,116 @@ fn pull(html: &str, repo: &str, id: &str, title: &str, text: &str) -> Option<Pre
             .ok()
     };
     let count = |marker: &str| attr(html, marker)?.replace(',', "").parse::<u64>().ok();
+    let mut branches = html
+        .split(r#"" class="commit-ref "#)
+        .take(2)
+        .filter_map(|s| {
+            let value = s.rsplit_once(r#"<span title=""#)?.1;
+            let (_, branch) = value.split_once(':')?;
+            (!branch.contains(['<', '"'])).then(|| html_escape::decode_html_entities(branch))
+        });
     // GitHub escapes the Markdown-derived description a second time.
     let data = json!({
         "title":title, "body_text":html_escape::decode_html_entities(text), "user":user,
         "state":state.map(str::to_ascii_lowercase), "merged":state==Some("Merged"), "draft":state==Some("Draft"),
         "additions":delta(r#"class="color-fg-success">"#), "deletions":delta(r#"class="color-fg-danger">"#),
         "changed_files":count(r#"id="files_tab_counter" title=""#), "comments":count(r#"id="conversation_tab_counter" title=""#),
+        "commits":count(r#"id="commits_tab_counter" title=""#),
+        "base":{"ref":branches.next()}, "head":{"ref":branches.next()},
         "created_at":attr(html, r#"<relative-time datetime=""#),
     });
     ticket(&data, repo, id, GitHub::Pull)
+}
+
+// The API sometimes runs out of anonymous requests on just one edge. Read
+// only the exact reply or review, never the first comment on the page.
+pub(super) async fn comment(
+    client: &Client,
+    kind: GitHub,
+    repo: &str,
+    id: &str,
+    anchor: &str,
+) -> Result<Preview> {
+    let section = if kind == GitHub::Issue {
+        "issues"
+    } else {
+        "pull"
+    };
+    let base = format!("https://github.com/{repo}/{section}/{id}");
+    let target = format!("{base}#{anchor}");
+    let raw = http::prefix(client, url(base)?, 256 * 1024).await?;
+    let html = String::from_utf8_lossy(&raw);
+    if html.contains(r#"name="octolytics-dimension-repository_public" content="false""#) {
+        return Err("unavailable repository");
+    }
+    let data = if kind == GitHub::Issue {
+        issue_comment(&html, &target)
+    } else {
+        pull_comment(&html, &target, anchor)
+    }
+    .ok_or("missing comment")?;
+    super::comment(&data, repo, kind, id, anchor).ok_or("wrong comment")
+}
+
+fn issue_comment(html: &str, target: &str) -> Option<Value> {
+    let timeline = embedded(html, r#""timelineItems":"#)?;
+    let node = timeline["edges"]
+        .as_array()?
+        .iter()
+        .map(|edge| &edge["node"])
+        .find(|node| {
+            node["url"]
+                .as_str()
+                .is_some_and(|url| url.eq_ignore_ascii_case(target))
+        })?;
+    if node["isMinimized"] == true {
+        return None;
+    }
+    Some(json!({
+        "html_url":node["url"], "body":node["body"].as_str()?, "created_at":node["createdAt"],
+        "user":{"login":node["author"]["login"].as_str()?, "avatar_url":node["author"]["avatarUrl"]}
+    }))
+}
+
+fn pull_comment(html: &str, target: &str, anchor: &str) -> Option<Value> {
+    let at = html.find(&format!(r#"id="{anchor}""#))?;
+    let block = &html[html[..at].rfind("<div")?..];
+    let fragment = scraper::Html::parse_fragment(&block[..block.floor_char_boundary(16 * 1024)]);
+    let root = fragment.root_element().child_elements().next()?;
+    if root.attr("id")? != anchor || !root.value().classes().any(|c| c == "js-targetable-element") {
+        return None;
+    }
+    let with_class = |class: &str| {
+        root.descendent_elements()
+            .find(|node| node.value().classes().any(|c| c == class))
+    };
+    let author = with_class("author")?;
+    let name = author.attr("href")?.strip_prefix('/')?;
+    if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') {
+        return None;
+    }
+    let permalink = with_class("js-timestamp")?;
+    if permalink.attr("href")?.strip_prefix('#')? != anchor {
+        return None;
+    }
+    let date = permalink.child_elements().next()?.attr("datetime")?;
+    let state = if anchor.starts_with("pullrequestreview-") {
+        let header = scraper::ElementRef::wrap(author.parent()?.parent()?)?;
+        let mut words = header.text().map(str::trim);
+        words.find_map(|word| match word {
+            "approved these changes" => Some("APPROVED"),
+            "requested changes" => Some("CHANGES_REQUESTED"),
+            _ => None,
+        })
+    } else {
+        None
+    };
+    let text = with_class("js-comment-body").map(|node| node.text().collect::<String>());
+    if text.is_none() && state.is_none() {
+        return None;
+    }
+    Some(json!({
+        "html_url":target,"body_text":text,"created_at":date,"state":state,
+        "user":{"login":name,"avatar_url":format!("https://avatars.githubusercontent.com/{name}?size=96")}
+    }))
 }

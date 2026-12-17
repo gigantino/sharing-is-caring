@@ -35,7 +35,7 @@ Your proxy must preserve the path, query string and `User-Agent`. Disable shared
 
 | Environment variable | Default | Effect |
 | --- | --- | --- |
-| `PUBLIC_ORIGIN` | Unset | The server uses your public URL for metadata, API examples and short Instagram gallery links. Omit the path. |
+| `PUBLIC_ORIGIN` | Unset | Your public URL without a path. Used for metadata, GitHub preview images, API examples and short Instagram gallery links. Without it GitHub code previews use text. |
 | `PORT` | `8080` | Docker Compose publishes this port on the host's loopback interface. |
 | `BIND` | `127.0.0.1:8080` | The Rust binary listens here. The container uses `0.0.0.0:8080` internally. |
 | `FXTWITTER_COUNTS` | `false` | Set this to `true` to request missing X counts from FxTwitter. |

@@ -19,6 +19,10 @@ pub struct Details {
     pub state: Option<State>,
     pub facts: Vec<String>,
     pub code: Option<Code>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub changes: Option<[u64; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branches: Option<[String; 2]>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -30,10 +34,29 @@ pub enum State {
     Completed,
 }
 
+impl State {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Open => "Open",
+            Self::Closed => "Closed",
+            Self::Merged => "Merged",
+            Self::Draft => "Draft",
+            Self::Completed => "Completed",
+        }
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Code {
-    Source { text: String, total: Option<usize> },
-    Patch { path: String, text: String },
+    Source {
+        text: String,
+        total: Option<usize>,
+    },
+    Patch {
+        path: String,
+        text: String,
+        start: Option<[u32; 2]>,
+    },
     Directory(String),
 }
 
@@ -55,7 +78,7 @@ impl Details {
 
     fn changes(&mut self, v: &Value) {
         if let (Some(a), Some(d)) = (v["additions"].as_u64(), v["deletions"].as_u64()) {
-            self.facts.push(format!("+{a} −{d}"));
+            self.changes = Some([a, d]);
         }
     }
 
@@ -138,6 +161,12 @@ pub(super) async fn fetch(client: &Client, kind: GitHub, path: &str) -> Result<P
     let api = url(format!("https://api.github.com/repos/{repo}{endpoint}"))?;
     let data = match http::github_json(client, api).await {
         Ok(data) => data,
+        Err("rate limited" | "response too large")
+            if anchor.starts_with("issuecomment-")
+                || (kind != Issue && anchor.starts_with("pullrequestreview-")) =>
+        {
+            return web::comment(client, kind, repo, id, anchor).await;
+        }
         Err("rate limited" | "response too large")
             if anchor.is_empty()
                 && matches!(kind, Repository | Issue | Pull | Release | Commit) =>
@@ -266,8 +295,14 @@ fn ticket(data: &Value, repo: &str, id: &str, kind: GitHub) -> Option<Preview> {
         _ => None,
     };
     if pr {
+        if let (Some(base), Some(head)) =
+            (data["base"]["ref"].as_str(), data["head"]["ref"].as_str())
+        {
+            details.branches = Some([excerpt(base, 100, 1), excerpt(head, 100, 1)]);
+        }
         details.changes(data);
         details.count(&data["changed_files"], "file");
+        details.count(&data["commits"], "commit");
     } else if let Some(labels) = data["labels"].as_array() {
         details.facts.extend(
             labels
@@ -316,6 +351,7 @@ fn comment(data: &Value, repo: &str, kind: GitHub, id: &str, anchor: &str) -> Op
             details.code = Some(Code::Patch {
                 path: String::new(),
                 text: diff::review(hunk),
+                start: None,
             });
         }
         match data["line"].as_u64() {

@@ -13,6 +13,7 @@ mod github;
 mod slack;
 
 pub(crate) use caption::translation_source;
+pub use github::{card_link, draw as github_image};
 
 const TITLE_BYTES: usize = 70;
 
@@ -24,7 +25,7 @@ pub fn page(
     translations: &[Option<String>],
 ) -> String {
     if let (Post::GitHub(kind, _), Some(details)) = (&link.post, preview.github.as_deref()) {
-        return github::page(link, *kind, preview, details, crawler);
+        return github::page(link, *kind, preview, details, origin, crawler);
     }
     let author_link = link.with_x_author(preview.handle.as_deref().unwrap_or(&preview.title));
     let link = author_link.as_ref().unwrap_or(link);

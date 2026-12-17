@@ -28,7 +28,7 @@ Paste a public file URL into the builder. **Choose lines** lets you select a ran
 
 | GitHub link | Preview |
 | --- | --- |
-| [File](https://github.com/anomalyco/thorn/blob/dev/cli/ui.blood#L21-L23) or public Gist | Selectable code with the filename, language and line numbers. An image file shows the image. |
+| [File](https://github.com/anomalyco/thorn/blob/dev/cli/ui.blood#L21-L23) or public Gist | Code with line numbers, syntax colors and the selected range highlighted. Image files show the original image. |
 | [Pull request](https://github.com/react/react/pull/13502) | Status, author, summary, lines added and removed, files changed and comments |
 | [Files changed](https://github.com/react/react/pull/13502/files), commit or comparison | A short diff from the first changed text file or the change you linked to |
 | Issue, discussion or release | The title and opening text |
@@ -37,9 +37,11 @@ Paste a public file URL into the builder. **Choose lines** lets you select a ran
 
 When editing a file link in chat, insert `sharing.sh/` after `https://` and change `#L21-L23` to `?L21-L23`. Chat apps omit fragments when fetching previews. The builder makes this change for you and the redirect puts the highlight back. Use a commit permalink to keep the selection stable as the branch changes.
 
-File and pull request diff previews read up to 128 KiB from GitHub. Discord shows up to 12 lines by default or 18 selected lines when they fit. A click always opens the full selection. GitHub serves images directly. GitHub previews never go to the translation service.
+Discord and Slack can display a PNG drawn from the public content. Short selections include a few surrounding lines in gray. For a file, use **Raw** in Discord to open the source for copying. If a snippet contains characters the bundled fonts can't draw, the preview keeps it as text.
 
-The server uses anonymous requests. It caches the source across line selections for five minutes, or an hour for files pinned to a full commit hash. [GitHub API limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) can leave a simpler preview or just the link.
+File and pull request diff previews read up to 128 KiB from GitHub. File previews start with up to 12 lines, or 18 selected lines when they fit. A click always opens the full selection. GitHub previews never go to the translation service.
+
+The server caches the source across line selections for five minutes, or an hour for files pinned to a full commit hash. It renders and caches each PNG only when a client asks for it. Opening a share link skips both the GitHub request and the renderer. [GitHub API limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) can leave a simpler preview or just the link.
 
 ## Claude and ChatGPT
 

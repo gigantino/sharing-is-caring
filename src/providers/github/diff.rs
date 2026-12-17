@@ -39,12 +39,13 @@ pub(super) async fn pull(
                     removed += 1;
                 }
             }
-            details.facts.push(format!("+{added} −{removed}"));
+            details.changes = Some([added, removed]);
         }
-        let text = hunk(patch, target).ok_or("missing selected line")?;
+        let (text, start) = hunk(patch, target).ok_or("missing selected line")?;
         details.code = Some(Code::Patch {
             path: location(target),
             text,
+            start: Some(start),
         });
         return Ok(details.finish(
             &super::source::filename(name),
@@ -61,12 +62,16 @@ pub(super) fn patch(files: &Value, change: Option<&str>) -> Option<Code> {
         let name = file["filename"].as_str()?;
         let target = target(name, change)?;
         let mut path = excerpt(name, 150, 1);
-        let text = hunk(file["patch"].as_str()?, target)?;
+        let (text, start) = hunk(file["patch"].as_str()?, target)?;
         if !target.is_empty() {
             path.push_str(" · ");
             path.push_str(&location(target));
         }
-        Some(Code::Patch { path, text })
+        Some(Code::Patch {
+            path,
+            text,
+            start: Some(start),
+        })
     })
 }
 
@@ -111,7 +116,7 @@ pub(super) fn review(diff: &str) -> String {
     tail.join("\n")
 }
 
-fn hunk(diff: &str, target: &str) -> Option<String> {
+fn hunk(diff: &str, target: &str) -> Option<(String, [u32; 2])> {
     let line = target.split('-').next().unwrap_or(target);
     let old = line.starts_with('L');
     let position = if target.is_empty() {
@@ -121,31 +126,35 @@ fn hunk(diff: &str, target: &str) -> Option<String> {
     };
     let mut lines = diff.lines();
     let mut before = "";
-    let mut at = 0u32;
+    let mut at = [0u32; 2];
+    let mut previous = at;
     while let Some(line) = lines.next() {
         if line.starts_with("@@") {
             before = "";
-            if position.is_some() {
-                let start = line.split_whitespace().nth(if old { 1 } else { 2 })?;
-                at = start.get(1..)?.split(',').next()?.parse().ok()?;
+            let mut fields = line.split_whitespace().skip(1);
+            for n in &mut at {
+                *n = fields.next()?.get(1..)?.split(',').next()?.parse().ok()?;
             }
             continue;
         }
         let add = line.starts_with('+');
         let del = line.starts_with('-');
+        let here = at;
+        if !line.starts_with('\\') {
+            at[0] = at[0].checked_add(u32::from(!add))?;
+            at[1] = at[1].checked_add(u32::from(!del))?;
+        }
         let matches = if let Some(want) = position {
-            if (old && add) || (!old && del) || line.starts_with('\\') {
-                before = line;
-                continue;
-            }
-            at = at.checked_add(1)?;
-            at - 1 == want
+            !(if old { add } else { del })
+                && !line.starts_with('\\')
+                && here[usize::from(!old)] == want
         } else {
             add || del
         };
         if matches {
             let mut shown = vec![];
-            if !before.trim().is_empty() {
+            let include_previous = !before.trim().is_empty();
+            if include_previous {
                 shown.push(before);
             }
             shown.push(line);
@@ -158,8 +167,12 @@ fn hunk(diff: &str, target: &str) -> Option<String> {
                     break;
                 }
             }
-            return Some(shown.join("\n"));
+            return Some((
+                shown.join("\n"),
+                if include_previous { previous } else { here },
+            ));
         }
+        previous = here;
         before = line;
     }
     None
@@ -172,9 +185,18 @@ mod tests {
     #[test]
     fn diff_selection_tracks_old_and_new_lines_across_hunks() {
         let diff = "@@ -1 +1,2 @@\n-removed\n+kept\n+added\n@@ -13,1 +14,1 @@\n-before\n+after\n";
-        assert_eq!(hunk(diff, "").unwrap(), "-removed\n+kept\n+added");
-        assert_eq!(hunk(diff, "L13").unwrap(), "-before\n+after");
-        assert_eq!(hunk(diff, "R14").unwrap(), "-before\n+after");
+        assert_eq!(
+            hunk(diff, "").unwrap(),
+            ("-removed\n+kept\n+added".into(), [1, 1])
+        );
+        assert_eq!(
+            hunk(diff, "L13").unwrap(),
+            ("-before\n+after".into(), [13, 14])
+        );
+        assert_eq!(
+            hunk(diff, "R14").unwrap(),
+            ("-before\n+after".into(), [13, 14])
+        );
         assert_eq!(hunk(diff, "R13"), None);
         assert_eq!(hunk(diff, "broken"), None);
         assert_eq!(review(diff), "-before\n+after");

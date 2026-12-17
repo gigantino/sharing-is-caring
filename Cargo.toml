@@ -23,6 +23,9 @@ default-members = [".", "links"]
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+ab_glyph = { version = "0.2", default-features = false, features = ["std"] }
+miniz_oxide = "0.9"
+png = "0.18"
 spelter-worker = { git = "https://github.com/OneNoted/spelter", rev = "a273684dc131383391d9193c8d3137ccad3c4d3e" }
 chrono = { version = "0.4", default-features = false }
 futures-util = { version = "0.3", default-features = false }

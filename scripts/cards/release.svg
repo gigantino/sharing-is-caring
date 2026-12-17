@@ -1,0 +1,14 @@
+<svg viewBox="0 0 360 216" xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <linearGradient id="top" x2=".28" y2="1"><stop stop-color="#6b6b6b"/><stop offset="1" stop-color="#242424"/></linearGradient>
+    <linearGradient id="rim" x2=".5" y2="1"><stop stop-color="#eee"/><stop offset="1" stop-color="#777"/></linearGradient>
+    <linearGradient id="box" x2="1" y2=".38"><stop stop-color="#3a3a3a"/><stop offset=".48" stop-color="#292929"/><stop offset=".5" stop-color="#151515"/><stop offset="1" stop-color="#0e0e0e"/></linearGradient>
+  </defs>
+  <g stroke="url(#rim)" stroke-width="3">
+    <path d="M92 75L185 110L284 75V140Q284 146 277 150L196 189Q188 193 180 189L99 150Q92 146 92 140Z" fill="url(#box)"/>
+    <path d="M188 114V189" stroke="#666"/>
+    <path d="M180 26Q188 22 196 26L285 68Q295 73 285 78L196 120Q188 124 180 120L91 78Q81 73 91 68Z" fill="url(#top)"/>
+    <path d="M125 94L224 39L253 53L153 107V138L142 124L125 124Z" fill="#bcbcbc" stroke="#eee" stroke-width="2"/>
+    <path d="M248 120V150M234 141L248 120L262 127" fill="none" stroke="#eee" stroke-width="5"/>
+  </g>
+</svg>
