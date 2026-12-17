@@ -250,10 +250,40 @@ fn avatar_id(url: &str) -> Option<u64> {
 pub const AVATAR_SIZE: usize = 84;
 
 pub async fn avatars(client: &Client, post: &Preview) -> Vec<Vec<u8>> {
-    let Some(repo) = post.github.as_ref().and_then(|d| d.repository.as_ref()) else {
+    let Some(Details {
+        repo: path,
+        repository: Some(repo),
+        ..
+    }) = post.github.as_deref()
+    else {
         return Vec::new();
     };
-    let photos = repo.avatar_ids.iter().take(3).map(|id| async move {
+    // The REST author count includes anonymous authors and has no portraits.
+    // Ask for the three public accounts only if the image actually needs them.
+    let recovered;
+    let ids = if repo.avatar_ids.is_empty() && repo.authors.is_some_and(|n| n > 0) {
+        #[cfg(target_arch = "wasm32")]
+        if client.remaining() < 2 {
+            return Vec::new();
+        }
+        let Ok(src) = url(format!(
+            "https://api.github.com/repos/{path}/contributors?per_page=3"
+        )) else {
+            return Vec::new();
+        };
+        let people = http::github_sidebar(client, src).await.unwrap_or_default();
+        recovered = people
+            .as_array()
+            .into_iter()
+            .flatten()
+            .take(3)
+            .filter_map(|p| avatar_id(p["avatar_url"].as_str()?))
+            .collect::<Vec<_>>();
+        &recovered
+    } else {
+        &repo.avatar_ids
+    };
+    let photos = ids.iter().take(3).map(|id| async move {
         let src = url(format!(
             "https://avatars.githubusercontent.com/u/{id}?s={AVATAR_SIZE}&v=4"
         ))
@@ -290,11 +320,13 @@ pub(super) async fn fetch(client: &Client, repo: &str) -> Result<Preview> {
         sidebar(client, repo, "languages"),
     )
     .await;
-    let (mut preview, mut stats, sections, fallback) = if let Ok(bytes) = page {
-        let html = String::from_utf8_lossy(&bytes);
-        if html.contains(r#"name="octolytics-dimension-repository_public" content="false""#) {
-            return Err("unavailable repository");
-        }
+    let html = String::from_utf8_lossy(page.as_deref().unwrap_or_default());
+    if html.contains(r#"name="octolytics-dimension-repository_public" content="false""#) {
+        return Err("unavailable repository");
+    }
+    let canonical = web::attr(&html, r#"property="og:url" content=""#)
+        .and_then(|s| s.strip_prefix("https://github.com/"));
+    let (mut preview, mut stats, sections, fallback) = if let Some(canonical) = canonical {
         // The About object follows the rendered README. A very long README
         // can push it outside the prefix, so load just that section instead.
         let about = match web::embedded(&html, r#""sidebarAboutData":"#)
@@ -303,13 +335,29 @@ pub(super) async fn fetch(client: &Client, repo: &str) -> Result<Preview> {
             Some(data) => data,
             None => sidebar(client, repo, "about").await.unwrap_or_default(),
         };
-        let (preview, stats) = parse(&html, repo, &about).ok_or("missing public repository")?;
+        let (preview, stats) =
+            parse(&html, repo, canonical, &about).ok_or("missing public repository")?;
         (preview, stats, about["sections"].clone(), None)
     } else {
-        let data =
-            http::github_json(client, url(format!("https://api.github.com/repos/{repo}"))?).await?;
-        let (preview, stats) = api(&data, repo).ok_or("missing public repository")?;
-        (preview, stats, Value::Null, Some(data))
+        let endpoint = url(format!("https://api.github.com/repos/{repo}"))?;
+        match http::github_json(client, endpoint).await {
+            Ok(data) => {
+                let (preview, stats) = api(&data, repo).ok_or("missing public repository")?;
+                (preview, stats, Value::Null, Some(data))
+            }
+            Err("rate limited" | "server error" | "request failed" | "invalid JSON") => {
+                // The public About panel is served separately. Without the
+                // page, require explicit public visibility and a matching name.
+                let about = sidebar(client, repo, "about").await?;
+                if !public_about(&about, repo) {
+                    return Err("missing public repository");
+                }
+                let (preview, stats) =
+                    parse("", repo, repo, &about).ok_or("missing public repository")?;
+                (preview, stats, Value::Null, None)
+            }
+            Err(error) => return Err(error),
+        }
     };
     stats.supplement(
         &contributors.unwrap_or_default(),
@@ -323,7 +371,7 @@ pub(super) async fn fetch(client: &Client, repo: &str) -> Result<Preview> {
     let result = stats
         .recover(client, repo, languages, contributors, fallback.as_ref())
         .await;
-    stats.partial = fallback.is_some() || result.is_err() || stats.stars.is_none();
+    stats.partial = canonical.is_none() || result.is_err() || stats.stars.is_none();
     let details = preview
         .github
         .as_mut()
@@ -377,12 +425,24 @@ impl Repository {
     }
 }
 
-fn parse(html: &str, repo: &str, about: &Value) -> Option<(Preview, Repository)> {
+fn public_about(about: &Value, repo: &str) -> bool {
+    let Some((owner, name)) = repo.split_once('/') else {
+        return false;
+    };
+    about["repo"]["isPrivate"] == false
+        && about["repo"]["visibilityLabel"] == "Public"
+        && about["ownerLogin"]
+            .as_str()
+            .is_some_and(|s| s.eq_ignore_ascii_case(owner))
+        && about["repoName"]
+            .as_str()
+            .is_some_and(|s| s.eq_ignore_ascii_case(name))
+}
+
+fn parse(html: &str, repo: &str, canonical: &str, about: &Value) -> Option<(Preview, Repository)> {
     if about["repo"]["isPrivate"] == true {
         return None;
     }
-    let canonical =
-        web::attr(html, r#"property="og:url" content=""#)?.strip_prefix("https://github.com/")?;
     // A transfer can change both names while preserving the original link.
     let title = if canonical.split_once('/').is_some_and(|(owner, name)| {
         !owner.is_empty()
@@ -583,6 +643,7 @@ mod tests {
         let (p, stats) = parse(
             html,
             "old/project",
+            "new/project",
             &json!({"stargazerCount":0, "watcherCount":2}),
         )
         .unwrap();
@@ -592,7 +653,15 @@ mod tests {
             stats.facts(),
             ["0 stars", "1200099 commits", "1 open PR", "2 watchers"]
         );
-        assert!(parse(html, "old/project", &json!({"repo":{"isPrivate":true}})).is_none());
+        assert!(
+            parse(
+                html,
+                "old/project",
+                "new/project",
+                &json!({"repo":{"isPrivate":true}})
+            )
+            .is_none()
+        );
         assert!(
             api(
                 &json!({"private":true,"full_name":"old/project"}),

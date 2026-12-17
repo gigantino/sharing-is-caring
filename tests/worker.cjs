@@ -1148,9 +1148,14 @@ test('a lone repository counter stays in native text', async t => {
 
 test('repository sidebars recover independently, and a complete chart replaces a cached partial one', async t => {
   const api = []
+  const avatars = []
   function preview(limited) {
     return worker(t, req => {
       const { hostname, pathname, search } = new URL(req.url)
+      if (hostname === 'avatars.githubusercontent.com') {
+        avatars.push(pathname)
+        return new Response('unavailable', { status: 503 })
+      }
       if (hostname === 'github.com') {
         if (pathname.startsWith('/o/r/_sidebar/')) return new Response('', { status: 429 })
         return new Response(`<meta property="og:url" content="https://github.com/o/r">
@@ -1160,6 +1165,10 @@ test('repository sidebars recover independently, and a complete chart replaces a
       api.push(pathname + search)
       if (limited) return new Response('', { status: 403 })
       if (pathname.endsWith('/languages')) return Response.json({ Shell: 100, Rust: 300 })
+      if (search === '?per_page=3') return Response.json([
+        { avatar_url: 'https://avatars.githubusercontent.com/u/42?v=4' },
+        { avatar_url: 'https://example.org/a.png' }
+      ])
       return Response.json([{}], { headers: {
         Link: '<https://api.github.com/repos/o/r/contributors?per_page=1&page=2>; rel="next", <https://api.github.com/repos/o/r/contributors?per_page=1&page=125>; rel="last"'
       } })
@@ -1175,12 +1184,41 @@ test('repository sidebars recover independently, and a complete chart replaces a
   const full = card(discord(await (await healthy('/gh/o/r')).text()))
   assert.notEqual(full.media.url, partial.media.url)
   assert.match(full.description, /125 authors \(including anonymous\) · 42 commits · Rust 75% · Shell 25%/)
+  assert.deepEqual(api, ['/repos/o/r/languages', '/repos/o/r/contributors?anon=1&per_page=1'])
   const png = await readCard(healthy, full.media.url)
   assert.ok(png.readUInt32BE(20) > old.readUInt32BE(20))
   assert.deepEqual(await readCard(healthy, partial.media.url), png)
   assert.equal((await healthy('/card/v3/gh/o/r.png?r=invalid')).status, 404)
   assert.equal((await healthy('/card/v3/gh/o/r/b/main/a.rs.png?r=1234567890abcdef')).status, 404)
-  assert.deepEqual(api, ['/repos/o/r/languages', '/repos/o/r/contributors?anon=1&per_page=1'])
+  assert.deepEqual(api.slice(2), ['/repos/o/r/contributors?per_page=3'])
+  assert.deepEqual(avatars, ['/u/42'])
+})
+
+test('a busy GitHub edge can use the About panel only for a matching public repository', async t => {
+  const calls = []
+  const request = worker(t, req => {
+    const { hostname, pathname } = new URL(req.url)
+    calls.push(pathname)
+    if (hostname === 'api.github.com') return new Response('', { status: 403 })
+    if (pathname.endsWith('/contributors')) return Response.json({ contributorCount: 6 })
+    if (pathname.endsWith('/languages')) return Response.json({})
+    if (!pathname.endsWith('/about')) return new Response('', { status: 503 })
+    const name = pathname.split('/')[2]
+    return Response.json({
+      repo: { isPrivate: name === 'private', visibilityLabel: name === 'unknown' ? null : 'Public' },
+      ownerLogin: 'Org', repoName: name === 'wrong' ? 'different' : name,
+      stargazerCount: 12, forksCount: 3, description: 'Data from About'
+    })
+  })
+  const parts = discord(await (await request('/gh/org/project')).text())
+  const item = card(parts)
+  assert.match(item.description, /org\/project · 12 stars · 3 forks · 6 contributors\nData from About/)
+  assert.equal(parts.at(-1).content, '[org/project](https://github.com/org/project)')
+  await readCard(request, item.media.url, 60)
+  assert.equal(calls.length, 5)
+  for (const name of ['private', 'unknown', 'wrong']) {
+    assert.equal((await request('/gh/org/' + name)).status, 307)
+  }
 })
 
 test('REST recovery separates issues from PRs and respects the tighter cold PNG budget', async t => {

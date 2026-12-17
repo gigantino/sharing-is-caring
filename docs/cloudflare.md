@@ -43,13 +43,13 @@ Each click that reaches the Worker, API call, preview request, GitHub card image
 
 Most previews need one or two requests to the original platform on a cache miss. The [optional FxTwitter lookup](self-hosting.md#settings) can add a third. The Worker allows four seconds per post lookup and at most two mebibytes per response.
 
-GitHub repository previews fetch a page prefix and two small sidebar responses in parallel. Large READMEs can push the About section beyond the first 240 KiB, requiring a fourth fetch. If GitHub omits an expected section, the Worker can fill gaps from the public REST API. A click on a GitHub link skips all of this.
+GitHub repository previews fetch a page prefix and two small sidebar responses in parallel. Large READMEs can push the About section beyond the first 240 KiB, requiring a fourth fetch. If GitHub omits an expected section, the Worker can fill gaps from the public REST API. When both the page and API are busy, a matching public About panel can still supply the description and counts. A click on a GitHub link skips all of this.
 
 [Translated previews](previews.md#translations) add one Google request per language on a translation cache miss. The two requests run in parallel with a 2.5 second timeout. The Worker caches the pair together, separately from the post.
 
 The [Worker](../src/edge.rs) and [wrangler.toml](../wrangler.toml) limit each invocation to 20 milliseconds of CPU time and nine subrequests. A GitHub preview reserves two [cache operations](https://developers.cloudflare.com/workers/platform/limits/#cache-api-limits) for metadata, leaving up to seven upstream requests including redirects. A PNG request reserves two more for the image, leaving five.
 
-On a repository image cache miss, the Worker uses the remaining requests for up to three 84-pixel contributor photos in parallel. Each photo has a 32 KiB limit and a 750 ms timeout. If both caches are cold, the Worker can skip writing the metadata to fit one more photo. It still caches the finished PNG.
+On a repository image cache miss, the Worker uses the remaining requests for up to three 84-pixel contributor photos in parallel. When only an author count is available, it can spend one of those requests on the public contributor list. Each photo has a 32 KiB limit and a 750 ms timeout. If both caches are cold, the Worker can skip writing the metadata to fit one more photo. It still caches the finished PNG.
 
 The original platform serves photos and videos. Social post counts are text in the preview. GitHub cards use a separate PNG request when the chat app loads the image.
 
