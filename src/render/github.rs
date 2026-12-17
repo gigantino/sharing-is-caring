@@ -263,13 +263,13 @@ impl Card<'_> {
             let suffix = if n == 1 { "" } else { "s" };
             links.push(format!("[{n} release{suffix}]({url}/releases)"));
         }
-        if repo.commits.is_some_and(|n| n > 0) {
+        if repo.commits.map_or(repo.has_commits, |n| n > 0) {
             links.push(format!("[Commits]({url}/commits)"));
         }
-        if repo.issues.is_some() {
+        if repo.has_issues || repo.issues.is_some() {
             links.push(format!("[Issues]({url}/issues)"));
         }
-        if repo.pulls.is_some() {
+        if repo.has_pulls || repo.pulls.is_some() {
             links.push(format!("[Pull requests]({url}/pulls)"));
         }
         let title = &self.post.title;

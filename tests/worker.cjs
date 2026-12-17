@@ -1170,7 +1170,8 @@ test('a private repository never gets a card, even when a sidebar responds', asy
 test('public GitHub pages use their own content and omit private Gists', async t => {
   const data = {
     '/users/ada': { login: 'ada', name: 'Ada', bio: 'Compiler engineer', public_repos: 2 },
-    '/repos/ada/test': { full_name: 'ada/test', description: 'Tiny compiler', stargazers_count: 21, forks_count: 1, open_issues_count: 19 },
+    '/repos/ada/test': { full_name: 'ada/test', description: 'Tiny compiler', stargazers_count: 21, forks_count: 1,
+      open_issues_count: 19, has_issues: true, has_pull_requests: true, size: 10, pushed_at: '2026-01-01T00:00:00Z' },
     '/repos/ada/test/contents/src': [{ name: 'lib.rs', type: 'file' }, { name: 'tests', type: 'dir' }],
     '/repos/ada/test/releases/tags/v1': { name: 'Stable', tag_name: 'v1', body_text: 'First stable release' },
     '/repos/ada/test/commits/abc1234': { sha: 'abc1234', commit: {message:'Fix a typo'}, stats: { additions:1, deletions:1 } },
@@ -1183,7 +1184,7 @@ test('public GitHub pages use their own content and omit private Gists', async t
     if (url.hostname === 'github.com' && url.pathname.startsWith('/ada/test')) {
       return new Response('', { status: 503 })
     }
-    if (url.pathname === '/repos/ada/test/contributors') return new Response('', { status: 403 })
+    if (url.pathname === '/repos/ada/test/pulls') return new Response('', { status: 403 })
     assert.equal(url.hostname, 'api.github.com')
     assert.ok(Object.hasOwn(data, url.pathname), url.pathname)
     return Response.json(data[url.pathname])
@@ -1196,7 +1197,12 @@ test('public GitHub pages use their own content and omit private Gists', async t
   ]) {
     const parts = discord(await (await request(path)).text())
     assert.ok(card(parts).description.includes(expected), path)
-    if (path === '/gh/ada/test') assert.doesNotMatch(card(parts).description, /issue|PR|100%/)
+    if (path === '/gh/ada/test') {
+      assert.doesNotMatch(card(parts).description, /issue|PR|100%/)
+      for (const section of ['commits', 'issues', 'pulls']) {
+        assert.ok(parts.at(-1).content.includes('https://github.com/ada/test/' + section + ')'))
+      }
+    }
     await readCard(request, card(parts).media.url, path === '/gh/ada/test' ? 60 : 300)
   }
   assert.equal((await request('/gist/ada/123def')).status, 307)

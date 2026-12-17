@@ -3,8 +3,8 @@ use futures_util::future::join3;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Default, Hash, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Repository {
-    #[serde(default)]
     pub partial: bool,
     pub stars: Option<u64>,
     pub forks: Option<u64>,
@@ -19,6 +19,9 @@ pub struct Repository {
     pub branch: Option<String>,
     pub license: Option<String>,
     pub readme: bool,
+    pub has_commits: bool,
+    pub has_issues: bool,
+    pub has_pulls: bool,
     pub languages: Vec<Language>,
 }
 
@@ -301,28 +304,29 @@ impl Repository {
             let data = http::github_sidebar(client, endpoint("languages")?).await?;
             self.languages = Language::from_bytes(&data).ok_or("invalid language sizes")?;
         }
+        if let Some(data) = api {
+            // A single pull count also tells us how many issues are open.
+            // Prefer these and commits over an approximate author count.
+            if let Some(total) = data["open_issues_count"].as_u64()
+                && total > 0
+                && data["has_pull_requests"] != false
+            {
+                let prs = http::github_count(client, endpoint("pulls")?).await?;
+                self.pulls = Some(prs);
+                // REST combines open issues and PRs. Never display that
+                // combined counter as an issue count by itself.
+                if self.has_issues {
+                    self.issues = total.checked_sub(prs);
+                }
+            }
+            self.commits = Some(http::github_count(client, endpoint("commits")?).await?);
+        }
         if contributors && self.contributors.is_none() {
             // GitHub only associates the first 500 author email addresses
             // with accounts here. Include anonymous records and label them
             // separately from the contributor count shown on the repo page.
             self.authors =
                 Some(http::github_count(client, endpoint("contributors?anon=1")?).await?);
-        }
-        if let Some(data) = api {
-            if let Some(total) = data["open_issues_count"].as_u64() {
-                let prs = if total == 0 {
-                    0
-                } else {
-                    http::github_count(client, endpoint("pulls")?).await?
-                };
-                self.pulls = Some(prs);
-                // REST combines open issues and PRs. Never display that
-                // combined counter as an issue count by itself.
-                if data["has_issues"] == true {
-                    self.issues = total.checked_sub(prs);
-                }
-            }
-            self.commits = Some(http::github_count(client, endpoint("commits")?).await?);
         }
         Ok(())
     }
@@ -429,12 +433,22 @@ fn api(data: &Value, repo: &str) -> Option<(Preview, Repository)> {
         &Value::Null,
     );
     preview.handle = None;
+    // Keep navigation usable even when pagination counters are unavailable.
+    let has_issues = data["has_issues"] == true;
+    let has_pulls = data["has_pull_requests"] == true;
+    let empty = data["open_issues_count"].as_u64() == Some(0);
     Some((
         preview,
         Repository {
             stars: data["stargazers_count"].as_u64(),
             forks: data["forks_count"].as_u64(),
             watchers: data["subscribers_count"].as_u64(),
+            has_commits: data["pushed_at"].is_string()
+                && data["size"].as_u64().is_some_and(|s| s > 0),
+            has_issues,
+            has_pulls,
+            issues: (empty && has_issues).then_some(0),
+            pulls: (empty && has_pulls).then_some(0),
             branch: data["default_branch"].as_str().map(String::from),
             license: data["license"]["spdx_id"]
                 .as_str()
@@ -484,6 +498,20 @@ mod tests {
         stats.supplement(&Value::Null, &languages);
         assert_eq!(stats.languages[0].color, 0xdea584);
         assert_eq!(stats.facts(), ["Rust 99.9%", "C <0.1%"]);
+    }
+
+    #[test]
+    fn zero_open_items_needs_no_pagination_and_respects_disabled_tabs() {
+        let (_, stats) = api(
+            &json!({
+                "full_name":"a/b","open_issues_count":0,"has_issues":true,"has_pull_requests":false
+            }),
+            "a/b",
+        )
+        .unwrap();
+        assert_eq!(stats.facts(), ["0 open issues"]);
+        assert!(!stats.has_pulls);
+        assert!(!stats.has_commits);
     }
 
     #[test]
