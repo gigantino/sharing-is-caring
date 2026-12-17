@@ -87,34 +87,89 @@ fn source(mut bytes: Vec<u8>, truncated: bool) -> Option<Code> {
     Some(Code::Source { text, total })
 }
 
+fn selected_file(name: &str, anchor: &str) -> bool {
+    anchor.is_empty()
+        || anchor
+            .strip_prefix("file-")
+            .is_some_and(|slug| name.to_lowercase().replace(['.', ' '], "-") == slug)
+}
+
 pub(super) fn gist(data: &Value, user: &str, anchor: &str) -> Option<Preview> {
     if data["public"] != true || !data["owner"]["login"].as_str()?.eq_ignore_ascii_case(user) {
         return None;
     }
     let files = data["files"].as_object()?;
-    let (name, file) = if anchor.is_empty() {
-        files.iter().find(|(_, f)| f["content"].is_string())?
-    } else {
-        let slug = anchor.strip_prefix("file-")?;
-        files
-            .iter()
-            .find(|(name, _)| name.to_lowercase().replace(['.', ' '], "-") == slug)?
-    };
-    let mut details = Details::new(user, "Gist");
+    let (name, file) = files
+        .iter()
+        .find(|(name, file)| file["content"].is_string() && selected_file(name, anchor))?;
     let text = file["content"].as_str()?;
     let len = text.floor_char_boundary(FILE_LIMIT + 1);
-    details.code = source(
+    let code = source(
         text.as_bytes()[..len].to_vec(),
         len < text.len() || file["truncated"] == true,
     );
+    Some(gist_preview(user, name, data, code))
+}
+
+// GitHub's embed JSON puts the visibility, owner and filenames before the
+// rendered HTML. A reachable raw URL alone does not establish visibility.
+pub(super) async fn gist_embed(
+    client: &Client,
+    user: &str,
+    rest: &str,
+    anchor: &str,
+) -> Result<Preview> {
+    let endpoint = url(format!("https://gist.github.com/{user}/{rest}.json"))?;
+    let bytes = http::prefix(client, endpoint, 8192).await?;
+    let body = String::from_utf8_lossy(&bytes);
+    let (metadata, _) = body
+        .split_once(r#","div":"#)
+        .ok_or("missing Gist metadata")?;
+    let data: Value =
+        serde_json::from_str(&format!("{metadata}}}")).map_err(|_| "invalid Gist metadata")?;
+    if data["public"] != true
+        || !data["owner"]
+            .as_str()
+            .is_some_and(|s| s.eq_ignore_ascii_case(user))
+    {
+        return Err("missing public gist");
+    }
+    let name = data["files"]
+        .as_array()
+        .ok_or("missing files")?
+        .iter()
+        .filter_map(Value::as_str)
+        .find(|name| {
+            selected_file(name, anchor)
+                && !matches!(*name, "" | "." | "..")
+                && !name.contains(['/', '\\'])
+        })
+        .ok_or("missing Gist file")?;
+    let (id, revision) = rest
+        .split_once('/')
+        .map_or((rest, None), |(id, rev)| (id, Some(rev)));
+    let mut raw = url(format!(
+        "https://gist.githubusercontent.com/{user}/{id}/raw"
+    ))?;
+    raw.path_segments_mut()
+        .map_err(|_| "invalid path")?
+        .extend(revision)
+        .push(name);
+    let code = source(http::prefix(client, raw, FILE_LIMIT + 1).await?, false);
+    Ok(gist_preview(user, name, &data, code))
+}
+
+fn gist_preview(user: &str, name: &str, data: &Value, code: Option<Code>) -> Preview {
+    let mut details = Details::new(user, "Gist");
+    details.code = code;
     let mut post = details.finish(
         &filename(name),
         data["description"].as_str().unwrap_or_default(),
         &Value::Null,
-        &data["updated_at"],
+        data.get("updated_at").unwrap_or(&data["created_at"]),
     );
     post.text = excerpt(&post.text, 160, 1);
-    Some(post)
+    post
 }
 
 pub(super) fn directory(data: &Value, repo: &str, arg: &str) -> Option<Preview> {

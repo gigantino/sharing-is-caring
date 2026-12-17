@@ -352,7 +352,7 @@ async fn github_images_use_the_configured_origin_and_have_a_separate_bounded_cac
         )
         .await;
     let selection = format!("{file}?L2");
-    let path = format!("/card{file}.png?L2");
+    let path = format!("/card/v2{file}.png?L2");
     for agent in ["Discordbot", "Slackbot-LinkExpanding", "Twitterbot"] {
         let html = body(get_path(&app, &selection, agent).await).await;
         assert!(html.contains(&format!(
@@ -401,7 +401,7 @@ async fn github_images_use_the_configured_origin_and_have_a_separate_bounded_cac
     assert_eq!(to_bytes(hit.into_body(), 256 * 1024).await.unwrap(), image);
     assert!(!app.cache.contains_key(&key));
     assert_eq!(
-        get_path(&app, "/card/x/20.png", "Discordbot")
+        get_path(&app, "/card/v2/x/20.png", "Discordbot")
             .await
             .status(),
         StatusCode::NOT_FOUND

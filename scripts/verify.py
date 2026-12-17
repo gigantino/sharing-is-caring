@@ -65,7 +65,7 @@ def verify():
                 or 'property="og:site_name" content="@jack · X"'.encode() not in page
                 or b"discord:component-embed" in page):
             raise SystemExit("/x/jack/20 has the wrong Slack preview")
-        image = "/card/gh/anomalyco/thorn/b/dev/cli/ui.blood.png?L21-L23"
+        image = "/card/v2/gh/anomalyco/thorn/b/dev/cli/ui.blood.png?L21-L23"
         for agent in ("Discordbot/2.0", slack):
             page = check(code, 200, agent=agent, mime="text/html")
             if (image.encode() not in page or "Lines 21–23".encode() not in page

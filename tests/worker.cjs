@@ -861,7 +861,7 @@ test('GitHub selections survive editing and shortening in the browser', async t 
 
 function card(parts) {
   const item = parts.find(p => p.type === 12)?.items[0]
-  assert.ok(item?.media.url.startsWith('https://sharing.sh/card/'))
+  assert.ok(item?.media.url.startsWith('https://sharing.sh/card/v2/'))
   assert.ok(item.description.length > 0 && item.description.length <= 1024)
   return item
 }
@@ -899,7 +899,7 @@ test('one bounded source fetch feeds Discord selections, Slack and the full file
   const html = await (await request('/github.com/test/repo/blob/dev/cli%2Fmy_file.blood?L3-L5')).text()
   const parts = discord(html)
   const item = card(parts)
-  assert.equal(item.media.url, 'https://sharing.sh/card' + file + '.png?L3-L5')
+  assert.equal(item.media.url, 'https://sharing.sh/card/v2' + file + '.png?L3-L5')
   assert.ok(parts.at(-1).content.includes('[cli/my_file.blood](' + target + ')'))
   assert.ok(parts.at(-1).content.includes('[Raw](https://raw.githubusercontent.com/test/repo/dev/cli/my_file.blood)'))
   assert.ok(item.description.endsWith('fn hello() {\n    print("</script>");\n}'))
@@ -912,7 +912,7 @@ test('one bounded source fetch feeds Discord selections, Slack and the full file
   const slack = await (await request(file + '?L1', slackbot)).text()
   assert.match(slack, /twitter:description" content="namespace sample;"/)
   assert.doesNotMatch(slack, /hello|discord:component-embed/)
-  const lineOne = 'https://sharing.sh/card' + file + '.png?L1'
+  const lineOne = 'https://sharing.sh/card/v2' + file + '.png?L1'
   assert.ok(slack.includes('name="twitter:image" content="' + lineOne + '"'))
   assert.notDeepEqual(await readCard(request, lineOne), png)
   const full = card(discord(await (await request('/sv' + file)).text()))
@@ -1120,8 +1120,41 @@ test('public GitHub pages retain code and metadata when the API is busy', async 
     assert.doesNotMatch(item.description, /incomplete\.rs|Q2 · ada/)
     await readCard(request, item.media.url)
   }
-  assert.equal((await request('/gist/ada/123def')).status, 307)
   assert.deepEqual(calls, Object.keys(pages))
+})
+
+test('Gist fallback confirms visibility and owner before reading only the chosen file', async t => {
+  const raw = []
+  const rev = 'a'.repeat(40)
+  const request = worker(t, req => {
+    const { hostname, pathname } = new URL(req.url)
+    if (hostname === 'api.github.com') return new Response('', { status: 403 })
+    if (hostname === 'gist.github.com') {
+      assert.equal(req.headers.get('range'), 'bytes=0-8191')
+      const meta = {
+        public: pathname.includes('abcde'),
+        owner: 'ada',
+        files: ['main.rs', 'file name.rs'],
+        description: 'Gist with two files',
+        div: 'x'.repeat(9000)
+      }
+      if (pathname.includes('22222')) delete meta.public
+      return Response.json(meta)
+    }
+    assert.equal(hostname, 'gist.githubusercontent.com')
+    raw.push(pathname)
+    return new Response('one\ntwo\nthree')
+  })
+  for (const path of ['ada/11111', 'ada/22222', 'other/abcde', 'ada/abcde?file-absent']) {
+    assert.equal((await request('/gist/' + path)).status, 307)
+  }
+  assert.deepEqual(raw, [])
+  const page = await request('/gist/ada/abcde/' + rev + '?file-file-name-rs-L2')
+  const item = card(discord(await page.text()))
+  assert.match(item.description, /file name\.rs · Line 2 of 3/)
+  assert.ok(item.description.endsWith('two'))
+  await readCard(request, item.media.url)
+  assert.deepEqual(raw, ['/ada/abcde/raw/' + rev + '/file%20name.rs'])
 })
 
 test('GitHub pages follow one repository move and keep the original resource', async t => {
@@ -1150,9 +1183,9 @@ test('card URLs accept only canonical GitHub paths and skip unsupported glyphs',
     return new Response('const key = "你好世界";\nnext();')
   })
   for (const path of [
-    '/card/x/20.png', '/card/gh/org/project/b/dev/a.js.png?L2-L1',
-    '/card/https://github.com/org/project.png', '/card/gh/org/project.png?unused',
-    '/card/gh/org/project/b/dev/a.js', '/card/gh/org/project/blob/dev/a.js.png'
+    '/card/v2/x/20.png', '/card/v2/gh/org/project/b/dev/a.js.png?L2-L1',
+    '/card/v2/https://github.com/org/project.png', '/card/v2/gh/org/project.png?unused',
+    '/card/v2/gh/org/project/b/dev/a.js', '/card/v2/gh/org/project/blob/dev/a.js.png'
   ]) {
     assert.equal((await request(path)).status, 404, path)
   }
@@ -1161,7 +1194,7 @@ test('card URLs accept only canonical GitHub paths and skip unsupported glyphs',
   const native = discord(await (await request(file)).text())
   assert.ok(!native.some(p => p.type === 12))
   assert.match(native[1].content, /你好世界/)
-  assert.equal((await request('/card' + file + '.png')).status, 404)
+  assert.equal((await request('/card/v2' + file + '.png')).status, 404)
   const selected = card(discord(await (await request(file + '?L2')).text()))
   await readCard(request, selected.media.url)
   assert.equal(calls.length, 1)

@@ -118,9 +118,14 @@ pub(super) async fn fetch(client: &Client, kind: GitHub, path: &str) -> Result<P
     }
     let (user, rest) = path.split_once('/').ok_or("missing owner")?;
     if kind == Gist {
-        let data =
-            http::github_json(client, url(format!("https://api.github.com/gists/{rest}"))?).await?;
-        return source::gist(&data, user, anchor).ok_or("missing public gist");
+        let api = url(format!("https://api.github.com/gists/{rest}"))?;
+        return match http::github_json(client, api).await {
+            Ok(data) => source::gist(&data, user, anchor).ok_or("missing public gist"),
+            Err("rate limited" | "response too large") => {
+                source::gist_embed(client, user, rest, anchor).await
+            }
+            Err(error) => Err(error),
+        };
     }
     let (name, route) = rest.split_once('/').unwrap_or((rest, ""));
     let repo = &path[..user.len() + 1 + name.len()];

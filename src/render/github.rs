@@ -372,8 +372,12 @@ fn snippet(link: &Link, post: &Preview, details: &Details) -> Snippet {
 
 pub use image::draw;
 
+// Discord caches images separately from the page. Bump this when the layout
+// changes so even an existing share link can advertise the new artwork.
+const CARD_ROOT: &str = "/card/v2";
+
 pub fn card_link(path: &str) -> Option<Link> {
-    let path = path.strip_prefix("/card")?;
+    let path = path.strip_prefix(CARD_ROOT)?;
     let (base, query) = path.split_at(path.find('?').unwrap_or(path.len()));
     let canonical = format!("{}{query}", base.strip_suffix(".png")?);
     let link = Link::parse(&canonical)?;
@@ -386,6 +390,6 @@ pub fn card_link(path: &str) -> Option<Link> {
 fn card_url(origin: &str, link: &Link) -> Option<String> {
     let path = &link.share_path;
     let (base, query) = path.split_at(path.find('?').unwrap_or(path.len()));
-    let url = format!("{origin}/card{base}.png{query}");
+    let url = format!("{origin}{CARD_ROOT}{base}.png{query}");
     (url.len() <= 2048 && !url.contains('#')).then_some(url)
 }
