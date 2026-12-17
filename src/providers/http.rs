@@ -9,13 +9,15 @@ pub use reqwest::Client;
 #[cfg(target_arch = "wasm32")]
 pub struct Client {
     deadline: u64,
+    remaining: std::cell::Cell<u8>,
 }
 
 #[cfg(target_arch = "wasm32")]
 impl Client {
-    pub fn for_lookup() -> Self {
+    pub fn for_lookup(requests: u8) -> Self {
         Self {
             deadline: worker::Date::now().as_millis() + 4000,
+            remaining: std::cell::Cell::new(requests),
         }
     }
 }
@@ -68,14 +70,50 @@ pub(super) async fn github_page(client: &Client, url: Url, bytes: usize) -> Resu
     request(client, url, 3000, Read::GitHubPage(bytes)).await
 }
 
+pub(super) async fn github_diff(client: &Client, url: Url, bytes: usize) -> Result<Vec<u8>> {
+    request(client, url, 2000, Read::Diff(bytes)).await
+}
+
 pub(super) async fn github_sidebar(client: &Client, url: Url) -> Result<serde_json::Value> {
     let data = request(client, url, 1750, Read::Sidebar { follow: true }).await?;
     serde_json::from_slice(&data).map_err(|_| "invalid GitHub sidebar")
 }
 
+// With one result per page, the last page number is the count. If there's
+// no next page, distinguish an empty list from a singleton with a short read.
+pub(super) async fn github_count(client: &Client, mut url: Url) -> Result<u64> {
+    url.query_pairs_mut().append_pair("per_page", "1");
+    let (body, count) = request_with_count(client, url, 1250, Read::FirstPage).await?;
+    if let Some(n) = count {
+        return Ok(n);
+    }
+    let mut chars = body.into_iter().filter(|c| !c.is_ascii_whitespace());
+    match (chars.next(), chars.next()) {
+        (Some(b'['), Some(b']')) => Ok(0),
+        (Some(b'['), Some(b'{')) => Ok(1),
+        _ => Err("invalid GitHub page"),
+    }
+}
+
+fn last_page(links: &str) -> Result<u64> {
+    links
+        .split(',')
+        .find_map(|part| {
+            let target = part
+                .trim()
+                .strip_suffix(r#">; rel="last""#)?
+                .strip_prefix('<')?;
+            let url = Url::parse(target).ok()?;
+            url.query_pairs().find(|(k, _)| k == "page")?.1.parse().ok()
+        })
+        .ok_or("missing last page")
+}
+
 #[derive(Clone, Copy)]
 enum Read {
     GitHub,
+    FirstPage,
+    Diff(usize),
     GitHubPage(usize),
     Sidebar { follow: bool },
     Full(usize),
@@ -111,8 +149,11 @@ impl Read {
     fn header(self) -> Option<(&'static str, String)> {
         match self {
             Self::Prefix(n) | Self::GitHubPage(n) => Some(("Range", format!("bytes=0-{}", n - 1))),
-            Self::GitHub => Some(("Accept", "application/vnd.github.text+json".into())),
+            Self::GitHub | Self::FirstPage => {
+                Some(("Accept", "application/vnd.github.text+json".into()))
+            }
             Self::Sidebar { .. } => Some(("Accept", "application/json".into())),
+            Self::Diff(_) => Some(("Accept", "application/vnd.github.diff".into())),
             _ => None,
         }
     }
@@ -121,11 +162,12 @@ impl Read {
     // prefix is available, but never accept a partial API response.
     fn append(self, bytes: &mut Vec<u8>, chunk: &[u8]) -> Result<bool> {
         match self {
-            Self::Prefix(n) | Self::GitHubPage(n) => {
+            Self::Prefix(n) | Self::GitHubPage(n) | Self::Diff(n) => {
                 bytes.extend_from_slice(&chunk[..chunk.len().min(n - bytes.len())]);
                 Ok(bytes.len() == n)
             }
             Self::GitHub => Self::Full(512 * 1024).append(bytes, chunk),
+            Self::FirstPage => Self::Prefix(128).append(bytes, chunk),
             Self::Sidebar { .. } => Self::Full(16 * 1024).append(bytes, chunk),
             Self::Full(n) if chunk.len() > n - bytes.len() => Err("response too large"),
             Self::Full(_) => {
@@ -140,13 +182,23 @@ fn status(code: u16, read: Read) -> Result<()> {
     match code {
         200..=299 => Ok(()),
         403 | 429 => Err("rate limited"),
+        500..=599 => Err("server error"),
         301 if matches!(read, Read::GitHub) => Ok(()),
         _ => Err("HTTP error"),
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 async fn request(client: &Client, url: Url, ms: u32, read: Read) -> Result<Vec<u8>> {
+    Ok(request_with_count(client, url, ms, read).await?.0)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn request_with_count(
+    client: &Client,
+    url: Url,
+    ms: u32,
+    read: Read,
+) -> Result<(Vec<u8>, Option<u64>)> {
     let agent = agent(&url);
     let header = read.header();
     let mut request = client
@@ -164,25 +216,44 @@ async fn request(client: &Client, url: Url, ms: u32, read: Read) -> Result<Vec<u
             .and_then(|v| v.to_str().ok())
         && let Some((new, next)) = read.moved(response.url(), location)
     {
-        return Box::pin(self::request(client, new, ms, next)).await;
+        return Box::pin(request_with_count(client, new, ms, next)).await;
     }
     status(response.status().as_u16(), read)?;
+    if matches!(read, Read::FirstPage)
+        && let Some(link) = response.headers().get("link")
+    {
+        return Ok((
+            vec![],
+            Some(last_page(link.to_str().map_err(|_| "invalid Link")?)?),
+        ));
+    }
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| "read failed")? {
         if read.append(&mut body, &chunk)? {
             break;
         }
     }
-    Ok(body)
+    Ok((body, None))
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn request(client: &Client, url: Url, ms: u32, read: Read) -> Result<Vec<u8>> {
+async fn request_with_count(
+    client: &Client,
+    url: Url,
+    ms: u32,
+    read: Read,
+) -> Result<(Vec<u8>, Option<u64>)> {
     use worker::{Date, Fetch, Request, RequestInit, RequestRedirect, web_sys};
     let remaining = client.deadline.saturating_sub(Date::now().as_millis());
     if remaining == 0 {
         return Err("timeout");
     }
+    let budget = client
+        .remaining
+        .get()
+        .checked_sub(1)
+        .ok_or("request limit")?;
+    client.remaining.set(budget);
     let signal = web_sys::AbortSignal::timeout_with_u32(ms.min(remaining as u32)).into();
     let mut init = RequestInit::new();
     init.with_redirect(RequestRedirect::Manual);
@@ -201,17 +272,25 @@ async fn request(client: &Client, url: Url, ms: u32, read: Read) -> Result<Vec<u
         && let Ok(Some(location)) = response.headers().get("Location")
         && let Some((new, next)) = read.moved(&url, &location)
     {
-        return Box::pin(self::request(client, new, ms, next)).await;
+        return Box::pin(request_with_count(client, new, ms, next)).await;
     }
     status(response.status_code(), read)?;
+    if matches!(read, Read::FirstPage)
+        && let Some(link) = response.headers().get("link").map_err(|_| "invalid Link")?
+    {
+        return Ok((vec![], Some(last_page(&link)?)));
+    }
     let stream = response.stream().map_err(|_| "missing response")?;
-    read_stream(stream, read).await.map_err(|status| {
-        if status == 413 {
-            "response too large"
-        } else {
-            "invalid response"
-        }
-    })
+    read_stream(stream, read)
+        .await
+        .map(|bytes| (bytes, None))
+        .map_err(|status| {
+            if status == 413 {
+                "response too large"
+            } else {
+                "invalid response"
+            }
+        })
 }
 
 #[cfg(target_arch = "wasm32")]

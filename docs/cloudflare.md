@@ -39,14 +39,16 @@ CLOUDFLARE_ACCOUNT_ID="your-account-id" npm run deploy
 
 Cloudflare serves the site and WebAssembly parser as [static assets](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/). The browser shortens pasted URLs locally.
 
-Each click that reaches the Worker, API call, preview request or Instagram gallery redirect uses one Worker request. [Local redirects](redirects.md) skip the Worker. Only previews and Instagram gallery redirects need post data. The [Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/) stores metadata at each Cloudflare location.
+Each click that reaches the Worker, API call, preview request, GitHub card image or Instagram gallery redirect uses one Worker request. [Local redirects](redirects.md) skip the Worker. The [Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/) stores metadata and rendered PNGs at each Cloudflare location.
 
-On a cache miss the Worker makes up to two requests to the original platform. The [optional FxTwitter lookup](self-hosting.md#settings) can add a third. The Worker allows four seconds per post lookup and two mebibytes per response.
+Most previews need one or two requests to the original platform on a cache miss. The [optional FxTwitter lookup](self-hosting.md#settings) can add a third. The Worker allows four seconds per post lookup and at most two mebibytes per response.
+
+GitHub repository previews fetch a page prefix and two small sidebar responses in parallel. Large READMEs can push the About section beyond the first 240 KiB, requiring a fourth fetch. If GitHub omits an expected section, the Worker can fill gaps from the public REST API. A click on a GitHub link skips all of this.
 
 [Translated previews](previews.md#translations) add one Google request per language on a translation cache miss. The two requests run in parallel with a 2.5 second timeout. The Worker caches the pair together, separately from the post.
 
-The [Worker](../src/edge.rs) and [wrangler.toml](../wrangler.toml) limit each invocation to 20 milliseconds of CPU time and nine subrequests. The busiest case uses five external requests and two reads and two writes to the [Cache API](https://developers.cloudflare.com/workers/platform/limits/#cache-api-limits).
+The [Worker](../src/edge.rs) and [wrangler.toml](../wrangler.toml) limit each invocation to 20 milliseconds of CPU time and nine subrequests. A GitHub preview reserves two [cache operations](https://developers.cloudflare.com/workers/platform/limits/#cache-api-limits) for metadata, leaving up to seven upstream requests including redirects. A PNG request reserves two more for the image, leaving five.
 
-The original platform serves photos and videos. Counts are text in the preview and require no separate image request.
+The original platform serves photos and videos. Social post counts are text in the preview. GitHub cards use a separate PNG request when the chat app loads the image.
 
 Check requests and CPU time under **Workers & Pages** in the **Metrics** tab. All Workers on the account share the [included usage](https://developers.cloudflare.com/workers/platform/pricing/). On Workers Paid, set [spending alerts](https://developers.cloudflare.com/billing/manage/spend-management/) with **Block usage** off for email only. These alerts cover account-wide Workers overages and exclude the subscription fee.

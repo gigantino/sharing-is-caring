@@ -70,7 +70,7 @@ fn metrics(c: &mut Canvas, stats: &Repository, right: i32) {
         let (icon, ink) = match metric {
             Metric::Stars => (Icon::Star, GOLD),
             Metric::Forks => (Icon::Fork, BLUE),
-            Metric::Contributors => (Icon::People, PURPLE),
+            Metric::Contributors | Metric::Authors => (Icon::People, PURPLE),
             Metric::Commits => (Icon::Commit, CYAN),
             Metric::Issues => (Icon::Issue, GREEN),
             Metric::Pulls => (Icon::Pull, PINK),
@@ -186,6 +186,18 @@ pub(super) fn draw(post: &Preview, details: &Details, stats: &Repository) -> Can
     let right = right_edge(height);
     if !stats.languages.is_empty() {
         distribution(&mut c, &stats.languages, right - 143);
+        metrics(&mut c, stats, right - 302);
+    } else if let [primary] = details.facts.as_slice()
+        && c.central_mark(right - 143, (height - 106) / 2 - 30, primary)
+    {
+        // A primary language alone doesn't tell us its percentage.
+        let label = sans(32, LIGHT);
+        c.text(
+            right - 143 - label.width(primary) / 2,
+            (height - 106) / 2 + 54,
+            label,
+            primary,
+        );
         metrics(&mut c, stats, right - 302);
     } else {
         let left = right - ART_WIDTH + 32;

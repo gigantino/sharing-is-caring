@@ -3,6 +3,7 @@
 import argparse
 import http.client
 import os
+import re
 from urllib.parse import urlsplit
 
 
@@ -70,8 +71,12 @@ def verify():
         card = f"/card/v3{repo}.png"
         for agent in ("Discordbot/2.0", slack):
             page = check(repo, 200, agent=agent, mime="text/html")
-            if not all(token in page for token in (card.encode(), b"contributor", b"commits", b"open PR", b"Rust ")):
+            version = re.search(re.escape(card.encode()) + rb"\?r=[0-9a-f]{16}", page)
+            if not version or not all(token in page for token in (b"commits", b"open PR", b"Rust ")):
                 raise SystemExit(f"{agent} preview lost the GitHub repository stats")
+            if b"contributor" not in page and b"including anonymous" not in page:
+                raise SystemExit(f"{agent} preview lost the GitHub contributor count")
+            repo_image = version.group().decode()
             if agent == "Discordbot/2.0" and b"[README](" not in page:
                 raise SystemExit("Missing GitHub README shortcut")
             page = check(code, 200, agent=agent, mime="text/html")
@@ -83,7 +88,7 @@ def verify():
                 raise SystemExit(f"{agent} preview has no timestamped YouTube player URL")
             if b"discord:component-embed" in page:
                 raise SystemExit("YouTube preview contains a gallery instead of the player")
-        for path in (image, card):
+        for path in (image, repo_image):
             if not check(path, 200, mime="image/png").startswith(b"\x89PNG\r\n\x1a\n"):
                 raise SystemExit(f"{path} returned an invalid image")
         print("Verified the GitHub repository and selection images, X preview, browser redirect and YouTube player metadata for Discord and Slack.")

@@ -18,7 +18,16 @@ pub(super) async fn unified(
         let endpoint = url(format!(
             "https://patch-diff.githubusercontent.com/raw/{repo}/pull/{id}.diff"
         ))?;
-        http::prefix(client, endpoint, limit).await?
+        match http::prefix(client, endpoint, limit).await {
+            Ok(bytes) => bytes,
+            // A plain PR can already be here because the API was busy.
+            // Only a direct Files link should try the API for its diff.
+            Err(_) if kind == GitHub::Files => {
+                let api = url(format!("https://api.github.com/repos/{repo}/pulls/{id}"))?;
+                http::github_diff(client, api, limit).await?
+            }
+            Err(reason) => return Err(reason),
+        }
     };
     let data = String::from_utf8_lossy(&bytes);
     let data = data.strip_prefix("diff --git ").ok_or("missing diff")?;
@@ -39,7 +48,12 @@ pub(super) async fn unified(
             let code = named_hunk(name, patch, target).ok_or("missing selected line")?;
             return super::compare(repo, id, &Value::Null, Some(code)).ok_or("missing comparison");
         }
-        let mut details = Details::new(repo, format!("Pull request #{id} · Files"));
+        let suffix = if kind == GitHub::Files {
+            " · Files"
+        } else {
+            ""
+        };
+        let mut details = Details::new(repo, format!("Pull request #{id}{suffix}"));
         if bytes.len() <= 128 * 1024 || files.peek().is_some() {
             let (mut added, mut removed) = (0, 0);
             for line in patch.lines() {

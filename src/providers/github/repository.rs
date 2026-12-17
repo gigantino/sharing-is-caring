@@ -2,11 +2,14 @@ use super::{Client, Details, Preview, Result, Value, http, url, web};
 use futures_util::future::join3;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Default, Hash, Serialize, Deserialize)]
 pub struct Repository {
+    #[serde(default)]
+    pub partial: bool,
     pub stars: Option<u64>,
     pub forks: Option<u64>,
     pub contributors: Option<u64>,
+    pub authors: Option<u64>,
     pub commits: Option<u64>,
     pub issues: Option<u64>,
     pub pulls: Option<u64>,
@@ -19,7 +22,7 @@ pub struct Repository {
     pub languages: Vec<Language>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Hash, Serialize, Deserialize)]
 pub struct Language {
     pub name: String,
     pub tenths: u16,
@@ -34,6 +37,59 @@ impl Language {
             n => format!("{}.{}%", n / 10, n % 10),
         }
     }
+
+    // The REST endpoint provides bytes rather than the sidebar's swatches.
+    fn from_bytes(data: &Value) -> Option<Vec<Self>> {
+        let mut bytes = data
+            .as_object()?
+            .iter()
+            .map(|(name, n)| {
+                let size = n.as_u64()?;
+                (!name.is_empty() && name.len() <= 60 && size > 0).then_some((name.as_str(), size))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let total = bytes
+            .iter()
+            .try_fold(0u64, |sum, (_, n)| sum.checked_add(*n))?;
+        bytes.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+        if bytes.len() > 7 {
+            let other = bytes.drain(6..).map(|(_, n)| n).sum();
+            bytes.push(("Other", other));
+        }
+        Some(
+            bytes
+                .into_iter()
+                .enumerate()
+                .map(|(i, (name, n))| {
+                    let color = match name {
+                        "Rust" => 0xdea584,
+                        "JavaScript" => 0xf1e05a,
+                        "TypeScript" => 0x3178c6,
+                        "Python" => 0x3572a5,
+                        "Go" => 0x00add8,
+                        "C" => 0x555555,
+                        "C++" => 0xf34b7d,
+                        "C#" => 0x178600,
+                        "Java" => 0xb07219,
+                        "Shell" => 0x89e051,
+                        "HTML" => 0xe34c26,
+                        "CSS" => 0x663399,
+                        "Ruby" => 0x701516,
+                        "PHP" => 0x4f5d95,
+                        "Swift" => 0xf05138,
+                        _ => [
+                            0x64dbc8, 0x9282fc, 0xe8a95a, 0xe16e8a, 0x6da6e8, 0x96bf60, 0xababc7,
+                        ][i],
+                    };
+                    Language {
+                        name: name.into(),
+                        color,
+                        tenths: (n as f64 / total as f64 * 1000.).round() as u16,
+                    }
+                })
+                .collect(),
+        )
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -41,6 +97,7 @@ pub enum Metric {
     Stars,
     Forks,
     Contributors,
+    Authors,
     Commits,
     Issues,
     Pulls,
@@ -59,6 +116,7 @@ impl Metric {
             Self::Stars => "Stars",
             Self::Forks => "Forks",
             Self::Contributors => "Contributors",
+            Self::Authors => "Authors",
             Self::Commits => "Commits",
             Self::Issues => "Open issues",
             Self::Pulls => "Open PRs",
@@ -79,6 +137,7 @@ impl Repository {
             (Metric::Stars, self.stars),
             (Metric::Forks, self.forks),
             (Metric::Contributors, self.contributors),
+            (Metric::Authors, self.authors),
             (Metric::Commits, self.commits),
             (Metric::Issues, self.issues),
             (Metric::Pulls, self.pulls),
@@ -144,6 +203,9 @@ impl Repository {
             };
             let mut label = key.label(n).to_owned();
             label[..1].make_ascii_lowercase();
+            if matches!(key, Metric::Authors) {
+                label.push_str(" (including anonymous)");
+            }
             facts.push(format!("{count} {label}"));
         }
         if let Some(n) = self.releases.filter(|&n| n > 0) {
@@ -180,7 +242,7 @@ pub(super) async fn fetch(client: &Client, repo: &str) -> Result<Preview> {
         sidebar(client, repo, "languages"),
     )
     .await;
-    let (mut preview, mut stats) = if let Ok(bytes) = page {
+    let (mut preview, mut stats, sections, fallback) = if let Ok(bytes) = page {
         let html = String::from_utf8_lossy(&bytes);
         if html.contains(r#"name="octolytics-dimension-repository_public" content="false""#) {
             return Err("unavailable repository");
@@ -193,16 +255,27 @@ pub(super) async fn fetch(client: &Client, repo: &str) -> Result<Preview> {
             Some(data) => data,
             None => sidebar(client, repo, "about").await.unwrap_or_default(),
         };
-        parse(&html, repo, &about).ok_or("missing public repository")?
+        let (preview, stats) = parse(&html, repo, &about).ok_or("missing public repository")?;
+        (preview, stats, about["sections"].clone(), None)
     } else {
         let data =
             http::github_json(client, url(format!("https://api.github.com/repos/{repo}"))?).await?;
-        api(&data, repo).ok_or("missing public repository")?
+        let (preview, stats) = api(&data, repo).ok_or("missing public repository")?;
+        (preview, stats, Value::Null, Some(data))
     };
     stats.supplement(
         &contributors.unwrap_or_default(),
         &languages.unwrap_or_default(),
     );
+    let languages = sections["languages"] == true
+        || fallback.as_ref().is_some_and(|d| d["language"].is_string());
+    let contributors = sections["contributors"] == true || fallback.is_some();
+    // A busy edge can miss one or both sidebar requests. Stop at the first
+    // REST failure and keep whatever the page already gave us.
+    let result = stats
+        .recover(client, repo, languages, contributors, fallback.as_ref())
+        .await;
+    stats.partial = fallback.is_some() || result.is_err() || stats.stars.is_none();
     let details = preview
         .github
         .as_mut()
@@ -212,6 +285,47 @@ pub(super) async fn fetch(client: &Client, repo: &str) -> Result<Preview> {
     }
     details.repository = Some(Box::new(stats));
     Ok(preview)
+}
+
+impl Repository {
+    async fn recover(
+        &mut self,
+        client: &Client,
+        repo: &str,
+        languages: bool,
+        contributors: bool,
+        api: Option<&Value>,
+    ) -> Result<()> {
+        let endpoint = |part| url(format!("https://api.github.com/repos/{repo}/{part}"));
+        if languages && self.languages.is_empty() {
+            let data = http::github_sidebar(client, endpoint("languages")?).await?;
+            self.languages = Language::from_bytes(&data).ok_or("invalid language sizes")?;
+        }
+        if contributors && self.contributors.is_none() {
+            // GitHub only associates the first 500 author email addresses
+            // with accounts here. Include anonymous records and label them
+            // separately from the contributor count shown on the repo page.
+            self.authors =
+                Some(http::github_count(client, endpoint("contributors?anon=1")?).await?);
+        }
+        if let Some(data) = api {
+            if let Some(total) = data["open_issues_count"].as_u64() {
+                let prs = if total == 0 {
+                    0
+                } else {
+                    http::github_count(client, endpoint("pulls")?).await?
+                };
+                self.pulls = Some(prs);
+                // REST combines open issues and PRs. Never display that
+                // combined counter as an issue count by itself.
+                if data["has_issues"] == true {
+                    self.issues = total.checked_sub(prs);
+                }
+            }
+            self.commits = Some(http::github_count(client, endpoint("commits")?).await?);
+        }
+        Ok(())
+    }
 }
 
 fn parse(html: &str, repo: &str, about: &Value) -> Option<(Preview, Repository)> {
@@ -335,6 +449,22 @@ fn api(data: &Value, repo: &str) -> Option<(Preview, Repository)> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn language_byte_totals_use_the_whole_repo_and_keep_the_largest_entries() {
+        let languages = Language::from_bytes(&json!({
+            "C": 34, "Rust": 50, "JavaScript": 5, "HTML": 3,
+            "CSS": 2, "TypeScript": 4, "Python": 1, "Shell": 1
+        }))
+        .unwrap();
+        assert_eq!(languages.len(), 7);
+        assert_eq!(languages[0].name, "Rust");
+        assert_eq!(languages[0].percentage(), "50%");
+        assert_eq!(languages[6].name, "Other");
+        assert_eq!(languages[6].percentage(), "2%");
+        assert!(Language::from_bytes(&json!({"C": 0})).is_none());
+        assert!(Language::from_bytes(&json!({"C": u64::MAX, "Ruby": 1})).is_none());
+    }
 
     #[test]
     fn percentages_allow_rounding_but_require_a_whole_distribution() {

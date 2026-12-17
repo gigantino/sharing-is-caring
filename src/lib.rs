@@ -64,6 +64,14 @@ impl Crawler {
 
 pub fn preview_ttl(post: &link::Post, preview: Option<&providers::Preview>) -> u64 {
     let Some(preview) = preview else { return 15 };
+    if preview
+        .github
+        .as_deref()
+        .and_then(|d| d.repository.as_deref())
+        .is_some_and(|r| r.partial)
+    {
+        return 60;
+    }
     if let link::Post::GitHub(link::GitHub::File | link::GitHub::Commit, path) = post
         && let Some(rev) = path.split('/').nth(3)
         && rev.len() == 40

@@ -28,7 +28,19 @@ use tokio::{net::TcpListener, sync::Semaphore, time::timeout};
 
 type Entry = Option<Arc<Preview>>;
 
+#[derive(Clone)]
+struct Card {
+    png: Bytes,
+    ttl: u64,
+}
+
 struct Expiration;
+
+impl Expiry<String, Card> for Expiration {
+    fn expire_after_create(&self, _: &String, card: &Card, _: Instant) -> Option<Duration> {
+        Some(Duration::from_secs(card.ttl))
+    }
+}
 
 impl Expiry<Post, Entry> for Expiration {
     fn expire_after_create(&self, post: &Post, entry: &Entry, _: Instant) -> Option<Duration> {
@@ -39,7 +51,7 @@ impl Expiry<Post, Entry> for Expiration {
 struct App {
     client: Client,
     cache: Cache<Post, Entry>,
-    cards: Cache<String, Bytes>,
+    cards: Cache<String, Card>,
     translations: Cache<translation::Request, Translations>,
     slots: Semaphore,
     origin: Option<String>,
@@ -74,8 +86,8 @@ impl App {
                 .build(),
             cards: Cache::builder()
                 .max_capacity(4 * 1024 * 1024)
-                .weigher(|key: &String, image: &Bytes| (key.len() + image.len()) as u32)
-                .time_to_live(Duration::from_secs(300))
+                .weigher(|key: &String, image: &Card| (key.len() + image.png.len()) as u32)
+                .expire_after(Expiration)
                 .build(),
             translations: Cache::builder()
                 .max_capacity(1024)
@@ -279,25 +291,33 @@ async fn github_card(
 ) -> Result<impl IntoResponse, StatusCode> {
     let path = uri.path_and_query().unwrap().as_str();
     let link = render::card_link(path).ok_or(StatusCode::NOT_FOUND)?;
-    let png = app
+    let card = app
         .cards
         .optionally_get_with(link.share_path.clone(), async {
             let data = app.lookup(&link.post).await?;
+            let ttl = preview_ttl(&link.post, Some(&data));
             let _slot = app.slots.try_acquire().ok()?;
-            tokio::task::spawn_blocking(move || render::github_image(&link, &data).map(Bytes::from))
-                .await
-                .ok()?
+            tokio::task::spawn_blocking(move || {
+                render::github_image(&link, &data).map(|png| Card {
+                    png: png.into(),
+                    ttl,
+                })
+            })
+            .await
+            .ok()?
         })
         .await
         .ok_or(StatusCode::NOT_FOUND)?;
+    let cache = format!("public, max-age={}", card.ttl);
     Ok((
         [
             (header::CONTENT_TYPE, "image/png"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-            (header::CACHE_CONTROL, "public, max-age=300"),
+            (header::CACHE_CONTROL, cache.as_str()),
         ],
-        png,
-    ))
+        card.png,
+    )
+        .into_response())
 }
 
 async fn make_link(raw: String) -> Result<String, StatusCode> {

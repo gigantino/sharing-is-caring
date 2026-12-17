@@ -36,6 +36,11 @@ mod runtime {
     };
     use worker::{Cache, Context, Method, Request, Response, Result};
 
+    // Reserve a match and a put for metadata, plus another pair on a PNG
+    // request. The remaining budget includes any upstream redirects.
+    const PREVIEW_REQUESTS: u8 = 9 - 2;
+    const IMAGE_REQUESTS: u8 = PREVIEW_REQUESTS - 2;
+
     impl spelter_worker::Fetch for Sharing {
         async fn fetch(&self, mut req: Request, ctx: Context) -> Result<Response> {
             // workerd has serialized the URL already. Keep the query for start
@@ -70,11 +75,14 @@ mod runtime {
                 let Some(link) = render::card_link(path_and_query) else {
                     return Response::error("Unknown card.", 404);
                 };
+                // A repository revision refreshes chat clients. All revisions
+                // still render from the same authoritative metadata here.
+                let key = url.split_once("?r=").map_or(url.as_str(), |(path, _)| path);
                 let cache = Cache::open("github-cards".into()).await;
-                if let Ok(Some(response)) = cache.get(&url, false).await {
+                if let Ok(Some(response)) = cache.get(key, false).await {
                     return Ok(response);
                 }
-                let Some(post) = self.lookup(&link.post, origin, &ctx).await else {
+                let Some(post) = self.lookup(&link.post, origin, &ctx, IMAGE_REQUESTS).await else {
                     return Response::error("Post unavailable.", 404);
                 };
                 let Some(png) = render::github_image(&link, &post) else {
@@ -87,8 +95,9 @@ mod runtime {
                 headers.set("X-Content-Type-Options", "nosniff")?;
                 headers.set("Cache-Control", &format!("public, max-age={ttl}"))?;
                 if let Ok(copy) = response.cloned() {
+                    let key = key.to_owned();
                     ctx.wait_until(async move {
-                        let _ = cache.put(url, copy).await;
+                        let _ = cache.put(key, copy).await;
                     });
                 }
                 return Ok(response);
@@ -98,7 +107,9 @@ mod runtime {
                     .split_once('/')
                     .and_then(|(code, file)| MediaRequest::parse(code, file));
                 if let Some(media) = media
-                    && let Some(data) = self.lookup(&media.post, origin, &ctx).await
+                    && let Some(data) = self
+                        .lookup(&media.post, origin, &ctx, PREVIEW_REQUESTS)
+                        .await
                     && let Some(target) = media.url(&data)
                 {
                     return redirect(target);
@@ -111,7 +122,9 @@ mod runtime {
             let agent = req.headers().get("User-Agent")?.unwrap_or_default();
             let crawler = Crawler::from_user_agent(&agent);
             let mut response = if let Some(crawler) = crawler
-                && let Some(data) = self.lookup(&link.post, origin, &ctx).await
+                && let Some(data) = self
+                    .lookup(&link.post, origin, &ctx, PREVIEW_REQUESTS)
+                    .await
             {
                 let translations = translations(&link, &data, origin, &ctx).await;
                 Response::from_html(render::page(
@@ -149,7 +162,7 @@ mod runtime {
         {
             return entry;
         }
-        let entry = request.fetch(&Client::for_lookup()).await;
+        let entry = request.fetch(&Client::for_lookup(2)).await;
         let ttl = if entry.iter().all(Option::is_some) {
             3600
         } else {
@@ -173,7 +186,13 @@ mod runtime {
     }
 
     impl Sharing {
-        async fn lookup(&self, post: &Post, origin: &str, ctx: &Context) -> Option<Preview> {
+        async fn lookup(
+            &self,
+            post: &Post,
+            origin: &str,
+            ctx: &Context,
+            requests: u8,
+        ) -> Option<Preview> {
             let extra = self.x.fxtwitter_counts;
             // Store just the post. Each link keeps its own timestamp, gallery selection and target.
             let key = match post {
@@ -194,7 +213,7 @@ mod runtime {
             {
                 return entry;
             }
-            let entry = providers::fetch(&Client::for_lookup(), post, &self.x)
+            let entry = providers::fetch(&Client::for_lookup(requests), post, &self.x)
                 .await
                 .ok();
             let ttl = preview_ttl(post, entry.as_ref());

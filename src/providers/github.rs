@@ -184,10 +184,15 @@ pub(super) async fn fetch(client: &Client, kind: GitHub, path: &str) -> Result<P
         Err("rate limited" | "response too large") if kind == Compare => {
             return diff::unified(client, kind, repo, arg, change).await;
         }
-        Err("rate limited" | "response too large")
+        Err("rate limited" | "response too large" | "server error" | "request failed")
             if anchor.is_empty() && matches!(kind, Issue | Pull | Release | Commit | Directory) =>
         {
-            return web::fetch(client, kind, path, repo, id).await;
+            return match web::fetch(client, kind, path, repo, id).await {
+                Err("rate limited" | "server error" | "request failed") if kind == Pull => {
+                    diff::unified(client, kind, repo, id, None).await
+                }
+                result => result,
+            };
         }
         Err(error) => return Err(error),
     };

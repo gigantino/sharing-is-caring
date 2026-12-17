@@ -120,7 +120,7 @@ pub(super) fn page(
     };
     let image = origin
         .filter(|_| image::available(kind, post, details, &snippet))
-        .and_then(|origin| card_url(origin, link))
+        .and_then(|origin| card_url(origin, link, details.repository.as_deref()))
         .map(|url| Media {
             image: url,
             video: None,
@@ -396,7 +396,7 @@ impl Card<'_> {
                 .map(String::as_str)
                 .collect::<Vec<_>>()
                 .join(" · ");
-            parts.push(display(format!("-# {footer}")));
+            parts.push(display(footer));
             let json = container(parts, self.accent);
             if json.len() <= MAX_BYTES {
                 return Some(json);
@@ -485,17 +485,35 @@ const CARD_ROOT: &str = "/card/v3";
 pub fn card_link(path: &str) -> Option<Link> {
     let path = path.strip_prefix(CARD_ROOT)?;
     let (base, query) = path.split_at(path.find('?').unwrap_or(path.len()));
+    let version = query.strip_prefix("?r=");
+    let query = if let Some(tag) = version {
+        if tag.len() != 16 || !tag.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        ""
+    } else {
+        query
+    };
     let canonical = format!("{}{query}", base.strip_suffix(".png")?);
     let link = Link::parse(&canonical)?;
     (matches!(link.post, Post::GitHub(..))
+        && (version.is_none() || matches!(link.post, Post::GitHub(GitHub::Repository, _)))
         && link.share_path == canonical
         && !canonical.contains('#'))
     .then_some(link)
 }
 
-fn card_url(origin: &str, link: &Link) -> Option<String> {
+fn card_url(origin: &str, link: &Link, repo: Option<&Repository>) -> Option<String> {
     let path = &link.share_path;
     let (base, query) = path.split_at(path.find('?').unwrap_or(path.len()));
-    let url = format!("{origin}{CARD_ROOT}{base}.png{query}");
+    let mut url = format!("{origin}{CARD_ROOT}{base}.png{query}");
+    if let Some(stats) = repo {
+        // A new unfurl can replace a partial or outdated Discord image.
+        // The tag carries no input to the renderer or the local cache.
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hash = DefaultHasher::new();
+        stats.hash(&mut hash);
+        write!(url, "?r={:016x}", hash.finish()).unwrap();
+    }
     (url.len() <= 2048 && !url.contains('#')).then_some(url)
 }

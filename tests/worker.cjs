@@ -866,12 +866,12 @@ function card(parts) {
   return item
 }
 
-async function readCard(request, url) {
+async function readCard(request, url, ttl = 300) {
   const res = await request(url.slice('https://sharing.sh'.length), {headers:{'User-Agent':'Slack-ImgProxy'}})
   assert.equal(res.status, 200)
   assert.equal(res.headers.get('content-type'), 'image/png')
   assert.equal(res.headers.get('x-content-type-options'), 'nosniff')
-  assert.equal(res.headers.get('cache-control'), 'public, max-age=300')
+  assert.equal(res.headers.get('cache-control'), 'public, max-age=' + ttl)
   const png = Buffer.from(await res.arrayBuffer())
   assert.equal(png.toString('hex', 0, 8), '89504e470d0a1a0a')
   assert.equal(png.readUInt32BE(16), 1280)
@@ -1055,6 +1055,7 @@ test('a single repository lookup feeds native links, the graph, alt text and Sla
   assert.equal(parts[0].accessory.media.url, 'https://avatars.githubusercontent.com/u/1?s=192&v=4')
   const item = card(parts)
   assert.match(item.description, /5001 stars · 1 fork · 2 contributors · 12345 commits · 5K\+ open issues · 0 open PRs/)
+  assert.match(item.media.url, /my_repo\.png\?r=[0-9a-f]{16}$/)
   assert.match(item.description, /MIT · Apache-2.0 · Rust 80\.4% · C\+\+ 19\.6%/)
   const links = parts.at(-1).content
   for (const suffix of ['#readme', '/releases', '/commits', '/issues', '/pulls']) {
@@ -1068,6 +1069,68 @@ test('a single repository lookup feeds native links, the graph, alt text and Sla
   assert.ok(slack.includes(item.media.url))
   assert.doesNotMatch(slack, /discord:component-embed/)
   assert.deepEqual(calls.sort(), ['/owner/my_repo', '/owner/my_repo/_sidebar/contributors', '/owner/my_repo/_sidebar/languages'])
+})
+
+test('repository sidebars recover independently, and a complete chart replaces a cached partial one', async t => {
+  const api = []
+  function preview(limited) {
+    return worker(t, req => {
+      const { hostname, pathname, search } = new URL(req.url)
+      if (hostname === 'github.com') {
+        if (pathname.startsWith('/o/r/_sidebar/')) return new Response('', { status: 429 })
+        return new Response(`<meta property="og:url" content="https://github.com/o/r">
+          <script data-target="react-app.embeddedData">{"commitCount":42,"sidebarAboutData":{
+            "stargazerCount":5,"forksCount":2,"sections":{"languages":true,"contributors":true}}}</script>`)
+      }
+      api.push(pathname + search)
+      if (limited) return new Response('', { status: 403 })
+      if (pathname.endsWith('/languages')) return Response.json({ Shell: 100, Rust: 300 })
+      return Response.json([{}], { headers: {
+        Link: '<https://api.github.com/repos/o/r/contributors?per_page=1&page=2>; rel="next", <https://api.github.com/repos/o/r/contributors?per_page=1&page=125>; rel="last"'
+      } })
+    })
+  }
+  const busy = preview(true)
+  const partial = card(discord(await (await busy('/gh/o/r')).text()))
+  assert.doesNotMatch(partial.description, /%|contributors/)
+  const old = await readCard(busy, partial.media.url, 60)
+  assert.deepEqual(api, ['/repos/o/r/languages'])
+  api.length = 0
+  const healthy = preview(false)
+  const full = card(discord(await (await healthy('/gh/o/r')).text()))
+  assert.notEqual(full.media.url, partial.media.url)
+  assert.match(full.description, /125 authors \(including anonymous\) · 42 commits · Rust 75% · Shell 25%/)
+  const png = await readCard(healthy, full.media.url)
+  assert.ok(png.readUInt32BE(20) > old.readUInt32BE(20))
+  assert.deepEqual(await readCard(healthy, partial.media.url), png)
+  assert.equal((await healthy('/card/v3/gh/o/r.png?r=invalid')).status, 404)
+  assert.equal((await healthy('/card/v3/gh/o/r/b/main/a.rs.png?r=1234567890abcdef')).status, 404)
+  assert.deepEqual(api, ['/repos/o/r/languages', '/repos/o/r/contributors?anon=1&per_page=1'])
+})
+
+test('REST recovery separates issues from PRs and respects the tighter cold PNG budget', async t => {
+  const calls = []
+  const request = worker(t, req => {
+    const { hostname, pathname, search } = new URL(req.url)
+    calls.push(pathname)
+    if (hostname === 'github.com') {
+      if (pathname === '/o/r/_sidebar/contributors') return Response.json({ contributorCount: 1 })
+      return new Response('', { status: 503 })
+    }
+    if (pathname.endsWith('/languages')) return Response.json({ Go: 100 })
+    if (search === '?per_page=1') return Response.json(pathname.endsWith('/commits') ? [] : [{}])
+    return Response.json({
+      full_name: 'o/r', stargazers_count: 7, forks_count: 0, language: 'Go', has_issues: true, open_issues_count: 8
+    })
+  })
+  const item = card(discord(await (await request('/gh/o/r')).text()))
+  assert.match(item.description, /7 stars · 0 forks · 1 contributor · 0 commits · 7 open issues · 1 open PR · Go 100%/)
+  assert.equal(calls.length, 7)
+  await readCard(request, item.media.url, 60)
+  assert.equal(calls.length, 7)
+  calls.length = 0
+  await readCard(request, 'https://sharing.sh/card/v3/gh/other/repo.png', 60)
+  assert.equal(calls.length, 5)
 })
 
 test('repository previews stay honest on missing sidebars, disabled issues and oversized READMEs', async t => {
@@ -1120,6 +1183,7 @@ test('public GitHub pages use their own content and omit private Gists', async t
     if (url.hostname === 'github.com' && url.pathname.startsWith('/ada/test')) {
       return new Response('', { status: 503 })
     }
+    if (url.pathname === '/repos/ada/test/contributors') return new Response('', { status: 403 })
     assert.equal(url.hostname, 'api.github.com')
     assert.ok(Object.hasOwn(data, url.pathname), url.pathname)
     return Response.json(data[url.pathname])
@@ -1133,10 +1197,39 @@ test('public GitHub pages use their own content and omit private Gists', async t
     const parts = discord(await (await request(path)).text())
     assert.ok(card(parts).description.includes(expected), path)
     if (path === '/gh/ada/test') assert.doesNotMatch(card(parts).description, /issue|PR|100%/)
-    await readCard(request, card(parts).media.url)
+    await readCard(request, card(parts).media.url, path === '/gh/ada/test' ? 60 : 300)
   }
   assert.equal((await request('/gist/ada/123def')).status, 307)
   assert.equal((await request('/gist/someone/123abc')).status, 307)
+})
+
+test('PR and file links can still show the correct hunk when a GitHub host is busy', async t => {
+  const hash = require('node:crypto').createHash('sha256').update('b.rs').digest('hex')
+  const diff = 'diff --git a/a.rs b/a.rs\n@@ -1 +1 @@\n-old\n+one\n' +
+    'diff --git a/b.rs b/b.rs\n@@ -7 +7 @@\n-old\n+two\n'
+  const calls = []
+  const request = worker(t, req => {
+    const {hostname, pathname} = new URL(req.url)
+    calls.push(hostname)
+    if (hostname === 'patch-diff.githubusercontent.com') {
+      return pathname.endsWith('/42.diff') ? new Response(diff) : new Response('', {status:503})
+    }
+    if (hostname === 'api.github.com' && pathname.endsWith('/43')) {
+      assert.equal(req.headers.get('accept'), 'application/vnd.github.diff')
+      return new Response(diff)
+    }
+    return new Response('', {status:429})
+  })
+  const pr = discord(await (await request('/gh/a/r/pr/42')).text())
+  assert.match(card(pr).description, /Pull request #42 · a\.rs\n-old\n\+one/)
+  assert.ok(pr.at(-1).content.includes('[Diff](https://github.com/a/r/pull/42/files)'))
+  await readCard(request, card(pr).media.url)
+  const files = discord(await (await request('/gh/a/r/pr/43/files?diff-' + hash + 'R7')).text())
+  assert.match(card(files).description, /b\.rs\n-old\n\+two\n\nLine 7 · \+1 −1/)
+  assert.doesNotMatch(card(files).description, /a\.rs/)
+  await readCard(request, card(files).media.url)
+  assert.deepEqual(calls, ['api.github.com','github.com','patch-diff.githubusercontent.com',
+    'patch-diff.githubusercontent.com','api.github.com'])
 })
 
 test('rate-limited GitHub cards retain the PR diffstat and issue body at the edge', async t => {

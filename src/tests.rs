@@ -396,7 +396,7 @@ async fn github_images_use_the_configured_origin_and_have_a_separate_bounded_cac
         .count();
     assert!(highlighted > 24);
     app.cache.invalidate(&key).await;
-    assert_eq!(app.cards.get(&selection).await.as_ref(), Some(&image));
+    assert_eq!(app.cards.get(&selection).await.unwrap().png, image);
     let hit = get_path(&app, &path, "Slack-ImgProxy").await;
     assert_eq!(to_bytes(hit.into_body(), 256 * 1024).await.unwrap(), image);
     assert!(!app.cache.contains_key(&key));
