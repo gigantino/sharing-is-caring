@@ -1,4 +1,4 @@
-use super::super::canvas::*;
+use super::super::{canvas::*, date};
 use super::{
     Code, Details, FOOTER, GitHub, HEADER, PAD, Preview, State, changes, file_header, repo,
     right_edge, theme,
@@ -271,20 +271,8 @@ pub(super) fn draw(kind: GitHub, post: &Preview, details: &Details, anchor: &str
             &label.fit(handle, TEXT_WIDTH - 48, false),
         );
         right = right.max(x);
-        if let Some(time) = post
-            .published
-            .and_then(|ts| chrono::DateTime::from_timestamp(ts, 0))
-        {
-            use chrono::Datelike;
-            let date = format!(
-                "  ·  {} {} {}",
-                time.day(),
-                [
-                    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov",
-                    "Dec"
-                ][time.month0() as usize],
-                time.year()
-            );
+        if let Some(day) = post.published.and_then(date) {
+            let date = format!("  ·  {day}");
             if label.width(&date) + x <= right_edge(height) {
                 right = right.max(c.text(x, lower, label, &date));
             }

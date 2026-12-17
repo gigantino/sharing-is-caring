@@ -17,6 +17,20 @@ mod highlight;
 mod image;
 use code::Snippet;
 
+fn date(ts: i64) -> Option<String> {
+    use chrono::Datelike;
+    let time = chrono::DateTime::from_timestamp(ts, 0)?;
+    let months = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    Some(format!(
+        "{} {} {}",
+        time.day(),
+        months[time.month0() as usize],
+        time.year()
+    ))
+}
+
 fn pull_url(url: &str) -> &str {
     url.strip_suffix("/commits")
         .or_else(|| url.strip_suffix("/checks"))
@@ -125,7 +139,16 @@ pub(super) fn page(
             image: url,
             video: None,
             dimensions: None,
-            alt: excerpt(&format!("{site} · {title}\n{description}"), 1000, 20),
+            alt: {
+                let mut alt = format!("{site} · {title}");
+                if details.code.is_none()
+                    && let Some(day) = post.published.and_then(date)
+                {
+                    write!(alt, " · {day}").unwrap();
+                }
+                write!(alt, "\n{description}").unwrap();
+                excerpt(&alt, 1000, 20)
+            },
         });
     let component = (crawler == Crawler::Discord)
         .then(|| {
@@ -222,8 +245,8 @@ impl Card<'_> {
         if let Some(author) = &self.post.handle {
             byline.push(markdown(author));
         }
-        if let Some(ts) = self.post.published {
-            byline.push(format!("<t:{ts}:R>"));
+        if let Some(day) = self.post.published.and_then(date) {
+            byline.push(day);
         }
         if !byline.is_empty() {
             write!(header, "\n-# {}", byline.join(" · ")).unwrap();
@@ -358,8 +381,11 @@ impl Card<'_> {
         {
             byline.push(markdown(user));
         }
-        if let Some(ts) = self.post.published {
-            byline.push(format!("<t:{ts}:R>"));
+        // Summary images already include the publication date by the author.
+        if (self.details.code.is_some() || self.post.handle.is_none())
+            && let Some(day) = self.post.published.and_then(date)
+        {
+            byline.push(day);
         }
         let caption = (!self.post.text.is_empty()
             && !matches!(self.kind, GitHub::Repository | GitHub::Profile))
