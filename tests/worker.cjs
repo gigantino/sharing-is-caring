@@ -1589,11 +1589,18 @@ test('a language chosen before the first URL never carries over to the next', as
   const pasted = previewInput(blog, origin, first, 'insertFromPaste')
   assert.deepEqual(pasted.languages, ['es'])
   assert.deepEqual(previewInput(blog + 'y', origin, pasted.pending, 'insertFromPaste').languages, [])
-  assert.deepEqual(previewInput(origin + '/sv/hf/blog/x', origin, first).languages, ['sv'])
+  for (const base of [origin, '']) {
+    assert.deepEqual(previewInput(base + '/sv/hf/blog/x', origin, first).languages, ['sv'])
+    assert.deepEqual(previewInput(base + '/sv,fr/x/jack/20', origin).languages, ['sv', 'fr'])
+    assert.deepEqual(previewInput(base + '/sv/status/20', origin, first).languages, [])
+  }
   assert.deepEqual(previewInput('https://hf.co/o/r', origin, first).languages, [])
-  const typing = previewInput('https://hf.co', origin, first, 'insertText')
-  assert.deepEqual(previewInput(blog, origin, typing.pending, 'insertText').languages, ['es'])
-  assert.deepEqual(previewInput(blog, origin, typing.pending, 'insertFromPaste').languages, [])
+  for (const type of ['insertText', 'insertCompositionText']) {
+    const typing = previewInput('https://hf.co', origin, first, type)
+    assert.deepEqual(previewInput(blog, origin, typing.pending, type).languages, ['es'])
+    assert.deepEqual(previewInput(blog, origin, typing.pending, 'insertFromPaste').languages, [])
+    assert.deepEqual(previewInput('https://x.com/demo/status/42', origin, typing.pending, type).languages, [])
+  }
 })
 
 test('Hub line controls use the repository action, never a path component', async t => {

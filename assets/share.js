@@ -2,17 +2,18 @@ import { shorten } from './shorten.js'
 
 const prefix = /^\/(?!(?:gh|hf)\/)([a-z]{2}(?:,[a-z]{2})?)\/(?!status(?:es)?\/)/i
 
-export function linkLanguages(raw, origin) {
+function inputPath(raw, origin) {
   const url = raw.trim()
-  if (!url.startsWith(origin + '/')) return []
-  return url.slice(origin.length).match(prefix)?.[1].toLowerCase().split(',') ?? []
+  return url.startsWith(origin + '/') ? url.slice(origin.length) : url
+}
+
+export function linkLanguages(raw, origin) {
+  return inputPath(raw, origin).match(prefix)?.[1].toLowerCase().split(',') ?? []
 }
 
 // This only chooses a form control. The shared Rust parser validates the URL.
 export function repositoryInput(raw, origin) {
-  let path = raw.trim()
-  if (path.startsWith(origin + '/')) path = path.slice(origin.length)
-  path = path.replace(prefix, '/').replace(/^\//, '')
+  let path = inputPath(raw, origin).replace(prefix, '/').replace(/^\//, '')
   const port = /^http:\/\//i.test(path) ? /^([^/:]+):80\// : /^([^/:]+):443\//
   path = path.replace(/^https?:\/\//i, '').replace(port, '$1/')
   const [host, ...parts] = path.split(/[?#]/, 1)[0].split('/')
@@ -36,8 +37,8 @@ export function repositoryInput(raw, origin) {
 export function previewInput(raw, origin, pending, inputType) {
   const text = raw.trim()
   const repository = repositoryInput(text, origin)
-  const typing = inputType === 'insertText'
-  const first = pending && !text.startsWith(origin + '/') &&
+  const typing = inputType === 'insertText' || inputType === 'insertCompositionText'
+  const first = pending && !inputPath(text, origin).startsWith('/') &&
     (!pending.text || (typing && text.startsWith(pending.text)))
   // While typing, hf.co/b can still become a blog URL.
   const next = first && typing ? { text, languages: pending.languages } : undefined
@@ -53,8 +54,7 @@ export function selectLines(raw, origin, from, to) {
 }
 
 export async function shareLink(raw, origin, languages) {
-  const url = raw.trim()
-  let input = url.startsWith(origin + '/') ? url.slice(origin.length) : url
+  let input = inputPath(raw, origin)
   if (input.startsWith('//')) return
   let selected = ''
   if (languages !== undefined) {
