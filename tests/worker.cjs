@@ -1588,6 +1588,7 @@ test('Hub clicks skip all upstream work and one model lookup covers files, Slack
   assert.match(image.description, /Qwen3-8B.*Qwen/)
   assert.match(image.description, /Text generation · Transformers · Safetensors · BF16 · Apache 2.0/)
   assert.match(image.description, /8.2B parameters · 5.4M downloads in 30 days · 1,567 likes/)
+  assert.ok(parts.at(-1).content.startsWith('[Model card](' + target + ')'))
   assert.ok(parts.at(-1).content.includes('[Community](' + target + '/discussions)'))
   assert.ok(parts.at(-1).content.includes('[Base model](' + target + '-Base)'))
   assert.match(image.media.url, /^https:\/\/sharing\.sh\/card\/v3\/hf\/Qwen\/Qwen3-8B\.png\?r=[0-9a-f]{16}$/)
@@ -1614,7 +1615,7 @@ test('Hub dataset, Space, paper and discussion cards keep their own facts, links
     '/api/spaces/lab/test': { private: false, id: 'lab/test', sdk: 'gradio', visibility: 'public',
       cardData: { title: 'Try me', short_description: 'Draw a flower </script>.' }, runtime: { stage: 'SLEEPING', errorMessage: 'debug output' } },
     '/api/papers/1706.03762': { title: 'Attention Is All You Need', id: '1706.03762', authors: [{ name: 'Author' }, { name: 'Hidden', hidden: true }],
-      publishedAt: '2017-06-12', summary: 'The dominant sequence transduction models…', upvotes: 257 },
+      publishedAt: '2017-06-12', summary: 'A new approach to machine translation outperforms previous methods on two well-known evaluation tasks. The score was 28.4 on the first task. ' + 'More details '.repeat(50), upvotes: 257 },
     '/api/models/lab/test/discussions/5': { title: 'Better examples', num: 5, status: 'open', repo: { name: 'lab/test' },
       author: { name: 'Alex' }, events: [{ type: 'comment', data: { hidden: true, latest: { raw: 'hidden body' } } }] }
   }
@@ -1636,6 +1637,8 @@ test('Hub dataset, Space, paper and discussion cards keep their own facts, links
     assert.match(image.description, facts)
     assert.match(JSON.stringify(parts), body)
     assert.doesNotMatch(html, /debug output|Hidden|hidden body|See the full description/)
+    assert.ok(parts.at(-1).content.startsWith('['))
+    if (path.startsWith('papers/')) assert.ok(parts[1].content.endsWith('28.4 on the first task.'))
     assert.equal(html.split('</script>').length, 2)
     assert.ok(parts.at(-1).content.includes('https://huggingface.co/' + path))
     images.push(await readCard(request, image.media.url))

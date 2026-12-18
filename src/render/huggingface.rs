@@ -121,6 +121,24 @@ fn actions(link: &Link, hub: Hub, key: &str, details: &Details) -> String {
     links.join(" · ")
 }
 
+// A Hub abstract often includes several paragraphs. Prefer the last
+// complete sentence that fits, without cutting off a decimal or a URL.
+fn introduction(raw: &str, budget: usize) -> String {
+    let mut text = excerpt(raw, budget, 5);
+    if text.ends_with('…')
+        && let Some((i, mark)) =
+            text.rmatch_indices(['.', '!', '?', '。', '！', '？'])
+                .find(|(i, mark)| {
+                    let tail = &text[i + mark.len()..];
+                    mark.len() > 1 || tail.starts_with(char::is_whitespace) || tail == "…"
+                })
+        && i >= 100
+    {
+        text.truncate(i + mark.len());
+    }
+    text
+}
+
 pub(super) fn page(
     link: &Link,
     hub: Hub,
@@ -144,10 +162,9 @@ pub(super) fn page(
         })
         .collect::<Vec<_>>()
         .join(" · ");
-    let text = excerpt(
+    let text = introduction(
         &post.text,
-        if crawler == Crawler::Slack { 620 } else { 320 },
-        5,
+        if crawler == Crawler::Slack { 620 } else { 400 },
     );
     let summary = [facts.as_str(), stats.as_str()]
         .into_iter()
@@ -169,19 +186,31 @@ pub(super) fn page(
             dimensions: None,
         }
     });
-    let component = (crawler == Crawler::Discord).then(||{
-        let mut parts = vec![];
-        if let Some(image) = &image {
-            parts.push(json!({"type":12,"items":[{"media":{"url":image.image},"description":image.alt}]}));
-        } else {
-            parts.push(display(format!("**{}**\n-# {} · {label}",markdown(&post.title),markdown(&details.owner))));
-            if !summary.is_empty() { parts.push(display(markdown(&summary))); }
-        }
-        if !text.is_empty() {parts.push(display(markdown(&text)));}
-        let footer = actions(link, hub, key, details);
-        parts.push(display(format!("-# {footer}")));
-        container(parts,accent)
-    }).filter(|s|s.len() <= MAX_BYTES);
+    let component = (crawler == Crawler::Discord)
+        .then(|| {
+            let mut parts = vec![];
+            if let Some(image) = &image {
+                parts.push(json!({
+                    "type": 12,
+                    "items": [{"media": {"url": image.image}, "description": image.alt}]
+                }));
+            } else {
+                parts.push(display(format!(
+                    "**{}**\n{} · {label}",
+                    markdown(&post.title),
+                    markdown(&details.owner)
+                )));
+                if !summary.is_empty() {
+                    parts.push(display(markdown(&summary)));
+                }
+            }
+            if !text.is_empty() {
+                parts.push(display(markdown(&text)));
+            }
+            parts.push(display(actions(link, hub, key, details)));
+            container(parts, accent)
+        })
+        .filter(|s| s.len() <= MAX_BYTES);
     document(
         link,
         crawler,
