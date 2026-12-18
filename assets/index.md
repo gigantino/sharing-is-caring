@@ -1,6 +1,6 @@
 # Sharing is Caring
 
-[Sharing is Caring](https://sharing.sh/) makes short links for public posts on X, Instagram, YouTube, Bluesky, SoundCloud, GitHub, Hugging Face, Claude and ChatGPT. A chat app can show a preview of the post. People who open the link go to the original site.
+[Sharing is Caring](https://sharing.sh/) makes short links for public posts on X, Instagram, YouTube, Bluesky, Reddit, SoundCloud, GitHub, Hugging Face, Claude and ChatGPT. A chat app can show a preview of the post. People who open the link go to the original site.
 
 ## Make a link without an API call
 
@@ -26,11 +26,12 @@ The response body is `/jNQXAC9IVRw?t=65`. Prepend `https://sharing.sh` and share
 | `https://www.instagram.com/p/CmUv48DLvxd/?img_index=2` | `/p/CmUv48DLvxd?i=2` |
 | `https://youtu.be/jNQXAC9IVRw?t=1m5s` | `/jNQXAC9IVRw?t=65` |
 | `https://bsky.app/profile/bsky.app/post/3n4dna47nzk2g` | `/b/bsky.app/3n4dna47nzk2g` |
+| `https://www.reddit.com/r/Physics/comments/173399/` | `/rd/173399` |
 | `https://soundcloud.com/forss/flickermood` | `/sc/forss/flickermood` |
 | `https://github.com/anomalyco/thorn/blob/dev/cli/ui.blood#L21-L23` | `/gh/anomalyco/thorn/b/dev/cli/ui.blood?L21-L23` |
 | `https://huggingface.co/Qwen/Qwen4-35B-A3B` | `/hf/Qwen/Qwen4-35B-A3B` |
 
-Share only public SoundCloud tracks and playlists. For `on.soundcloud.com` links, the server follows one redirect without reading the post body and returns HTTP 503 if SoundCloud is unreachable.
+Share only public SoundCloud tracks and playlists. For `on.soundcloud.com` and Reddit `/r/.../s/...` app links, the server follows one redirect without reading the post body and returns HTTP 503 if the site is unreachable.
 
 For GitHub, keep line ranges and comment anchors in the input. The API converts `#L21-L23` to `?L21-L23` so chat crawlers see the selection. Share the pull request for a summary or its `/files` URL for a diff. GitHub previews always use the original language. Only share public code.
 

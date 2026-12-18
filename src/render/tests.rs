@@ -46,6 +46,28 @@ fn gallery_items(doc: &Value) -> &Value {
 }
 
 #[test]
+fn reddit_links_the_subreddit_and_shows_the_post_title() {
+    let link = Link::parse("/rd/173399").unwrap();
+    let preview = Preview {
+        title: "r/Physics".into(),
+        text: "A photon".into(),
+        ..Preview::default()
+    };
+    let html = page(&link, &preview, None);
+    let doc = component_from(&html);
+    assert!(html.contains("#ff4500"));
+    assert_eq!(doc["component"]["accent_color"], 0xff4500);
+    assert_eq!(
+        content(&doc, 0),
+        "## [r/Physics](https://www.reddit.com/comments/173399)\n-# Reddit"
+    );
+    assert_eq!(content(&doc, 1), "A photon");
+    let slack = super::page(&link, &preview, None, Crawler::Slack, &[]);
+    assert!(slack.contains(r#"og:site_name" content="r/Physics · Reddit""#));
+    assert!(slack.contains(r#"og:title" content="A photon""#));
+}
+
+#[test]
 fn slack_uses_selected_alt_text_and_escapes_the_headline_and_source() {
     let mut preview = gallery();
     preview.text.clear();

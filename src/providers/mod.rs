@@ -154,6 +154,15 @@ pub enum ResolveError {
     Unavailable,
 }
 
+fn https_target(input: &str) -> Option<Url> {
+    let url = Url::parse(input).ok()?;
+    (url.scheme() == "https"
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none())
+    .then_some(url)
+}
+
 pub async fn resolve(client: &Client, short: &Short) -> std::result::Result<Link, ResolveError> {
     use ResolveError::{Invalid, Unavailable};
     let url = Url::parse(&short.url).map_err(|_| Invalid)?;
@@ -166,20 +175,26 @@ pub async fn resolve(client: &Client, short: &Short) -> std::result::Result<Link
     {
         return Err(Invalid);
     }
-    let target = Url::parse(&location).map_err(|_| Invalid)?;
-    if target.scheme() != "https"
-        || target.port().is_some()
-        || !target.username().is_empty()
-        || target.password().is_some()
+    let location = if short.kind == ShortKind::Reddit
+        && location.starts_with('/')
+        && !location.starts_with("//")
     {
-        return Err(Invalid);
-    }
+        format!("https://www.reddit.com{location}")
+    } else {
+        location
+    };
+    let target = https_target(&location).ok_or(Invalid)?;
     let link = Link::parse(&location).ok_or(Invalid)?;
     match (short.kind, target.host_str(), &link.post) {
         (
             ShortKind::SoundCloud,
             Some("soundcloud.com" | "m.soundcloud.com"),
             Post::SoundCloud(_),
+        )
+        | (
+            ShortKind::Reddit,
+            Some("reddit.com" | "www.reddit.com" | "old.reddit.com"),
+            Post::Reddit(_),
         ) => Ok(link.with_languages(short.languages.clone())),
         _ => Err(Invalid),
     }
@@ -193,6 +208,13 @@ pub async fn fetch(client: &Client, post: &Post, x: &X) -> Result<Preview> {
         Post::Instagram(code) => return instagram::fetch(client, code).await,
         Post::X(id) => return x.fetch(client, id).await,
         Post::YouTube(id) => return youtube::fetch(client, id).await,
+        Post::Reddit(id) => {
+            // https://www.reddit.com/oembed needs /r/all/ before comments/{id}/ and links the real subreddit in the first post anchor.
+            let target = format!("https://www.reddit.com/r/all/comments/{id}/");
+            let data =
+                get_json(client, "https://www.reddit.com/oembed", &[("url", &target)]).await?;
+            reddit(&data, id)
+        }
         Post::SoundCloud(path) => {
             let target = format!("https://soundcloud.com/{path}");
             let data = get_json(
@@ -215,6 +237,35 @@ pub async fn fetch(client: &Client, post: &Post, x: &X) -> Result<Preview> {
         }
     };
     preview.ok_or("missing post")
+}
+
+fn reddit(data: &Value, id: &str) -> Option<Preview> {
+    let title = data["title"].as_str()?.trim();
+    if title.is_empty() {
+        return None;
+    }
+    let source = html::find_href(data["html"].as_str()?, |href| {
+        let url = https_target(href)?;
+        if !matches!(url.host_str(), Some("www.reddit.com" | "reddit.com")) {
+            return None;
+        }
+        let mut path = url.path_segments()?;
+        let (Some("r"), Some(sub), Some("comments"), Some(post)) =
+            (path.next(), path.next(), path.next(), path.next())
+        else {
+            return None;
+        };
+        (post.eq_ignore_ascii_case(id)
+            && !sub.eq_ignore_ascii_case("all")
+            && (1..=24).contains(&sub.len())
+            && sub.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+        .then(|| format!("r/{sub}"))
+    })?;
+    Some(Preview {
+        title: source,
+        text: title.into(),
+        ..Preview::default()
+    })
 }
 
 fn soundcloud(data: &Value) -> Option<Preview> {
@@ -373,6 +424,36 @@ fn bluesky(data: &Value) -> Option<Preview> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn reddit_uses_the_subreddit_of_the_matching_post() {
+        let data = |href: &str| {
+            json!({
+                "title": "  A photon  ",
+                "html": format!("<a href='https://reddit.com/u/author'>author</a><a href='{href}'>post</a>"),
+                "thumbnail_url": "https://share.redd.it/image"
+            })
+        };
+        let mut valid = data("https://www.reddit.com/r/Physics/comments/173399/slug/");
+        let preview = reddit(&valid, "173399").unwrap();
+        assert_eq!(preview.title, "r/Physics");
+        assert_eq!(preview.text, "A photon");
+        assert!(preview.handle.is_none() && preview.media.is_empty());
+        valid["title"] = json!(" ");
+        assert!(reddit(&valid, "173399").is_none());
+        assert!(reddit(&data("https://reddit.com/r/Sub_1/comments/AB"), "ab").is_some());
+        for href in [
+            "https://reddit.com/r/Physics/comments/1733990",
+            "https://reddit.com/r/ALL/comments/173399",
+            "https://reddit.com/r/bad-sub/comments/173399",
+            "http://reddit.com/r/Physics/comments/173399",
+            "https://evil.test/r/Physics/comments/173399",
+            "https://user@reddit.com/r/Physics/comments/173399",
+            "https://reddit.com:8080/r/Physics/comments/173399",
+        ] {
+            assert!(reddit(&data(href), "173399").is_none(), "{href}");
+        }
+    }
 
     #[test]
     fn soundcloud_uses_the_artist_and_public_artwork() {

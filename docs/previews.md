@@ -117,6 +117,7 @@ On X, Instagram and Bluesky, Discord shows public counts below the post as text.
 - **X** sometimes returns an excerpt. The server checks the public post page for missing text or counts and waits up to 1.5 seconds. [FxTwitter](self-hosting.md#settings) is optional and only supplies missing counts.
 - **Instagram** supplies captions, media and counts through its public embed. If that fails, the server checks the post's Open Graph tags.
 - **YouTube** supplies the title and thumbnail through oEmbed. The server also checks the watch page for a description, likes and views. If that takes longer than 1.8 seconds, the player still works without counts.
+- **Reddit** supplies the post title and subreddit through oEmbed. If Reddit blocks or rate-limits a host such as Cloudflare Workers, sharing.sh redirects to the original post.
 - **SoundCloud** supplies the artist, track or playlist title, description and artwork through oEmbed.
 - **Bluesky** publishes posts, attachments and counts through its public API.
 
@@ -126,6 +127,6 @@ Share only public URLs. The path identifies the post and may appear in server lo
 
 ## Missing or stale previews
 
-The shortener checks the URL format without fetching the post. It follows one redirect for `on.soundcloud.com` links and rejects private SoundCloud links with a secret token. The server never signs in, so private posts have no preview. Deleted posts and rate limits can also prevent a preview.
+The shortener checks the URL format without fetching the post. It follows one redirect for `on.soundcloud.com` and Reddit `/r/.../s/...` app links and rejects private SoundCloud links with a secret token. The server never signs in, so private posts have no preview. Deleted posts and rate limits can also prevent a preview.
 
 The server caches metadata for five minutes, YouTube previews missing both counts for one minute and failed lookups for 15 seconds. Chat apps may keep previews longer. To see what the server returns, [request the link as a crawler](self-hosting.md#check-a-deployment) or use the [Discord Embed Debugger](https://discord.com/developers/embeds).

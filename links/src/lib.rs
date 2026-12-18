@@ -35,6 +35,7 @@ pub enum Post {
     Bluesky { actor: String, key: String },
     HuggingFace(Hub, String),
     SoundCloud(String),
+    Reddit(String),
 }
 
 impl Post {
@@ -47,6 +48,7 @@ impl Post {
             Self::Shared(..)
             | Self::X(_)
             | Self::Instagram(_)
+            | Self::Reddit(_)
             | Self::SoundCloud(_)
             | Self::YouTube(_)
             | Self::Bluesky { .. } => true,
@@ -61,6 +63,7 @@ impl Post {
             Self::X(_) => "X",
             Self::Instagram(_) => "Instagram",
             Self::YouTube(_) => "YouTube",
+            Self::Reddit(_) => "Reddit",
             Self::SoundCloud(_) => "SoundCloud",
             Self::Bluesky { .. } => "Bluesky",
         }
@@ -241,6 +244,7 @@ impl Link {
             ["g", id] => Share::Chat.link(id),
             ["site", id] => Share::Site.link(id),
             ["b", actor, key] => Self::bluesky(&["profile", actor, "post", key]),
+            ["rd", id] => Self::reddit_post(id),
             ["r", code] => Self::instagram(&["reel", code], params),
             ["watch"] | ["shorts" | "live" | "embed", _] => {
                 Self::youtube("youtube.com", segments, params, fragment)
@@ -265,6 +269,20 @@ impl Link {
         } else {
             host
         };
+        if let ("redd.it", [id]) = (host, path) {
+            return Self::reddit_post(id);
+        }
+        if reddit_host(host) {
+            let path = match path {
+                ["r", sub, rest @ ..] if handle(sub, 24, "_") => rest,
+                _ => path,
+            };
+            return match path {
+                ["comments", id] => Self::reddit_post(id),
+                ["comments", id, slug] if reddit_slug(slug) => Self::reddit_post(id),
+                _ => None,
+            };
+        }
         if let Some(site) = host.strip_suffix(".chatgpt.site") {
             return if path.is_empty() {
                 Share::Site.link(site)
@@ -308,6 +326,16 @@ impl Link {
             },
             _ => None,
         }
+    }
+
+    fn reddit_post(id: &str) -> Option<Self> {
+        if !handle(id, 16, "") {
+            return None;
+        }
+        let id = id.to_ascii_lowercase();
+        let original = format!("https://www.reddit.com/comments/{id}");
+        let share_path = format!("/rd/{id}");
+        Some(Self::new(Post::Reddit(id), original, share_path))
     }
 
     fn soundcloud(parts: &[&str], params: &str) -> Option<Self> {
@@ -476,7 +504,7 @@ fn parse_input(input: &str) -> Option<(&str, Vec<Language>)> {
     }
     if let Some((prefix, path)) = input.strip_prefix('/').and_then(|s| s.split_once('/'))
         && (prefix.len() == 2 || prefix.contains(','))
-        && !matches!(prefix, "gh" | "hf" | "sc")
+        && !matches!(prefix, "gh" | "hf" | "sc" | "rd")
         && !path.starts_with("status/")
         && !path.starts_with("statuses/")
         && let Some(languages) = targets(prefix)
@@ -503,6 +531,7 @@ fn secret_token(params: &str) -> bool {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum ShortKind {
     SoundCloud,
+    Reddit,
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -523,18 +552,29 @@ impl Short {
             Some(_) => return None,
             None => (path, ":443"),
         };
-        let (host, token) = rest.split_once('/')?;
+        let (host, path) = rest.split_once('/')?;
         let host = host.strip_suffix(port).unwrap_or(host);
-        let token = token.strip_suffix('/').unwrap_or(token);
+        let path = path.strip_suffix('/').unwrap_or(path);
+        if reddit_host(&host.to_ascii_lowercase()) {
+            let (sub, token) = path.strip_prefix("r/")?.split_once("/s/")?;
+            if !handle(sub, 24, "_") || !handle(token, 32, "-_") {
+                return None;
+            }
+            return Some(Self {
+                kind: ShortKind::Reddit,
+                url: format!("https://www.reddit.com/r/{sub}/s/{token}"),
+                languages,
+            });
+        }
         if !host.eq_ignore_ascii_case("on.soundcloud.com")
-            || !handle(token, 64, "-_")
+            || !handle(path, 64, "-_")
             || secret_token(params)
         {
             return None;
         }
         Some(Self {
             kind: ShortKind::SoundCloud,
-            url: format!("https://on.soundcloud.com/{token}"),
+            url: format!("https://on.soundcloud.com/{path}"),
             languages,
         })
     }
@@ -552,6 +592,23 @@ pub fn resolve_input(input: &str) -> Option<String> {
         language_prefix(&short.languages),
         short.url
     ))
+}
+
+fn reddit_host(host: &str) -> bool {
+    matches!(
+        host,
+        "reddit.com" | "www.reddit.com" | "old.reddit.com" | "np.reddit.com" | "m.reddit.com"
+    )
+}
+
+fn reddit_slug(slug: &str) -> bool {
+    percent_decode_str(slug).decode_utf8().is_ok_and(|s| {
+        s.len() <= 255
+            && !matches!(s.as_ref(), "" | "." | "..")
+            && !s
+                .bytes()
+                .any(|b| b.is_ascii_control() || matches!(b, b'/' | b'\\'))
+    })
 }
 
 fn collides_with_domain_route(user: &str) -> bool {
@@ -643,6 +700,111 @@ fn fixture<const N: usize>(row: &str) -> [&str; N] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reddit_posts_use_only_the_lowercase_id() {
+        for input in [
+            "https://Reddit.com:443/comments/Ab12",
+            "www.reddit.com/comments/Ab12/slug",
+            "old.reddit.com/r/Ask_1/comments/Ab12",
+            "np.reddit.com/r/rust/comments/Ab12/%E6%97%A5",
+            "http://m.reddit.com:80/r/rust/comments/Ab12/title",
+            "REDD.IT/Ab12",
+            "/rd/Ab12",
+        ] {
+            let link = Link::parse(&format!("{input}/?utm_source=x&share_id=y#frag")).unwrap();
+            assert_eq!(link.post, Post::Reddit("ab12".into()));
+            assert_eq!(link.share_path, "/rd/ab12");
+            assert_eq!(link.original, "https://www.reddit.com/comments/ab12");
+            let translated =
+                Link::parse(&format!("/sv,es/{}", input.trim_start_matches('/'))).unwrap();
+            assert_eq!(translated.share_path, "/sv,es/rd/ab12");
+        }
+        let unicode = "日".repeat(40);
+        let encoded = "%E6%97%A5".repeat(40);
+        for slug in [unicode, encoded] {
+            assert_eq!(
+                Link::parse(&format!(
+                    "https://www.reddit.com/r/rust/comments/1mwoziq/{slug}/"
+                ))
+                .unwrap()
+                .share_path,
+                "/rd/1mwoziq"
+            );
+        }
+        assert!(
+            Link::parse(&format!(
+                "https://www.reddit.com/comments/1/{}",
+                "a".repeat(256)
+            ))
+            .is_none()
+        );
+        assert!(targets("rd").is_none());
+        for (input, path) in [
+            ("/r/173399", "/r/173399"),
+            ("/rd/status/20", "/x/rd/20"),
+            ("/rd/p/abc", "/p/abc"),
+        ] {
+            assert_eq!(Link::parse(input).unwrap().share_path, path);
+        }
+    }
+
+    #[test]
+    fn reddit_rejects_comments_and_invalid_post_paths() {
+        for input in [
+            "reddit.com/r/rust/comments/173399/slug/abc1234",
+            "reddit.com/r/rust",
+            "reddit.com/u/spez",
+            "reddit.com/r/rust/wiki/index",
+            "reddit.com/comments/",
+            "reddit.com/comments/12345678901234567",
+            "reddit.com/comments/a-b",
+            "reddit.com/r/bad-sub/comments/1",
+            "reddit.com/comments/1/.",
+            "reddit.com/comments/1/..",
+            "reddit.com/comments/1/a%2Fb",
+            "reddit.com/comments/1/%5c",
+            "reddit.com/comments/1/%00",
+            "redd.it/",
+            "redd.it/id/slug",
+            "www.redd.it/123",
+        ] {
+            assert!(Link::parse(input).is_none(), "{input}");
+        }
+    }
+
+    #[test]
+    fn reddit_app_links_need_server_resolution() {
+        for host in [
+            "www.reddit.com",
+            "/Reddit.com",
+            "http://old.reddit.com:80",
+            "https://np.reddit.com:443",
+            "/sv,es/m.reddit.com",
+        ] {
+            let input = format!("{host}/r/Comics/s/TjDGhcl22d/?share_id=x&utm_source=y#frag");
+            let short = Short::parse(&input).unwrap();
+            assert_eq!(short.kind, ShortKind::Reddit);
+            assert_eq!(short.url, "https://www.reddit.com/r/Comics/s/TjDGhcl22d");
+            assert_eq!(
+                short.languages.len(),
+                if host.starts_with("/sv") { 2 } else { 0 }
+            );
+            assert!(Link::parse(&input).is_none());
+            assert!(destination(&input, "Mozilla").is_none());
+        }
+        for input in [
+            "reddit.com/r/rust/s/",
+            "reddit.com/r/rust/s/a.b",
+            "reddit.com/r/rust/s/123456789012345678901234567890123",
+            "reddit.com/r/rust/s/a/b",
+            "reddit.com/r/bad-sub/s/a",
+            "evil.test/r/rust/s/a",
+            "https://reddit.com:80/r/rust/s/a",
+        ] {
+            assert!(Short::parse(input).is_none(), "{input}");
+        }
+    }
 
     #[test]
     fn soundcloud_links_round_trip_without_tracking() {

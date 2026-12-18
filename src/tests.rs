@@ -142,7 +142,7 @@ async fn media_route_only_serves_existing_items() {
 }
 
 #[tokio::test]
-async fn soundcloud_only_needs_a_slot_for_short_links() {
+async fn only_app_links_need_a_slot_to_shorten() {
     let app = Arc::new(App::new(None));
     let _slots = app.slots.try_acquire_many(32).unwrap();
     let target = "https://soundcloud.com/forss/flickermood";
@@ -155,7 +155,11 @@ async fn soundcloud_only_needs_a_slot_for_short_links() {
     let click = get_path(&app, "/sc/forss/flickermood", "Mozilla").await;
     assert_eq!(click.status(), 307);
     assert_eq!(click.headers()[header::LOCATION], target);
+    let response = post("redd.it/173399").await.unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(body(response).await, "/rd/173399");
     for response in [
+        post("www.reddit.com/r/comics/s/TjDGhcl22d").await.unwrap(),
         post("on.soundcloud.com/token").await.unwrap(),
         get_path(&app, "/on.soundcloud.com/token", "Mozilla").await,
     ] {

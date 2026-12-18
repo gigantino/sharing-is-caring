@@ -1,6 +1,6 @@
 # Sharing is Caring
 
-> Turn a public X, Instagram, YouTube, Bluesky, SoundCloud, GitHub, Hugging Face, Claude or ChatGPT URL into a short link with a preview for Discord, Slack or Telegram. People who click the link go to the original post.
+> Turn a public X, Instagram, YouTube, Bluesky, Reddit, SoundCloud, GitHub, Hugging Face, Claude or ChatGPT URL into a short link with a preview for Discord, Slack or Telegram. People who click the link go to the original post.
 
 In a browser with WebMCP, call `create_share_link` with `{"url":"https://x.com/jack/status/20"}`. The result contains the complete link in `url`. This leaves the clipboard unchanged.
 
@@ -10,7 +10,7 @@ On HTTP 200, prepend `https://sharing.sh` to the returned path. For example, `ht
 
 For YouTube, keep the timestamp in the returned path. For example, `https://youtu.be/jNQXAC9IVRw?t=5` becomes `https://sharing.sh/jNQXAC9IVRw?t=5`. Share the complete URL as plain text so Discord can show the player.
 
-Share only public SoundCloud tracks and playlists. For `on.soundcloud.com` links, the server follows one redirect without reading the post body and returns HTTP 503 if SoundCloud is unreachable.
+Share only public SoundCloud tracks and playlists. For `on.soundcloud.com` and Reddit `/r/.../s/...` app links, the server follows one redirect without reading the post body and returns HTTP 503 if the site is unreachable.
 
 For GitHub, keep line ranges and comment anchors in the input. The API converts `#L21-L23` to `?L21-L23` so chat crawlers see the selection. Share the pull request for a summary or its `/files` URL for a diff. GitHub previews always use the original language. Only share public code.
 

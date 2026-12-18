@@ -191,7 +191,7 @@ fn author(preview: &Preview, url: &str) -> (String, Option<String>) {
     let handle = preview.handle.as_deref().map(|h| excerpt(h, 72, 1));
     let decoration = |c: char| c.len_utf8() == 4 || !(c.is_alphanumeric() || "@_".contains(c));
     let can_link =
-        |s: &str| !s.is_empty() && s.chars().all(|c| !decoration(c) || " .-'’".contains(c));
+        |s: &str| !s.is_empty() && s.chars().all(|c| !decoration(c) || " .-'’/".contains(c));
     let name = title.trim_matches(decoration);
     if !can_link(name) {
         let label = handle.as_deref().filter(|h| can_link(h)).unwrap_or("Post");

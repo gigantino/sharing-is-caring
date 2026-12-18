@@ -92,22 +92,33 @@ function discord(html) {
   return component.components
 }
 
-test('only clean SoundCloud app links leave the browser', async t => {
+test('only clean SoundCloud and Reddit app links leave the browser', async t => {
   const { shorten, linkLanguages } = await browserParser(t)
   const path = '/sc/forss/flickermood'
   assert.equal(await shorten('https://soundcloud.com/Forss/Flickermood?utm_source=x'), path)
   assert.deepEqual(linkLanguages(path, origin), [])
+  assert.deepEqual(linkLanguages('/rd/173399', origin), [])
+  const { destination } = await import('../assets/pkg/links.js')
+  assert.equal(destination('/www.reddit.com/r/comics/s/TjDGhcl22d', 'Mozilla'), undefined)
+  assert.equal(destination('/r/comics/s/TjDGhcl22d', 'Mozilla'), undefined)
   const post = t.mock.method(globalThis, 'fetch', async (url, options) => {
     assert.equal(url, '/link')
     assert.equal(options.method, 'POST')
     assert.equal(options.headers['Content-Type'], 'text/plain')
     return new Response(path)
   })
+  assert.equal(await shorten('redd.it/173399'), '/rd/173399')
+  assert.equal(await shorten('reddit.com/r/Physics/comments/173399/slug/?utm_source=x'), '/rd/173399')
   assert.equal(await shorten('https://soundcloud.com/a/sets/b'), '/sc/a/sets/b')
   assert.equal(await shorten('https://example.org/a'), undefined)
   assert.equal(await shorten('on.soundcloud.com/Token?secret_token'), undefined)
   assert.equal(post.mock.callCount(), 0)
   for (const prefix of ['', '/sv,es/']) {
+    const reddit = 'www.reddit.com/r/comics/s/TjDGhcl22d'
+    const result = (prefix || '/') + 'rd/15iyszj'
+    post.mock.mockImplementationOnce(async () => new Response(result))
+    assert.equal(await shorten(prefix + reddit + '?share_id=1'), result)
+    assert.equal(post.mock.calls.at(-1).arguments[1].body, prefix + 'https://' + reddit)
     assert.equal(await shorten(prefix + 'on.soundcloud.com/Token?utm_source=x'), path)
     assert.equal(post.mock.calls.at(-1).arguments[1].body, prefix + 'https://on.soundcloud.com/Token')
   }
@@ -115,7 +126,7 @@ test('only clean SoundCloud app links leave the browser', async t => {
   assert.equal(await shorten('on.soundcloud.com/Bad'), undefined)
   post.mock.mockImplementationOnce(async () => new Response('Busy', { status: 503 }))
   await assert.rejects(() => shorten('on.soundcloud.com/Busy'), /unavailable/i)
-  assert.equal(post.mock.callCount(), 4)
+  assert.equal(post.mock.callCount(), 6)
 })
 
 test('SoundCloud app links resolve once to a public track or playlist', async t => {
@@ -151,21 +162,86 @@ test('SoundCloud app links resolve once to a public track or playlist', async t 
   }
 })
 
-test('unavailable SoundCloud redirects are never cached', async t => {
-  const request = worker(t, url => url.pathname === '/offline'
-    ? Response.error()
-    : new Response(null, { status: Number(url.pathname.slice(1)) }))
-  for (const code of [200, 302, 403, 404, 408, 429, 500, 'offline']) {
-    const body = 'on.soundcloud.com/' + code
-    const invalid = [200, 302, 404].includes(code)
-    const post = await request('/link', { method: 'POST', body })
-    const get = await request('/' + body)
-    assert.equal(post.status, invalid ? 400 : 503)
-    assert.equal(get.status, invalid ? 404 : 503)
-    if (!invalid) {
-      assert.equal(post.headers.get('Cache-Control'), 'no-store')
-      assert.equal(get.headers.get('Cache-Control'), 'no-store')
+test('Reddit app links follow one redirect to a Reddit post', async t => {
+  let location
+  const request = worker(t, () => new Response(null, { status: 301, headers: { location } }))
+  const token = 'www.reddit.com/r/comics/s/TjDGhcl22d?share_id=1'
+  const post = (body = token) => request('/link', { method: 'POST', body })
+  for (location of ['/r/comics/comments/15iyszj/slug/?share_id=1', 'https://old.reddit.com/r/comics/comments/15iyszj/slug/']) {
+    assert.equal(await (await post()).text(), '/rd/15iyszj')
+    assert.equal(await (await post('/sv,es/' + token)).text(), '/sv,es/rd/15iyszj')
+    await visit(request, '/' + token, 'https://www.reddit.com/comments/15iyszj')
+  }
+  assert.deepEqual(request.calls.map(url => url.href), Array(6).fill('https://www.reddit.com/r/comics/s/TjDGhcl22d'))
+  for (location of [
+    '//evil.test/r/a/comments/1/', 'http://www.reddit.com/r/a/comments/1/', 'https://evil.test/r/a/comments/1/',
+    'https://www.reddit.com/login', 'https://www.reddit.com/r/a/s/other', 'https://x.com/jack/status/20',
+    'https://user@reddit.com/comments/1', 'https://reddit.com:8080/comments/1', 'https://np.reddit.com/comments/1'
+  ]) {
+    request.calls.length = 0
+    assert.equal((await post()).status, 400, location)
+    assert.equal(request.calls.length, 1)
+    assert.equal((await request('/' + token)).status, 404, location)
+    assert.equal(request.calls.length, 2)
+  }
+})
+
+test('unavailable app redirects are never cached', async t => {
+  const request = worker(t, url => {
+    const code = url.pathname.split('/').pop()
+    return code === 'offline' ? Response.error() : new Response(null, { status: Number(code) })
+  })
+  for (const prefix of ['on.soundcloud.com/', 'www.reddit.com/r/comics/s/']) {
+    for (const code of [200, 302, 403, 404, 408, 429, 500, 'offline']) {
+      const body = prefix + code
+      const invalid = [200, 302, 404].includes(code)
+      const post = await request('/link', { method: 'POST', body })
+      const get = await request('/' + body)
+      assert.equal(post.status, invalid ? 400 : 503)
+      assert.equal(get.status, invalid ? 404 : 503)
+      if (!invalid) {
+        assert.equal(post.headers.get('Cache-Control'), 'no-store')
+        assert.equal(get.headers.get('Cache-Control'), 'no-store')
+      }
     }
+  }
+})
+
+test('Reddit previews share oEmbed data by post ID and fall back to the clean post', async t => {
+  const request = worker(t, url => {
+    if (url.pathname === '/r/comics/s/TjDGhcl22d') {
+      return new Response(null, { status: 301, headers: { location: '/r/comics/comments/15iyszj/slug/?share_id=1' } })
+    }
+    assert.equal(url.origin + url.pathname, 'https://www.reddit.com/oembed')
+    const [, id] = url.searchParams.get('url').match(/^https:\/\/www\.reddit\.com\/r\/all\/comments\/(\w+)\/$/)
+    if (['403', '500'].includes(id)) return new Response(null, { status: Number(id) })
+    const sub = id === '173399' ? 'Physics' : 'comics'
+    return Response.json({
+      title: 'Post ' + id,
+      html: '<a href="https://www.reddit.com/r/' + sub + '/comments/' + id + '/slug/">post</a>'
+    })
+  })
+  for (const [path, sub, id] of [
+    ['/rd/173399', 'Physics', '173399'],
+    ['/www.reddit.com/r/comics/s/TjDGhcl22d', 'comics', '15iyszj'],
+    ['/rd/15iyszj', 'comics', '15iyszj']
+  ]) {
+    for (const agent of ['Discordbot', 'Slackbot', 'TelegramBot']) {
+      const response = await request(path, { headers: { 'User-Agent': agent } })
+      assert.equal(response.status, 200)
+      const html = await response.text()
+      assert.ok(html.includes('r/' + sub))
+      assert.ok(html.includes('Post ' + id))
+      assert.doesNotMatch(html, /share_id|r\/all|\/slug\//)
+      if (agent === 'Discordbot') assert.equal(discord(html)[1].content, 'Post ' + id)
+      if (agent === 'Slackbot') assert.ok(html.includes('r/' + sub + ' · Reddit'))
+    }
+  }
+  assert.equal(request.calls.filter(url => url.pathname === '/oembed').length, 2)
+  for (const id of ['403', '500']) {
+    const fallback = await request('/rd/' + id + '?utm_source=x')
+    assert.equal(fallback.status, 307)
+    assert.equal(fallback.headers.get('Location'), 'https://www.reddit.com/comments/' + id)
   }
 })
 
@@ -571,7 +647,7 @@ test('the README and API examples shorten and redirect without provider requests
   for (const [, input, path] of readme.matchAll(/^\| `(https:\/\/[^`]+)` \| \[.*?\]\(https:\/\/sharing\.sh(\/[^)]+)\)/gm)) {
     examples.push([input, path])
   }
-  assert.equal(examples.length, 15)
+  assert.equal(examples.length, 17)
   for (const [body, path] of examples) {
     const response = await request('/link', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body })
     assert.equal(response.status, 200)
@@ -798,7 +874,7 @@ test('the service worker resolves new navigation URLs locally with the same targ
     headers: { 'Content-Type': 'application/wasm' }
   })
   for (const path of [
-    '/sc/forss/flickermood', '/x/20', '/x/jack/20', '/sv,es/x.com/jack/status/20?s=19', '/x/sam/123/v1',
+    '/rd/173399', '/sc/forss/flickermood', '/x/20', '/x/jack/20', '/sv,es/x.com/jack/status/20?s=19', '/x/sam/123/v1',
     '/sv/jNQXAC9IVRw?t=5', '/https://youtu.be/jNQXAC9IVRw?si=a&t=1m5s',
     '/b/bsky.app/3n4dna47nzk2g', '/p/CmUv48DLvxd?i=2',
     '/www.instagram.com/reel/Dg4LBFxBQFx/?cnvx=discard',

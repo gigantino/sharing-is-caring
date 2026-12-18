@@ -128,6 +128,17 @@ fn next_tag<'a>(input: &mut &'a str, keep: fn(&str, &str) -> bool) -> Option<Tag
     })
 }
 
+pub(super) fn find_href<T>(mut input: &str, find: impl Fn(&str) -> Option<T>) -> Option<T> {
+    while let Some(tag) = next_tag(&mut input, |name, key| {
+        name.eq_ignore_ascii_case("a") && key.eq_ignore_ascii_case("href")
+    }) {
+        if let Some(value) = tag.attr("href").and_then(&find) {
+            return Some(value);
+        }
+    }
+    None
+}
+
 pub(super) fn plain_text(mut input: &str) -> String {
     let mut text = input[..find_tag(input).unwrap_or(input.len())].to_owned();
     while let Some(tag) = next_tag(&mut input, |_, _| false) {

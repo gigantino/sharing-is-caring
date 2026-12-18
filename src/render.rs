@@ -135,6 +135,7 @@ pub fn page(
         link.post,
         Post::X(_)
             | Post::Instagram(_)
+            | Post::Reddit(_)
             | Post::SoundCloud(_)
             | Post::Bluesky { .. }
             | Post::HuggingFace(Hub::Post, _)
@@ -148,6 +149,7 @@ pub fn page(
         Post::YouTube(_) => 0xff0033,
         Post::Instagram(_) => 0xe1306c,
         Post::Bluesky { .. } => 0x1185fe,
+        Post::Reddit(_) => 0xff4500,
         Post::SoundCloud(_) => 0xff5500,
     };
     let media = match link.media_index {
