@@ -95,6 +95,10 @@ impl App {
             slots: Semaphore::new(32),
             origin,
             x: providers::X {
+                fxtwitter_previews: matches!(
+                    env::var("FXTWITTER_PREVIEWS").as_deref(),
+                    Ok("true" | "1")
+                ),
                 fxtwitter_counts: matches!(
                     env::var("FXTWITTER_COUNTS").as_deref(),
                     Ok("true" | "1")

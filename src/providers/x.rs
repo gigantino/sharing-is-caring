@@ -12,10 +12,17 @@ use url::Url;
 #[derive(Default, spelter_worker::WorkerBindings)]
 pub struct X {
     pub fxtwitter_counts: bool,
+    pub fxtwitter_previews: bool,
 }
 
 impl X {
     pub(super) async fn fetch(&self, client: &Client, id: &str) -> Result<Preview> {
+        if self.fxtwitter_previews {
+            if let Some(preview) = fx_preview(client, id).await {
+                return Ok(preview);
+            }
+            return fetch_embedded(client, id).await;
+        }
         let url = Url::parse_with_params(
             "https://cdn.syndication.twimg.com/tweet-result",
             &[("id", id), ("lang", "en"), ("token", "0")],
@@ -46,6 +53,127 @@ impl X {
         }
         Ok(preview)
     }
+}
+
+async fn fx_preview(client: &Client, id: &str) -> Option<Preview> {
+    let url = Url::parse(&format!("https://api.fxtwitter.com/2/status/{id}")).ok()?;
+    let body = get_for(client, url, 3500).await.ok()?;
+    let data: Value = serde_json::from_str(&body).ok()?;
+    let status = &data["status"];
+    if data["code"] != 200 || status["id"] != id {
+        return None;
+    }
+    fx_post(status, true)
+}
+
+fn fx_quote_url(status: &Value) -> Option<String> {
+    let nested = &status["quote"];
+    let id = nested["id"].as_str()?;
+    let user = nested["author"]["screen_name"]
+        .as_str()
+        .filter(|s| valid_handle(s))
+        .unwrap_or("i");
+    let url = format!("https://x.com/{user}/status/{id}");
+    (status["id"] != id && matches!(Link::parse(&url)?.post, Post::X(parsed) if parsed == id))
+        .then_some(url)
+}
+
+fn fx_post(status: &Value, expand_quote: bool) -> Option<Preview> {
+    let author = &status["author"];
+    let user = author["screen_name"].as_str()?;
+    if status["type"] != "status" || !valid_handle(user) || author["protected"] == true {
+        return None;
+    }
+    let quote_url = fx_quote_url(status);
+    let quote = quote_url.as_ref().filter(|_| expand_quote).and_then(|url| {
+        Some(Box::new(QuotedPost {
+            url: url.clone(),
+            post: fx_post(&status["quote"], false)?,
+            repost: false,
+        }))
+    });
+    let mut text = status["text"]
+        .as_str()
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    let card_url = status["card"]["url"].as_str().and_then(web_url);
+    for url in [card_url, quote_url.as_deref()].into_iter().flatten() {
+        if !text.contains(url) && quote.as_ref().is_none_or(|q| q.url != url) {
+            if !text.is_empty() {
+                text.push_str("\n\n");
+            }
+            text.push_str(url);
+        }
+    }
+    let (indices, mut media): (Vec<_>, Vec<_>) = array(&status["media"]["all"])
+        .take(4)
+        .enumerate()
+        .filter_map(|(i, item)| Some((i, fx_media(item)?)))
+        .unzip();
+    let card = &status["card"]["image"];
+    if let Some(mut item) = card["url"]
+        .as_str()
+        .and_then(|u| Media::new(u, &["pbs.twimg.com"]))
+        && !media.iter().any(|m| m.image == item.image)
+    {
+        item.dimensions = dimensions(card);
+        item.alt = card["alt"].as_str().unwrap_or_default().into();
+        media.push(item);
+    }
+    if text.is_empty() && media.is_empty() && quote.is_none() {
+        return None;
+    }
+    Some(Preview {
+        avatar: author["avatar_url"]
+            .as_str()
+            .and_then(|u| cdn_url(u, &["pbs.twimg.com"])),
+        published: status["created_timestamp"].as_i64(),
+        language: status["lang"]
+            .as_str()
+            .filter(|s| s.len() == 2)
+            .map(str::to_owned),
+        text,
+        media,
+        attachment_indices: Some(indices),
+        quote,
+        counts: Counts {
+            likes: count(&status["likes"]),
+            replies: count(&status["replies"]),
+            reposts: count(&status["reposts"]),
+            quotes: count(&status["quotes"]),
+            bookmarks: count(&status["bookmarks"]),
+            views: count(&status["views"]),
+        },
+        ..Preview::author(author["name"].as_str(), user)
+    })
+}
+
+fn fx_media(item: &Value) -> Option<Media> {
+    let image = match item["type"].as_str()? {
+        "photo" => item["url"].as_str()?,
+        "gif" if item["thumbnail_url"].is_null() => item["url"].as_str()?,
+        "video" | "gif" => item["thumbnail_url"].as_str()?,
+        _ => return None,
+    };
+    let mut media = Media::new(image, &["pbs.twimg.com"])?;
+    media.dimensions = dimensions(item);
+    media.alt = item["altText"].as_str().unwrap_or_default().into();
+    if item["type"] != "photo" {
+        let formats = array(&item["formats"])
+            .filter(|v| v["container"] == "mp4" && (v["codec"].is_null() || v["codec"] == "h264"));
+        media.video = mp4(formats);
+        if media.video.is_none()
+            && let Some(url) = item["url"].as_str()
+            && url
+                .split('?')
+                .next()
+                .is_some_and(|path| path.ends_with(".mp4"))
+        {
+            media.video = cdn_url(url, &["video.twimg.com"]);
+        }
+    }
+    Some(media)
 }
 
 fn missing_counts(counts: &Counts) -> bool {
@@ -419,6 +547,24 @@ fn parse(tweet: &Value) -> Option<Preview> {
     parse_post(tweet, quote)
 }
 
+fn mp4<'a>(variants: impl Iterator<Item = &'a Value>) -> Option<String> {
+    variants
+        .filter_map(|v| {
+            Some((
+                v["bitrate"].as_u64().unwrap_or(0),
+                cdn_url(v["url"].as_str()?, &["video.twimg.com"])?,
+            ))
+        })
+        .max_by_key(|(rate, _)| {
+            if *rate <= 4_000_000 {
+                (true, *rate)
+            } else {
+                (false, u64::MAX - rate)
+            }
+        })
+        .map(|(_, url)| url)
+}
+
 fn parse_post(tweet: &Value, quote: Option<Box<QuotedPost>>) -> Option<Preview> {
     let user = &tweet["user"];
     let note = &tweet["note_tweet"];
@@ -443,22 +589,9 @@ fn parse_post(tweet: &Value, quote: Option<Box<QuotedPost>>) -> Option<Preview> 
         };
         m.alt = item["ext_alt_text"].as_str().unwrap_or_default().into();
         m.dimensions = dimensions(&item["original_info"]);
-        m.video = array(&item["video_info"]["variants"])
-            .filter(|v| v["content_type"] == "video/mp4")
-            .filter_map(|v| {
-                Some((
-                    v["bitrate"].as_u64().unwrap_or(0),
-                    cdn_url(v["url"].as_str()?, &["video.twimg.com"])?,
-                ))
-            })
-            .max_by_key(|(rate, _)| {
-                if *rate <= 4_000_000 {
-                    (true, *rate)
-                } else {
-                    (false, u64::MAX - rate)
-                }
-            })
-            .map(|(_, url)| url);
+        m.video = mp4(
+            array(&item["video_info"]["variants"]).filter(|v| v["content_type"] == "video/mp4")
+        );
         media.push(m);
     }
     if let Some(card) = card_image(tweet)

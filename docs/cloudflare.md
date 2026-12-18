@@ -41,7 +41,7 @@ Cloudflare serves the site and WebAssembly parser as [static assets](https://dev
 
 Each click that reaches the Worker, API call, preview request, GitHub card image or Instagram gallery redirect uses one Worker request. [Local redirects](redirects.md) skip the Worker. The [Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/) stores metadata and rendered PNGs at each Cloudflare location.
 
-Most previews need one or two requests to the original platform on a cache miss. The [optional FxTwitter lookup](self-hosting.md#settings) can add a third. The Worker allows four seconds per post lookup and at most two mebibytes per response.
+Most previews need one or two requests on a cache miss. With [FxTwitter previews](self-hosting.md#settings) enabled, the Worker makes one request to FxTwitter and up to two to X if that fails. The Worker allows four seconds per post lookup and at most two mebibytes per response.
 
 GitHub repository previews fetch a page prefix and two small sidebar responses in parallel. Large READMEs can push the About section beyond the first 240 KiB, requiring a fourth fetch. If GitHub omits an expected section, the Worker can fill gaps from the public REST API. When both the page and API are busy, a matching public About panel can still supply the description and counts. A click on a GitHub link skips all of this.
 

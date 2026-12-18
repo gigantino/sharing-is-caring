@@ -18,3 +18,4 @@ subrequests = 9
 
 [vars]
 FXTWITTER_COUNTS = "false"
+FXTWITTER_PREVIEWS = "false"

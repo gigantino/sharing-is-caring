@@ -154,8 +154,7 @@ pub fn page(
     };
     let media = match link.media_index {
         Some(i) => preview
-            .media
-            .get(i)
+            .attachment(i)
             .map(std::slice::from_ref)
             .unwrap_or_default(),
         None => &preview.media[..preview.media.len().min(10)],
