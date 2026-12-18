@@ -12,7 +12,9 @@ export function linkLanguages(raw, origin) {
 export function repositoryInput(raw, origin) {
   let path = raw.trim()
   if (path.startsWith(origin + '/')) path = path.slice(origin.length)
-  path = path.replace(prefix, '/').replace(/^\/?(?:https?:\/\/)?/i, '')
+  path = path.replace(prefix, '/').replace(/^\//, '')
+  const port = /^http:\/\//i.test(path) ? /^([^/:]+):80\// : /^([^/:]+):443\//
+  path = path.replace(/^https?:\/\//i, '').replace(port, '$1/')
   const hub = /^(?:hf|(?:www\.)?(?:huggingface|hf)\.co)\/(?!(?:posts|blog)\/)/i.test(path)
   if (!hub && !/^(?:gh|gist|(?:www\.|gist\.)?github\.com|raw\.githubusercontent\.com)\//i.test(path)) return
   const file = hub ? /\/blob\/[^/]+\/[^?#]+/i.test(path) : /^(?:raw\.githubusercontent\.com\/|(?:gh|(?:www\.)?github\.com)\/[^/]+\/[^/]+\/(?:b|blob|raw)\/)/i.test(path)
@@ -59,7 +61,7 @@ export async function registerShareTool(context, origin) {
         languages: {
           type: 'array', uniqueItems: true, maxItems: 2,
           items: { type: 'string', pattern: '^[a-z]{2}$' },
-          description: 'Optional preview languages in display order, e.g. ["sv","es"]. Use [] for the original. GitHub and Hugging Face repository previews use the original.'
+          description: 'Optional preview languages in display order, e.g. ["sv","es"]. Use [] for the original. Omit languages for GitHub and Hugging Face repository URLs, which use the original.'
         }
       },
       required: ['url'],

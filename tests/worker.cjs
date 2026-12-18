@@ -850,6 +850,10 @@ test('GitHub selections survive editing and shortening in the browser', async t 
   const selected = selectLines(file, origin, 21, 23)
   assert.equal(selected, file + '#L21-L23')
   assert.deepEqual(repositoryInput(selected, origin), { file: true, from: '21', to: '23' })
+  for (const host of ['https://github.com:443', 'http://github.com:80', 'github.com:443']) {
+    assert.equal(repositoryInput(host + '/o/r/blob/main/a.rs', origin).file, true)
+  }
+  assert.equal(repositoryInput('https://github.com:80/o/r', origin), undefined)
   assert.equal(await shareLink(selected, origin), short + '?L21-L23')
   assert.equal(await shareLink(selected, origin, ['sv']), undefined)
   assert.equal(await shareLink(origin + '/sv' + short.slice(origin.length), origin), short)
@@ -1494,7 +1498,9 @@ test('card URLs accept only canonical GitHub paths and skip unsupported glyphs',
   for (const path of [
     '/card/v3/x/20.png', '/card/v3/gh/org/project/b/dev/a.js.png?L2-L1',
     '/card/v3/https://github.com/org/project.png', '/card/v3/gh/org/project.png?unused',
-    '/card/v3/gh/org/project/b/dev/a.js', '/card/v3/gh/org/project/blob/dev/a.js.png'
+    '/card/v3/gh/org/project/b/dev/a.js', '/card/v3/gh/org/project/blob/dev/a.js.png',
+    '/card/v3/xx/gh/o/r.png', '/card/v3/sv/sv/gh/o/r.png', '/card/v3/sv/gh/org/project/blob/dev/a.js.png',
+    '/card/v3/sv/hf/org/data.png', '/card/v3/sv/https://github.com/org/project.png'
   ]) {
     assert.equal((await request(path)).status, 404, path)
   }
@@ -1506,6 +1512,13 @@ test('card URLs accept only canonical GitHub paths and skip unsupported glyphs',
   assert.equal((await request('/card/v3' + file + '.png')).status, 404)
   const selected = card(discord(await (await request(file + '?L2')).text()))
   await readCard(request, selected.media.url)
+  // Previous previews advertised language-prefixed GitHub images. Their canonical path now omits it.
+  for (const code of ['sv', 'de,es']) {
+    const old = selected.media.url.replace('/v3/gh/', '/v3/' + code + '/gh/')
+    await readCard(request, old)
+    const page = card(discord(await (await request('/' + code + file + '?L2')).text()))
+    assert.equal(page.media.url, selected.media.url)
+  }
   assert.equal(calls.length, 1)
 })
 
@@ -1553,6 +1566,8 @@ test('Hugging Face URLs shorten locally and /hf/ is never a translation prefix',
   assert.equal(await shareLink(short, origin, []), short)
   assert.deepEqual(linkLanguages(short, origin), [])
   assert.equal(repositoryInput(short, origin).file, false)
+  assert.equal(repositoryInput('http://hf.co:80/org/r', origin).file, false)
+  assert.equal(repositoryInput('https://hf.co:443/org/r/blob/main/config.json', origin).file, true)
   assert.equal(repositoryInput('https://hf.co/blog/smolagents', origin), undefined)
   assert.equal(repositoryInput(origin + '/sv/hf/blog/smolagents', origin), undefined)
   assert.equal(await shareLink('https://hf.co/blog/smolagents', origin, ['sv']), origin + '/sv/hf/blog/smolagents')

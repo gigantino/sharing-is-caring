@@ -26,6 +26,13 @@ const TITLE_BYTES: usize = 70;
 // changes so even an existing share link can advertise the new artwork.
 const CARD_ROOT: &str = "/card/v3";
 
+/// One image key for old language-prefixed links and the canonical preview.
+pub fn card_key(origin: &str, link: &Link) -> String {
+    let path = &link.share_path;
+    let (base, query) = path.split_at(path.find('?').unwrap_or(path.len()));
+    format!("{origin}{CARD_ROOT}{base}.png{query}")
+}
+
 pub fn card_link(path: &str) -> Option<Link> {
     let path = path.strip_prefix(CARD_ROOT)?;
     let (base, query) = path.split_at(path.find('?').unwrap_or(path.len()));
@@ -40,8 +47,23 @@ pub fn card_link(path: &str) -> Option<Link> {
     };
     let canonical = format!("{}{query}", base.strip_suffix(".png")?);
     let link = Link::parse(&canonical)?;
-    if link.share_path != canonical || canonical.contains('#') {
+    if canonical.contains('#') {
         return None;
+    }
+    if link.share_path != canonical {
+        // Old GitHub previews advertised a PNG with the requested language.
+        // Link::parse has already validated the prefix. Require the exact
+        // canonical suffix so no other alias can enter the image cache.
+        let prefix = canonical
+            .strip_suffix(&link.share_path)?
+            .strip_prefix('/')?;
+        if !matches!(link.post, Post::GitHub(..))
+            || !prefix
+                .split(',')
+                .all(|c| Language::parse(c).is_some_and(|l| l.code == c))
+        {
+            return None;
+        }
     }
     match &link.post {
         Post::GitHub(GitHub::Repository, _) => Some(link),

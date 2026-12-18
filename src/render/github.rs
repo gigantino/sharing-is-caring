@@ -1,5 +1,5 @@
 use super::{
-    CARD_ROOT, Crawler, Link, Media, Metadata, Preview,
+    Crawler, Link, Media, Metadata, Preview,
     caption::{Captions, markdown},
     discord::{MAX_BYTES, container, display},
     document, excerpt,
@@ -549,9 +549,7 @@ fn snippet(link: &Link, post: &Preview, details: &Details) -> Snippet {
 pub use image::draw;
 
 fn card_url(origin: &str, link: &Link, post: &Preview, details: &Details) -> Option<String> {
-    let path = &link.share_path;
-    let (base, query) = path.split_at(path.find('?').unwrap_or(path.len()));
-    let mut url = format!("{origin}{CARD_ROOT}{base}.png{query}");
+    let mut url = super::card_key(origin, link);
     if let Some(stats) = details.repository.as_deref() {
         // Discord caches the PNG separately. Activity links can change
         // without invalidating the artwork.
