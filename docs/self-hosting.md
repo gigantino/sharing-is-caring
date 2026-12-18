@@ -39,8 +39,11 @@ Your proxy must preserve the path, query string and `User-Agent`. Disable shared
 | `PORT` | `8080` | Docker Compose publishes this port on the host's loopback interface. |
 | `BIND` | `127.0.0.1:8080` | The Rust binary listens here. The container uses `0.0.0.0:8080` internally. |
 | `FXTWITTER_COUNTS` | `false` | Set this to `true` to request missing X counts from FxTwitter. |
+| `FXTWITTER_PREVIEWS` | `false` | Set this to `true` to use FxTwitter for full X previews as sharing.sh does. |
 
-With `FXTWITTER_COUNTS=true`, the server sends the post ID to `api.fxtwitter.com` only if X omits repost, quote, bookmark or view counts. The request times out after two seconds.
+By default the server reads X syndication and public post pages. With `FXTWITTER_COUNTS=true`, it sends the post ID to `api.fxtwitter.com` only if X omits repost, quote, bookmark or view counts. The request times out after two seconds.
+
+With `FXTWITTER_PREVIEWS=true`, each uncached X preview sends the post ID to `api.fxtwitter.com`. This takes precedence over `FXTWITTER_COUNTS`. The server waits up to 3.5 seconds for the post. If the lookup fails, it uses the time left in the four-second preview budget to check the public page on X. Browser redirects skip both lookups.
 
 ## Check a deployment
 

@@ -3,8 +3,8 @@
 The [Worker](../src/edge.rs) implements `Fetch` on `Sharing`. Its
 `site` method selects the Rust build, browser link parser, public assets
 and request limits. The [X preview code](../src/providers/x.rs) owns
-`X::fxtwitter_counts`, the flag that permits an extra lookup for missing
-counts. `Sharing` includes `X` as a field. Its default leaves the flag off.
+the [FxTwitter settings](self-hosting.md#settings). `Sharing::default()`
+leaves both off. [The sharing.sh stack](../spelter.rs) enables full previews.
 The same types supply the native deployment settings and the values
 decoded for each request.
 

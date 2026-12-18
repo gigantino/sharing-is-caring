@@ -29,6 +29,8 @@ pub struct Preview {
     pub truncated: bool,
     pub media: Vec<Media>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub attachment_indices: Option<Vec<usize>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub quote: Option<Box<QuotedPost>>,
     pub player_size: Option<(u32, u32)>,
     pub counts: Counts,
@@ -46,6 +48,14 @@ pub struct QuotedPost {
 }
 
 impl Preview {
+    pub(crate) fn attachment(&self, index: usize) -> Option<&Media> {
+        let position = match &self.attachment_indices {
+            Some(indices) => indices.iter().position(|&i| i == index)?,
+            None => index,
+        };
+        self.media.get(position)
+    }
+
     fn author(name: Option<&str>, username: &str) -> Self {
         let handle = format!("@{username}");
         match name

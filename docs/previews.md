@@ -114,7 +114,7 @@ On X, Instagram and Bluesky, Discord shows public counts below the post as text.
 
 ## Where the data comes from
 
-- **X** sometimes returns an excerpt. The server checks the public post page for missing text or counts and waits up to 1.5 seconds. If syndication is unavailable, the server reads the post directly from x.com. [FxTwitter](self-hosting.md#settings) is optional and only supplies missing counts.
+- **X** previews on sharing.sh use the [FxTwitter API](https://docs.fxembed.com/) for the post, quoted text, media links and public counts. On a cache miss the server sends FxTwitter the post ID. If the lookup fails, it checks the public post page on X. [Self-hosted servers](self-hosting.md#settings) use X directly by default.
 - **Instagram** supplies captions, media and counts through its public embed. If that fails, the server checks the post's Open Graph tags.
 - **YouTube** supplies the title and thumbnail through oEmbed. The server also checks the watch page for a description, likes and views. If that takes longer than 1.8 seconds, the player still works without counts.
 - **Reddit** supplies the post title and subreddit through oEmbed. If Reddit blocks or rate-limits a host such as Cloudflare Workers, sharing.sh redirects to the original post.

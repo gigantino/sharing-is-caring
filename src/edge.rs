@@ -239,6 +239,7 @@ mod runtime {
                 Post::GitHub(..) => format!("{origin}/github/{:016x}", digest(post)),
                 Post::HuggingFace(..) => format!("{origin}/hf/{:016x}", digest(post)),
                 Post::Shared(kind, id) => format!("{origin}{}", kind.path(id)),
+                Post::X(id) if self.x.fxtwitter_previews => format!("{origin}/x/{id}?fx=2"),
                 Post::X(id) => format!("{origin}/x/{id}?extra={extra}"),
                 Post::Reddit(id) => format!("{origin}/rd/{id}"),
                 Post::SoundCloud(path) => format!("{origin}/sc/{path}"),

@@ -31,7 +31,10 @@ function worker(dir) {
     config: {
       name: 'sharing-benchmark', compatibilityDate: '2026-10-01',
       manifest: { mainModule: 'bench.js', modules },
-      env: { FXTWITTER_COUNTS: { type: 'text', value: 'false' } }
+      env: {
+        FXTWITTER_COUNTS: { type: 'text', value: 'false' },
+        FXTWITTER_PREVIEWS: { type: 'text', value: 'false' }
+      }
     },
     dev: { outboundService: { type: 'fetcher', handler() { throw Error('Unexpected provider request') } } }
   }] })
