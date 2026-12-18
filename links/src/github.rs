@@ -167,14 +167,16 @@ pub(super) fn link(
 
     let mut original = format!("https://github.com/{target}");
     let selected = selection(params, fragment);
-    let lines = page == File
-        && selected.is_some_and(|s| {
-            s.starts_with('L') && s.as_bytes().get(1).is_some_and(u8::is_ascii_digit)
-        });
-    if lines {
-        Lines::parse(selected?)?;
-    }
-    let markdown = lines
+    let lines = if page == File
+        && let Some(s) = selected
+        && s.starts_with('L')
+        && s.as_bytes().get(1).is_some_and(u8::is_ascii_digit)
+    {
+        Some(Lines::parse(s)?)
+    } else {
+        None
+    };
+    let markdown = lines.is_some()
         && suffix
             .rsplit_once('.')
             .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("md"));
@@ -197,7 +199,7 @@ pub(super) fn link(
         let diff = matches!(page, Files | Commit | Compare)
             && s.starts_with("diff-")
             && handle(s, 100, "-");
-        if comment || diff || lines {
+        if comment || diff || lines.is_some() {
             if comment || diff {
                 target.push('#');
                 target.push_str(s);
@@ -219,6 +221,7 @@ pub(super) fn link(
         share_path,
         languages: Vec::new(),
         file: (page == File).then_some(super::FileKind::Page),
+        lines,
         media_index: None,
         start_seconds: None,
     })
@@ -238,11 +241,12 @@ pub(super) fn gist(parts: &[&str], params: &str, fragment: Option<&str>) -> Opti
     let mut original = format!("https://gist.github.com/{base}");
     let mut target = base.clone();
     let mut share_path = format!("/gist/{base}");
+    let mut lines = None;
     if let Some(s) =
         selection(params, fragment).filter(|s| s.starts_with("file-") && handle(s, 256, "-_."))
     {
         let file = if let Some((slug, _)) = s.split_once("-L") {
-            Lines::parse(&s[slug.len() + 1..])?;
+            lines = Some(Lines::parse(&s[slug.len() + 1..])?);
             slug
         } else {
             s
@@ -260,6 +264,7 @@ pub(super) fn gist(parts: &[&str], params: &str, fragment: Option<&str>) -> Opti
         share_path,
         languages: Vec::new(),
         file: None,
+        lines,
         media_index: None,
         start_seconds: None,
     })

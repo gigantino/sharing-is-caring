@@ -3,12 +3,14 @@ pub mod github;
 mod github_tests;
 mod huggingface;
 mod shared;
-pub use github::GitHub;
+pub use github::{GitHub, Lines};
 pub use huggingface::Hub;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 pub use shared::Share;
 
 pub const LINK_LIMIT: usize = 4096;
+/// Maximum number of distinct translation targets in one share link.
+pub const MAX_LANGUAGES: usize = 2;
 
 #[cfg(feature = "browser")]
 #[wasm_bindgen::prelude::wasm_bindgen]
@@ -100,11 +102,18 @@ pub struct Link {
     pub share_path: String,
     /// Like a line selection, this belongs to the link and leaves the post cache key unchanged.
     pub file: Option<FileKind>,
+    /// A parsed line range on a file page or a named file in a gist.
+    pub lines: Option<Lines>,
     pub media_index: Option<usize>,
     pub start_seconds: Option<u32>,
 }
 
 impl Link {
+    /// A gist can display an existing selection but needs a filename to edit it.
+    pub fn can_select_lines(&self) -> bool {
+        self.file == Some(FileKind::Page)
+    }
+
     /// YouTube bounces phone browsers from www to m, and desktops back to www.
     /// Only choose a host for the click. Embeds always use the standard player.
     pub fn into_destination(self, user_agent: &str) -> String {
@@ -147,9 +156,13 @@ impl Link {
             && let Some(languages) = targets(prefix)
         {
             let mut link = Self::source(&input[1 + prefix.len()..])?;
-            link.share_path
-                .insert_str(0, &format!("/{}", prefix.to_ascii_lowercase()));
-            link.languages = languages;
+            // Older clients could attach targets to repository pages. Keep the
+            // destination working without minting aliases for untranslated previews.
+            if link.post.can_translate() {
+                link.share_path
+                    .insert_str(0, &format!("/{}", prefix.to_ascii_lowercase()));
+                link.languages = languages;
+            }
             return Some(link);
         }
         Self::source(input)
@@ -321,6 +334,7 @@ impl Link {
         Some(Self {
             languages: Vec::new(),
             file: None,
+            lines: None,
             post: Post::X(id.into()),
             original,
             share_path,
@@ -356,6 +370,7 @@ impl Link {
         Some(Self {
             languages: Vec::new(),
             file: None,
+            lines: None,
             post: Post::Instagram(code.into()),
             original,
             share_path,
@@ -389,6 +404,7 @@ impl Link {
         Some(Self {
             languages: Vec::new(),
             file: None,
+            lines: None,
             post: Post::YouTube(id),
             original,
             share_path,
@@ -414,6 +430,7 @@ impl Link {
         Some(Self {
             languages: Vec::new(),
             file: None,
+            lines: None,
             post: Post::Bluesky {
                 actor,
                 key: key.to_string(),
@@ -433,13 +450,15 @@ fn reserved_path(user: &str) -> bool {
 }
 
 fn targets(prefix: &str) -> Option<Vec<Language>> {
-    let mut parts = prefix.split(',');
-    let first = Language::parse(parts.next()?)?;
-    let Some(other) = parts.next() else {
-        return Some(vec![first]);
-    };
-    let second = Language::parse(other)?;
-    (first != second && parts.next().is_none()).then(|| vec![first, second])
+    let mut languages = Vec::with_capacity(MAX_LANGUAGES);
+    for code in prefix.split(',') {
+        let language = Language::parse(code)?;
+        if languages.len() == MAX_LANGUAGES || languages.contains(&language) {
+            return None;
+        }
+        languages.push(language);
+    }
+    Some(languages)
 }
 
 fn query(params: &str, key: &str) -> Option<String> {
@@ -525,6 +544,26 @@ mod tests {
     }
 
     #[test]
+    fn repository_links_accept_old_language_prefixes_without_copying_them() {
+        for path in [
+            "/gh/o/r",
+            "/gh/o/r/b/main/a.rs?L2-L4",
+            "/hf/org/r",
+            "/hf/datasets/org/data",
+        ] {
+            let plain = Link::parse(path).unwrap();
+            let prefixed = Link::parse(&format!("/sv,de{path}")).unwrap();
+            assert!(prefixed.languages.is_empty(), "{path}");
+            assert_eq!(prefixed.share_path, plain.share_path);
+            assert_eq!(prefixed.original, plain.original);
+            assert_eq!(prefixed.post, plain.post);
+        }
+        let blog = Link::parse("/sv/hf/blog/smolagents").unwrap();
+        assert_eq!(blog.languages, [Language::parse("sv").unwrap()]);
+        assert_eq!(blog.share_path, "/sv/hf/blog/smolagents");
+    }
+
+    #[test]
     fn preview_controls_follow_the_parsed_destination() {
         use FileKind::*;
         for (input, file, translate) in [
@@ -553,6 +592,36 @@ mod tests {
                 assert_eq!(link.post.can_translate(), translate, "{input}");
             }
         }
+    }
+
+    #[test]
+    fn clients_can_read_lines_and_limits_without_reparsing_the_destination() {
+        let selection = Some(Lines { first: 3, last: 8 });
+        for url in [
+            "github.com/o/r/blob/main/a.rs#L3C5-L8C2",
+            "hf.co/o/r/blob/main/a.rs#L3-L8",
+            "gist.github.com/user/abcde#file-main-rs-L3-L8",
+        ] {
+            let link = Link::parse(url).unwrap();
+            assert_eq!(link.lines, selection);
+            assert_eq!(link.can_select_lines(), !url.starts_with("gist."));
+            assert_eq!(Link::parse(&link.share_path).unwrap().lines, selection);
+        }
+        for url in [
+            "hf.co/o/r/resolve/main/file#L3-L8",
+            "hf.co/o/r/raw/main/file#L3-L8",
+        ] {
+            let link = Link::parse(url).unwrap();
+            assert_eq!(link.lines, None);
+            assert!(!link.can_select_lines());
+        }
+        let targets = Language::all()
+            .take(MAX_LANGUAGES + 1)
+            .map(|l| l.code)
+            .collect::<Vec<_>>();
+        let supported = targets[..MAX_LANGUAGES].join(",");
+        assert!(Link::parse(&format!("/{supported}/x/jack/20")).is_some());
+        assert!(Link::parse(&format!("/{}/x/jack/20", targets.join(","))).is_none());
     }
 
     #[test]

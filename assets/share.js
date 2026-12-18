@@ -13,7 +13,7 @@ export function repositoryInput(raw, origin) {
   let path = raw.trim()
   if (path.startsWith(origin + '/')) path = path.slice(origin.length)
   path = path.replace(prefix, '/').replace(/^\/?(?:https?:\/\/)?/i, '')
-  const hub = /^(?:hf|(?:www\.)?(?:huggingface|hf)\.co)\/(?!posts\/)/i.test(path)
+  const hub = /^(?:hf|(?:www\.)?(?:huggingface|hf)\.co)\/(?!(?:posts|blog)\/)/i.test(path)
   if (!hub && !/^(?:gh|gist|(?:www\.|gist\.)?github\.com|raw\.githubusercontent\.com)\//i.test(path)) return
   const file = hub ? /\/blob\/[^/]+\/[^?#]+/i.test(path) : /^(?:raw\.githubusercontent\.com\/|(?:gh|(?:www\.)?github\.com)\/[^/]+\/[^/]+\/(?:b|blob|raw)\/)/i.test(path)
   const [, from, to] = path.match(/[?#&]L(\d+)(?:C\d+)?(?:-L(\d+)(?:C\d+)?)?(?:&|$)/) ?? []

@@ -153,12 +153,16 @@ pub(super) fn link(parts: &[&str], params: &str, fragment: Option<&str>) -> Opti
     let anchor = fragment
         .or_else(|| params.split('&').find(|p| Lines::parse(p).is_some()))
         .or(section.as_deref());
+    let mut lines = None;
     if let Some(anchor) = anchor.filter(|a| handle(a, 200, "_-.")) {
         original.push('#');
         original.push_str(anchor);
         share_path.push(if search.is_empty() { '?' } else { '&' });
-        if Lines::parse(anchor).is_none() {
+        let range = Lines::parse(anchor);
+        if range.is_none() {
             share_path.push_str("section=");
+        } else if file == Some(super::FileKind::Page) {
+            lines = range;
         }
         share_path.push_str(anchor);
     }
@@ -168,6 +172,7 @@ pub(super) fn link(parts: &[&str], params: &str, fragment: Option<&str>) -> Opti
         share_path,
         languages: Vec::new(),
         file,
+        lines,
         media_index: None,
         start_seconds: None,
     })

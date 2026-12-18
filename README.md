@@ -56,7 +56,7 @@ The response is `/jNQXAC9IVRw?t=5`. Prepend `https://sharing.sh` to get the full
 
 Rust apps can bundle [sharing-links](links) and call `Link::parse` locally. For example, `Link::parse("github.com/o/r/blob/main/a.rs#L2")` gives the share path `/gh/o/r/b/main/a.rs?L2`. The parser makes no network requests.
 
-Use `link.file == Some(FileKind::Page)` to show a line selector. Sharing links for raw GitHub files open the rendered page. Hugging Face raw files and downloads keep their original destination. When `link.post.can_translate()` is true, offer the targets from `Language::all()`. The server decides whether the preview contains text to translate when someone requests it.
+Use `link.can_select_lines()` to show a line selector and `link.lines` to read the selected range. Sharing links for raw GitHub files open the rendered page. Hugging Face raw files and downloads keep their original destination. When `link.post.can_translate()` is true, offer up to `MAX_LANGUAGES` targets from `Language::all()`. The server decides whether the preview contains text to translate when someone requests it.
 
 ## Self-hosting
 
