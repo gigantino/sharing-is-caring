@@ -1581,6 +1581,36 @@ test('Hugging Face URLs shorten locally and /hf/ is never a translation prefix',
   assert.equal(await shareLink('https://huggingface.co/spaces/org/Test_App', origin), origin + '/hf/spaces/org/Test_App')
 })
 
+test('Hub line controls use the repository action, never a path component', async t => {
+  serveBrowserParser(t)
+  const { repositoryInput, shareLink } = await import('../assets/share.js')
+  const origin = 'https://sharing.sh'
+  for (const repo of ['o/r', 'spaces/o/r', 'datasets/o/r', 'datasets/o/blob']) {
+    for (const action of ['raw', 'resolve', 'tree', 'blob']) {
+      const path = '/' + repo + '/' + action + '/main/blob/foo/bar'
+      const url = 'https://huggingface.co:443' + path
+      const short = origin + '/hf' + path
+      assert.equal(await shareLink(url, origin), short)
+      for (const link of [url, short]) assert.equal(repositoryInput(link, origin).file, action === 'blob', link)
+    }
+  }
+})
+
+test('Hub host names ignore case but owners named Blog or Posts are repositories', async t => {
+  serveBrowserParser(t)
+  const { repositoryInput, shareLink } = await import('../assets/share.js')
+  const origin = 'https://sharing.sh'
+  for (const owner of ['Blog', 'Posts']) {
+    const path = '/' + owner + '/model/blob/main/a.rs'
+    const url = 'https://HuggingFace.co' + path
+    const short = origin + '/hf' + path
+    assert.equal(await shareLink(url, origin), short)
+    for (const link of [url, short]) assert.equal(repositoryInput(link, origin)?.file, true, link)
+  }
+  assert.equal(repositoryInput('https://HF.co/blog/owner/post', origin), undefined)
+  assert.equal(repositoryInput('https://HF.co/posts/owner/123', origin), undefined)
+})
+
 test('Hub clicks skip all upstream work and one model lookup covers files, Slack and the PNG', async t => {
   const calls = []
   const request = worker(t, req => {

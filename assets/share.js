@@ -15,9 +15,18 @@ export function repositoryInput(raw, origin) {
   path = path.replace(prefix, '/').replace(/^\//, '')
   const port = /^http:\/\//i.test(path) ? /^([^/:]+):80\// : /^([^/:]+):443\//
   path = path.replace(/^https?:\/\//i, '').replace(port, '$1/')
-  const hub = /^(?:hf|(?:www\.)?(?:huggingface|hf)\.co)\/(?!(?:posts|blog)\/)/i.test(path)
-  if (!hub && !/^(?:gh|gist|(?:www\.|gist\.)?github\.com|raw\.githubusercontent\.com)\//i.test(path)) return
-  const file = hub ? /\/blob\/[^/]+\/[^?#]+/i.test(path) : /^(?:raw\.githubusercontent\.com\/|(?:gh|(?:www\.)?github\.com)\/[^/]+\/[^/]+\/(?:b|blob|raw)\/)/i.test(path)
+  const [host, ...parts] = path.split(/[?#]/, 1)[0].split('/')
+  let file
+  if (/^(?:hf|(?:www\.)?(?:huggingface|hf)\.co)$/i.test(host)) {
+    // Hub hosts ignore case. Reserved routes, owner names and actions don't.
+    const [kind] = parts
+    if (kind === 'posts' || kind === 'blog') return
+    const action = kind === 'datasets' || kind === 'spaces' ? 3 : 2
+    file = parts[action] === 'blob' && !!parts[action + 1] && !!parts[action + 2]
+  } else {
+    if (!/^(?:gh|gist|(?:www\.|gist\.)?github\.com|raw\.githubusercontent\.com)$/i.test(host)) return
+    file = /^(?:raw\.githubusercontent\.com\/|(?:gh|(?:www\.)?github\.com)\/[^/]+\/[^/]+\/(?:b|blob|raw)\/)/i.test(path)
+  }
   const [, from, to] = path.match(/[?#&]L(\d+)(?:C\d+)?(?:-L(\d+)(?:C\d+)?)?(?:&|$)/) ?? []
   return { file, from, to }
 }

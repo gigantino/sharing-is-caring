@@ -201,7 +201,7 @@
     </a>
   </main>
   <script type="module">
-    import { repositoryInput, linkLanguages, registerShareTool, selectLines, shareLink } from '/share.js?v=7'
+    import { repositoryInput, linkLanguages, registerShareTool, selectLines, shareLink } from '/share.js?v=8'
 
     const field = document.querySelector('input')
     const status = document.querySelector('output')
@@ -295,12 +295,11 @@
       const repository = repositoryInput(field.value, location.origin)
       translate.hidden = !!repository
       lines.hidden = !repository?.file
+      // Only a prefix on this input can carry a translation choice across edits.
+      selectLanguages(repository ? [] : linkLanguages(field.value, location.origin))
       if (repository) {
-        selectLanguages([])
         const { from, to } = repository
         lines.querySelector('span').textContent = !from ? 'Choose lines' : to ? 'Lines ' + from + '–' + to : 'Line ' + from
-      } else if (field.value.trim().startsWith(location.origin + '/')) {
-        selectLanguages(linkLanguages(field.value, location.origin))
       }
     }
     lines.onclick = () => {
