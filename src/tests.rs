@@ -33,6 +33,14 @@ async fn body(response: Response) -> String {
     String::from_utf8(data.to_vec()).unwrap()
 }
 
+async fn bot_page(app: &Arc<App>, path: &str, agent: &str) -> String {
+    let response = get_path(app, path, agent).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::VARY], "User-Agent");
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    body(response).await
+}
+
 #[tokio::test]
 async fn people_skip_lookups_and_bots_get_shared_metadata() {
     let app = Arc::new(App::new(None));
@@ -63,11 +71,7 @@ async fn people_skip_lookups_and_bots_get_shared_metadata() {
         ("/i/web/status/20", "TelegramBot"),
         ("/x/20", "Discordbot/2.0"),
     ] {
-        let response = get_path(&app, path, ua).await;
-        assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(response.headers()[header::VARY], "User-Agent");
-        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
-        let text = body(response).await;
+        let text = bot_page(&app, path, ua).await;
         assert_eq!(
             text.contains("discord:component-embed"),
             ua.contains("Discordbot")
@@ -94,9 +98,7 @@ async fn prefix_accepts_the_unedited_query_and_keeps_it_out_of_previews() {
     ] {
         let click = get_path(&app, &path, "Mozilla/5.0").await;
         assert_eq!(click.headers()[header::LOCATION], target);
-        let card = get_path(&app, &path, "Discordbot/2.0").await;
-        assert_eq!(card.status(), StatusCode::OK);
-        let html = body(card).await;
+        let html = bot_page(&app, &path, "Discordbot/2.0").await;
         assert!(html.contains(&target));
         assert!(!html.contains("tracking"));
         assert!(!html.contains("s=19"));
@@ -256,11 +258,7 @@ async fn discord_youtube_previews_use_the_player_at_the_requested_time() {
         "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)",
         "Slackbot",
     ] {
-        let response = get_path(&app, path, ua).await;
-        assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(response.headers()[header::VARY], "User-Agent");
-        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
-        let html = body(response).await;
+        let html = bot_page(&app, path, ua).await;
         assert!(html.contains(
             r#"property="og:video:url" content="https://www.youtube.com/embed/jNQXAC9IVRw?start=5""#
         ));
@@ -287,9 +285,25 @@ async fn homepage_keeps_agent_links_in_the_head() {
     assert!(content.contains("github.com/notes-supply/sharing-is-caring"));
 }
 
+fn github_source(repo: &str, context: &str, title: &str, text: &str) -> Arc<Preview> {
+    use providers::github::{Code, Details};
+    Arc::new(Preview {
+        title: title.into(),
+        github: Some(Box::new(Details {
+            repo: repo.into(),
+            context: context.into(),
+            code: Some(Code::Source {
+                text: text.into(),
+                total: Some(text.lines().count()),
+            }),
+            ..Details::default()
+        })),
+        ..Preview::default()
+    })
+}
+
 #[tokio::test]
 async fn github_clicks_skip_lookups_and_cache_by_source_revision() {
-    use providers::github::{Code, Details};
     let app = Arc::new(App::new(None));
     let path = "/github.com/org/repo/blob/dev/src%2Flib.rs?L2";
     let post = Link::parse(path).unwrap().post;
@@ -299,19 +313,7 @@ async fn github_clicks_skip_lookups_and_cache_by_source_revision() {
         "https://github.com/org/repo/blob/dev/src/lib.rs#L2"
     );
     assert!(!app.cache.contains_key(&post));
-    let preview = Arc::new(Preview {
-        title: "src/lib.rs".into(),
-        github: Some(Box::new(Details {
-            repo: "org/repo".into(),
-            context: "dev".into(),
-            code: Some(Code::Source {
-                text: "first\nsecond\n".into(),
-                total: Some(2),
-            }),
-            ..Details::default()
-        })),
-        ..Preview::default()
-    });
+    let preview = github_source("org/repo", "dev", "src/lib.rs", "first\nsecond\n");
     let pinned = Link::parse(&format!("/gh/org/repo/b/{}/src/lib.rs", "a".repeat(40))).unwrap();
     assert_eq!(preview_ttl(&pinned.post, Some(&preview)), 3600);
     assert_eq!(preview_ttl(&pinned.post, None), 15);
@@ -321,7 +323,7 @@ async fn github_clicks_skip_lookups_and_cache_by_source_revision() {
         (path, "second", "first"),
         ("/gh/org/repo/b/dev/src/lib.rs?L1", "first", "second"),
     ] {
-        let html = body(get_path(&app, path, "Discordbot").await).await;
+        let html = bot_page(&app, path, "Discordbot").await;
         assert!(html.contains(expected));
         assert!(!html.contains(other));
     }
@@ -329,28 +331,16 @@ async fn github_clicks_skip_lookups_and_cache_by_source_revision() {
 
 #[tokio::test]
 async fn github_images_use_the_configured_origin_and_have_a_separate_bounded_cache() {
-    use providers::github::{Code, Details};
     let app = Arc::new(App::new(Some("https://share.example".into())));
     let file = "/gh/org/project/b/main/file.rs";
     let key = Link::parse(file).unwrap().post;
-    app.cache
-        .insert(
-            key.clone(),
-            Some(Arc::new(Preview {
-                title: "file.rs".into(),
-                github: Some(Box::new(Details {
-                    repo: "org/project".into(),
-                    context: "main".into(),
-                    code: Some(Code::Source {
-                        text: "fn hello() {\n    println!(\"hello\");\n}".into(),
-                        total: Some(3),
-                    }),
-                    ..Details::default()
-                })),
-                ..Preview::default()
-            })),
-        )
-        .await;
+    let preview = github_source(
+        "org/project",
+        "main",
+        "file.rs",
+        "fn hello() {\n    println!(\"hello\");\n}",
+    );
+    app.cache.insert(key.clone(), Some(preview)).await;
     let selection = format!("{file}?L2");
     let path = format!("/card/v4/discord{file}.png?L2");
     let full = format!("/card/v4{file}.png?L2");
@@ -359,7 +349,7 @@ async fn github_images_use_the_configured_origin_and_have_a_separate_bounded_cac
         ("Slackbot-LinkExpanding", &full),
         ("Twitterbot", &full),
     ] {
-        let html = body(get_path(&app, &selection, agent).await).await;
+        let html = bot_page(&app, &selection, agent).await;
         assert!(html.contains(&format!(
             "property=\"og:image\" content=\"https://share.example{path}\""
         )));

@@ -12,8 +12,6 @@ pub(in super::super) struct Cover<'a> {
     lines: Vec<String>,
 }
 
-// Discord and the renderer make the same choice. Leave links, unsupported
-// scripts and long descriptions in chat text instead of cutting them off.
 pub(in super::super) fn cover<'a>(post: &'a Preview, details: &Details) -> Option<Cover<'a>> {
     let (owner, name) = post.title.split_once('/')?;
     let body = sans(37, LIGHT);
@@ -120,7 +118,6 @@ fn distribution(c: &mut Canvas, items: &[Language], y: i32) {
         c.rect(x, y - 10, end - x - gap, 20, ink);
         x = end;
     }
-    // Clip only the outside corners, so even narrow slices remain visible.
     for dy in 0..10 {
         let inset = 10 - (100. - (dy as f32 + 0.5).powi(2)).sqrt().round() as i32;
         for row in [y + dy, y - 1 - dy] {
@@ -174,7 +171,6 @@ mod tests {
         let mut reader = png::Decoder::new(Cursor::new(png)).read_info().unwrap();
         let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
         reader.next_frame(&mut pixels).unwrap();
-        // The leading language label shares this row with the strip.
         let swatch = |&ink: &u8| {
             let i = usize::from(ink) * 3;
             reader.info().palette.as_ref().unwrap()[i..i + 3] == [0xde, 0xa5, 0x84]

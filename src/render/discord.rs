@@ -1,4 +1,4 @@
-use super::caption::{Captions, encoded_len, markdown};
+use super::caption::{Captions, json_content_len, markdown};
 use super::{Link, Media, Post, Preview, compact, counts_line, excerpt};
 use crate::providers::QuotedPost;
 use serde_json::{Value, json};
@@ -23,13 +23,13 @@ pub(super) fn component(
         .map(|q| gallery(link, &q.post.media, None))
         .unwrap_or_default();
     let quote_body = quoted.map(Captions::full).unwrap_or_default();
-    let quote_size = encoded_len(&quote_body);
+    let quote_size = json_content_len(&quote_body);
     let quote_truncated = quoted.is_some_and(|c| c.truncated);
     let truncated = caption.truncated || quote_truncated;
     let stats = counts_line(&link.post, &preview.counts, compact);
     let body = caption.full();
     let full = body.as_ref();
-    let full_size = encoded_len(full) + quote_size;
+    let full_size = json_content_len(full) + quote_size;
     let mut compact_alt = false;
 
     loop {
@@ -72,13 +72,11 @@ pub(super) fn component(
             avatar = None;
             continue;
         }
-        // A short redirect can save hundreds of bytes on a single Instagram CDN URL.
         if !short_urls && origin.is_some() && matches!(link.post, Post::Instagram(_)) {
             short_urls = true;
             items = gallery(link, media, origin);
             continue;
         }
-        // Keep useful alt text even for a long caption and a full gallery.
         if !compact_alt
             && items
                 .iter()
@@ -97,7 +95,7 @@ pub(super) fn component(
             .iter()
             .chain(&quoted_items)
             .filter_map(|item| item["description"].as_str())
-            .map(|s| encoded_len(s) + ",\"description\":\"\"".len())
+            .map(|s| json_content_len(s) + ",\"description\":\"\"".len())
             .sum();
         if alt_bytes > 0 && (available < 512 || full_size <= available + alt_bytes) {
             for item in items.iter_mut().chain(&mut quoted_items) {
@@ -105,14 +103,13 @@ pub(super) fn component(
             }
             continue;
         }
-        // Give each post half the remaining space and pass unused space to the longer one.
         let reserved = if quote_truncated {
-            available / 2 // Leave room for the link to the full quoted note.
+            available / 2
         } else {
             quote_size.min(available / 2)
         };
         if let Some(text) = caption.fit(available - reserved, &link.original) {
-            let rest = available.saturating_sub(encoded_len(&text));
+            let rest = available.saturating_sub(json_content_len(&text));
             let inner = match (quoted, quote) {
                 (Some(c), Some(q)) => c.fit(rest, &q.url),
                 _ => Some(String::new()),
@@ -135,7 +132,6 @@ pub(super) fn component(
 }
 
 pub(super) fn container(parts: Vec<Value>, accent: u32) -> String {
-    // Move the tree into the envelope instead of serializing it through json! again.
     let mut payload = json!({"component":{"type":17, "accent_color":accent}});
     payload["component"]["components"] = Value::Array(parts);
     payload.to_string().replace('<', "\\u003c")
@@ -169,7 +165,6 @@ fn byline(link: &Link, preview: &Preview, avatar: Option<&str>, text: Option<&st
         parts.push(display(content.into()));
     }
     if let Some(url) = avatar {
-        // Long text posts need the full width below the author.
         let count = if preview.text.len() > 150 {
             1
         } else {

@@ -28,8 +28,6 @@ pub(super) fn wrap(text: &str, style: Style, width: i32, max: usize) -> Vec<Stri
     if !line.is_empty() {
         lines.push(line);
     }
-    // Balance neighbouring lines without shrinking the text or leaving
-    // a single short word on the last line. Measure each moved word once.
     if lines.len() > 1 && !lines.last().unwrap().ends_with('…') {
         let space = style.width(" ");
         for i in (1..lines.len()).rev() {
@@ -91,8 +89,6 @@ fn badge(kind: GitHub, details: &Details, anchor: &str, title: &str) -> (Icon, &
     }
 }
 
-// Keep the full width for long titles, branch names and bios. Artwork is
-// optional and never replaces or obscures text.
 fn illustrate(
     c: &mut Canvas,
     kind: GitHub,

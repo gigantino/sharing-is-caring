@@ -216,14 +216,9 @@ pub(super) fn link(
         }
     }
     Some(Link {
-        post: Post::GitHub(page, target),
-        original,
-        share_path,
-        languages: Vec::new(),
         file: (page == File).then_some(super::FileKind::Page),
         lines,
-        media_index: None,
-        start_seconds: None,
+        ..Link::new(Post::GitHub(page, target), original, share_path)
     })
 }
 
@@ -259,13 +254,7 @@ pub(super) fn gist(parts: &[&str], params: &str, fragment: Option<&str>) -> Opti
         share_path.push_str(s);
     }
     Some(Link {
-        original,
-        post: Post::GitHub(GitHub::Gist, target),
-        share_path,
-        languages: Vec::new(),
-        file: None,
         lines,
-        media_index: None,
-        start_seconds: None,
+        ..Link::new(Post::GitHub(GitHub::Gist, target), original, share_path)
     })
 }

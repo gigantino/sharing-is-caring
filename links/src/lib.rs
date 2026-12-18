@@ -114,6 +114,19 @@ pub struct Link {
 }
 
 impl Link {
+    fn new(post: Post, original: String, share_path: String) -> Self {
+        Self {
+            post,
+            original,
+            share_path,
+            languages: Vec::new(),
+            file: None,
+            lines: None,
+            media_index: None,
+            start_seconds: None,
+        }
+    }
+
     /// A gist can display an existing selection but needs a filename to edit it.
     pub fn can_select_lines(&self) -> bool {
         self.file == Some(FileKind::Page)
@@ -155,8 +168,6 @@ impl Link {
         {
             return None;
         }
-        // The language prefix belongs to the share link, never the source URL.
-        // Keep /sv/status/20 valid for an X account named "sv".
         if let Some((prefix, path)) = input.strip_prefix('/').and_then(|s| s.split_once('/'))
             && (prefix.len() == 2 || prefix.contains(','))
             && !matches!(prefix, "gh" | "hf")
@@ -166,8 +177,6 @@ impl Link {
         {
             let (prefix, source) = input.split_at(1 + prefix.len());
             let mut link = Self::source(source)?;
-            // Older clients could attach targets to repository pages. Keep the
-            // destination working without minting aliases for untranslated previews.
             if link.post.can_translate() {
                 link.share_path.insert_str(0, prefix);
                 link.share_path[..prefix.len()].make_ascii_lowercase();
@@ -185,8 +194,6 @@ impl Link {
             .split_once('#')
             .map_or((rest, None), |(p, f)| (p, Some(f)));
         let (path, params) = rest.split_once('?').unwrap_or((rest, ""));
-        // Keep the remaining repository file path in the last slot. Other
-        // platforms validate every component and reject embedded slashes.
         let mut parts = [""; 9];
         let mut len = 0;
         for part in path.trim_end_matches('/').splitn(parts.len(), '/') {
@@ -194,8 +201,6 @@ impl Link {
             len += 1;
         }
         let segments = &parts[..len];
-        // Every supported host is an ASCII literal. Match the entire authority,
-        // never a suffix, and construct the destination from validated fields.
         match segments {
             [scheme, "", host, tail @ ..] if scheme.eq_ignore_ascii_case("https:") => {
                 Self::platform(
@@ -226,7 +231,7 @@ impl Link {
             ["gh", path @ ..] => github::link(path, params, fragment, true),
             ["gist", path @ ..] => github::gist(path, params, fragment),
             ["x", id] => Self::x(&["status", id]),
-            ["x", user, id] if !reserved_path(user) => Self::x(&[user, "status", id]),
+            ["x", user, id] if !collides_with_domain_route(user) => Self::x(&[user, "status", id]),
             ["x", user, id, suffix] => {
                 let (kind, n) = suffix.split_at_checked(1)?;
                 let kind = match kind {
@@ -328,7 +333,9 @@ impl Link {
         let mut media_index = None;
         match rest {
             [] if user == "i" => share_path = format!("/x/{id}"),
-            [] if reserved_path(user) => share_path = format!("/x.com/{user}/status/{id}"),
+            [] if collides_with_domain_route(user) => {
+                share_path = format!("/x.com/{user}/status/{id}")
+            }
             [] => share_path = format!("/x/{user}/{id}"),
             [kind @ ("photo" | "video"), number] => {
                 let n = index(number, 4)?;
@@ -342,14 +349,8 @@ impl Link {
             _ => return None,
         };
         Some(Self {
-            languages: Vec::new(),
-            file: None,
-            lines: None,
-            post: Post::X(id.into()),
-            original,
-            share_path,
             media_index,
-            start_seconds: None,
+            ..Self::new(Post::X(id.into()), original, share_path)
         })
     }
 
@@ -378,14 +379,8 @@ impl Link {
             share_path.push_str(&format!("?i={n}"));
         }
         Some(Self {
-            languages: Vec::new(),
-            file: None,
-            lines: None,
-            post: Post::Instagram(code.into()),
-            original,
-            share_path,
             media_index,
-            start_seconds: None,
+            ..Self::new(Post::Instagram(code.into()), original, share_path)
         })
     }
 
@@ -412,14 +407,8 @@ impl Link {
             share_path.push_str(&format!("?t={t}"));
         }
         Some(Self {
-            languages: Vec::new(),
-            file: None,
-            lines: None,
-            post: Post::YouTube(id),
-            original,
-            share_path,
-            media_index: None,
             start_seconds,
+            ..Self::new(Post::YouTube(id), original, share_path)
         })
     }
 
@@ -437,25 +426,18 @@ impl Link {
         }
         let original = format!("https://bsky.app/profile/{actor}/post/{key}");
         let share_path = format!("/b/{actor}/{key}");
-        Some(Self {
-            languages: Vec::new(),
-            file: None,
-            lines: None,
-            post: Post::Bluesky {
+        Some(Self::new(
+            Post::Bluesky {
                 actor,
                 key: key.to_string(),
             },
             original,
             share_path,
-            media_index: None,
-            start_seconds: None,
-        })
+        ))
     }
 }
 
-// /x/status/20 already means the X account "x", and /x/p/20 is an
-// Instagram permalink. Keep those existing replaced-domain URLs unambiguous.
-fn reserved_path(user: &str) -> bool {
+fn collides_with_domain_route(user: &str) -> bool {
     matches!(user, "status" | "statuses" | "p" | "tv" | "reel" | "reels")
 }
 
@@ -531,6 +513,14 @@ fn timestamp(s: &str) -> Option<u32> {
     } else {
         total.checked_add(remaining.parse().ok()?)
     }
+}
+
+#[cfg(test)]
+fn fixture<const N: usize>(row: &str) -> [&str; N] {
+    let mut fields = row.split('|').map(str::trim);
+    let values = std::array::from_fn(|_| fields.next().unwrap());
+    assert!(fields.next().is_none(), "{row}");
+    values
 }
 
 #[cfg(test)]
@@ -636,18 +626,14 @@ mod tests {
 
     #[test]
     fn translation_only_changes_the_share_path() {
-        for (input, short) in [
-            ("/sv,es/x.com/jack/status/20?s=19", "/sv,es/x/jack/20"),
-            (
-                "/SV/https://youtu.be/jNQXAC9IVRw?si=a&t=5",
-                "/sv/jNQXAC9IVRw?t=5",
-            ),
-            ("/en/instagram.com/p/abc/?img_index=2", "/en/p/abc?i=2"),
-            (
-                "/ja,fr/bsky.app/profile/a.test/post/key",
-                "/ja,fr/b/a.test/key",
-            ),
-        ] {
+        for [input, short] in [
+            "/sv,es/x.com/jack/status/20?s=19 | /sv,es/x/jack/20",
+            "/SV/https://youtu.be/jNQXAC9IVRw?si=a&t=5 | /sv/jNQXAC9IVRw?t=5",
+            "/en/instagram.com/p/abc/?img_index=2 | /en/p/abc?i=2",
+            "/ja,fr/bsky.app/profile/a.test/post/key | /ja,fr/b/a.test/key",
+        ]
+        .map(crate::fixture)
+        {
             let translated = Link::parse(input).unwrap();
             assert_eq!(translated.share_path, short);
             let again = Link::parse(short).unwrap();
@@ -672,51 +658,23 @@ mod tests {
 
     #[test]
     fn canonical_links_round_trip() {
-        for (input, expected) in [
-            (
-                "https://mobile.twitter.com/jack/status/20?s=20",
-                "x.com/jack/status/20",
-            ),
-            (
-                "HTTPS://WWW.X.COM:443/jack/status/20?s=19",
-                "x.com/jack/status/20",
-            ),
-            ("/http://X.COM:80/jack/status/20", "x.com/jack/status/20"),
-            ("/i/web/status/20", "x.com/i/status/20"),
-            ("/https://x.com/jack/status/20", "x.com/jack/status/20"),
-            (
-                "/jNQXAC9IVRw?t=5",
-                "www.youtube.com/watch?v=jNQXAC9IVRw&t=5s",
-            ),
-            (
-                "fixvx.com/jack/status/20/photo/2",
-                "x.com/jack/status/20/photo/2",
-            ),
-            (
-                "www.instagram.com/name/reels/abc-_/?igsh=x",
-                "www.instagram.com/reel/abc-_/",
-            ),
-            (
-                "/p/abc/?img_index=2&igsh=abc",
-                "www.instagram.com/p/abc/?img_index=2",
-            ),
-            (
-                "/watch?v=jNQXAC9IVRw&si=1&t=1m2s",
-                "www.youtube.com/watch?v=jNQXAC9IVRw&t=62s",
-            ),
-            (
-                "https://youtu.be/jNQXAC9IVRw#t=23",
-                "www.youtube.com/watch?v=jNQXAC9IVRw&t=23s",
-            ),
-            (
-                "m.youtube.com/shorts/jNQXAC9IVRw?start=1h2m",
-                "www.youtube.com/watch?v=jNQXAC9IVRw&t=3720s",
-            ),
-            (
-                "/profile/BSky.app/post/abc",
-                "bsky.app/profile/bsky.app/post/abc",
-            ),
-        ] {
+        for [input, expected] in [
+            "https://mobile.twitter.com/jack/status/20?s=20 | x.com/jack/status/20",
+            "HTTPS://WWW.X.COM:443/jack/status/20?s=19 | x.com/jack/status/20",
+            "/http://X.COM:80/jack/status/20 | x.com/jack/status/20",
+            "/i/web/status/20 | x.com/i/status/20",
+            "/https://x.com/jack/status/20 | x.com/jack/status/20",
+            "/jNQXAC9IVRw?t=5 | www.youtube.com/watch?v=jNQXAC9IVRw&t=5s",
+            "fixvx.com/jack/status/20/photo/2 | x.com/jack/status/20/photo/2",
+            "www.instagram.com/name/reels/abc-_/?igsh=x | www.instagram.com/reel/abc-_/",
+            "/p/abc/?img_index=2&igsh=abc | www.instagram.com/p/abc/?img_index=2",
+            "/watch?v=jNQXAC9IVRw&si=1&t=1m2s | www.youtube.com/watch?v=jNQXAC9IVRw&t=62s",
+            "https://youtu.be/jNQXAC9IVRw#t=23 | www.youtube.com/watch?v=jNQXAC9IVRw&t=23s",
+            "m.youtube.com/shorts/jNQXAC9IVRw?start=1h2m | www.youtube.com/watch?v=jNQXAC9IVRw&t=3720s",
+            "/profile/BSky.app/post/abc | bsky.app/profile/bsky.app/post/abc",
+        ]
+        .map(crate::fixture)
+        {
             let link = Link::parse(input).unwrap();
             assert_eq!(link.original, format!("https://{expected}"));
             let parsed = Link::parse(&link.share_path).unwrap();
@@ -729,62 +687,28 @@ mod tests {
 
     #[test]
     fn compact_paths_keep_the_post_and_selected_media() {
-        for (input, short, target) in [
-            ("x.com/jack/status/20", "/x/jack/20", "x.com/jack/status/20"),
-            (
-                "https://x.com/jack/status/20/photo/4",
-                "/x/jack/20/p4",
-                "x.com/jack/status/20/photo/4",
-            ),
-            ("x.com/i/status/20", "/x/20", "x.com/i/status/20"),
-            (
-                "fixvx.com/FishAudio/status/2132520998893129946?s=19",
-                "/x/FishAudio/2132520998893129946",
-                "x.com/FishAudio/status/2132520998893129946",
-            ),
-            ("/x/status/20", "/x/x/20", "x.com/x/status/20"),
-            (
-                "x.com/status/status/20",
-                "/x.com/status/status/20",
-                "x.com/status/status/20",
-            ),
-            ("/x/p/20", "/p/20", "www.instagram.com/p/20/"),
-            (
-                "x.com/p/status/20",
-                "/x.com/p/status/20",
-                "x.com/p/status/20",
-            ),
-            (
-                "x.com/name/status/123/photo/2",
-                "/x/name/123/p2",
-                "x.com/name/status/123/photo/2",
-            ),
-            (
-                "x.com/name/status/123/video/1",
-                "/x/name/123/v1",
-                "x.com/name/status/123/video/1",
-            ),
-            (
-                "instagram.com/reel/abc/",
-                "/r/abc",
-                "www.instagram.com/reel/abc/",
-            ),
-            (
-                "instagram.com/p/abc/?img_index=2",
-                "/p/abc?i=2",
-                "www.instagram.com/p/abc/?img_index=2",
-            ),
-            (
-                "youtube.com/shorts/jNQXAC9IVRw?t=1m5s",
-                "/jNQXAC9IVRw?t=65",
-                "www.youtube.com/watch?v=jNQXAC9IVRw&t=65s",
-            ),
-            (
-                "bsky.app/profile/bsky.app/post/abc",
-                "/b/bsky.app/abc",
-                "bsky.app/profile/bsky.app/post/abc",
-            ),
-        ] {
+        for [input, short, target] in [
+            "x.com/jack/status/20 | /x/jack/20 | x.com/jack/status/20",
+            "https://x.com/jack/status/20/photo/4 | /x/jack/20/p4 | x.com/jack/status/20/photo/4",
+            "x.com/i/status/20 | /x/20 | x.com/i/status/20",
+            "fixvx.com/FishAudio/status/2132520998893129946?s=19
+             | /x/FishAudio/2132520998893129946
+             | x.com/FishAudio/status/2132520998893129946",
+            "/x/status/20 | /x/x/20 | x.com/x/status/20",
+            "x.com/status/status/20 | /x.com/status/status/20 | x.com/status/status/20",
+            "/x/p/20 | /p/20 | www.instagram.com/p/20/",
+            "x.com/p/status/20 | /x.com/p/status/20 | x.com/p/status/20",
+            "x.com/name/status/123/photo/2 | /x/name/123/p2 | x.com/name/status/123/photo/2",
+            "x.com/name/status/123/video/1 | /x/name/123/v1 | x.com/name/status/123/video/1",
+            "instagram.com/reel/abc/ | /r/abc | www.instagram.com/reel/abc/",
+            "instagram.com/p/abc/?img_index=2 | /p/abc?i=2 | www.instagram.com/p/abc/?img_index=2",
+            "youtube.com/shorts/jNQXAC9IVRw?t=1m5s
+             | /jNQXAC9IVRw?t=65
+             | www.youtube.com/watch?v=jNQXAC9IVRw&t=65s",
+            "bsky.app/profile/bsky.app/post/abc | /b/bsky.app/abc | bsky.app/profile/bsky.app/post/abc",
+        ]
+        .map(crate::fixture)
+        {
             let from = Link::parse(input).unwrap();
             let to = Link::parse(short).unwrap();
             assert_eq!(from.share_path, short);

@@ -97,8 +97,6 @@ pub(super) async fn avatar(client: &Client, url: Url) -> Result<Vec<u8>> {
     request(client, url, 750, Read::Full(32 * 1024)).await
 }
 
-// With one result per page, the last page number is the count. If there's
-// no next page, distinguish an empty list from a singleton with a short read.
 pub(super) async fn github_count(client: &Client, mut url: Url) -> Result<u64> {
     url.query_pairs_mut().append_pair("per_page", "1");
     let (body, count) = request_with_count(client, url, 1250, Read::FirstPage).await?;
@@ -144,11 +142,8 @@ impl Read {
         status == 301 || matches!(self, Self::Hub) && matches!(status, 302 | 307 | 308)
     }
 
-    // Repository moves change only the owner/repo part. Follow at most once.
     fn moved(self, old: &Url, location: &str) -> Option<(Url, Self)> {
         if matches!(self, Self::Hub) {
-            // Legacy Hub aliases (e.g. gpt2) point to a namespaced repo.
-            // Rebuild the request on the original origin with our field list.
             let prefix = match old.path().split('/').nth(2)? {
                 "models" => "/api/models/",
                 "datasets" => "/api/datasets/",

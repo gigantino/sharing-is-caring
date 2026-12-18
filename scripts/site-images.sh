@@ -1,5 +1,4 @@
 #!/bin/sh
-# Regenerate the site artwork with librsvg and Adwaita Sans.
 set -eu
 cd "$(dirname "$0")/../assets"
 

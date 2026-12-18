@@ -1,4 +1,3 @@
-//! Highlight a bounded excerpt without shipping language grammars or executing code.
 use super::canvas::{BLUE, CYAN, GOLD, GREEN, GREY, Ink, LIGHT, PINK, PURPLE, WHITE};
 
 pub fn line(mut s: &str, syntax: &str) -> Vec<(char, Ink)> {

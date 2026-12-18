@@ -39,8 +39,6 @@ pub(super) fn theme(kind: GitHub, details: &Details, title: &str) -> u32 {
     }
 }
 
-// Prefer native chat text to a bitmap with missing glyphs. Do this before
-// advertising a card URL, without laying out or rasterising the image.
 pub(super) fn available(
     kind: GitHub,
     post: &Preview,

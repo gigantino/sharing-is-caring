@@ -21,26 +21,28 @@ fn gallery() -> Preview {
     }
 }
 
+fn between<'a>(html: &'a str, start: &str, end: &str) -> &'a str {
+    let (_, tail) = html.split_once(start).unwrap();
+    tail.split_once(end).unwrap().0
+}
+
 fn component_from(html: &str) -> Value {
-    let data = html
-        .split_once(r#"type="application/json">"#)
-        .unwrap()
-        .1
-        .split_once("</script>")
-        .unwrap()
-        .0;
+    let data = between(html, r#"type="application/json">"#, "</script>");
     assert!(data.len() <= 3000);
     assert!(!data.contains("Open on "));
     serde_json::from_str(data).unwrap()
 }
 
+fn parts(doc: &Value) -> &[Value] {
+    doc["component"]["components"].as_array().unwrap()
+}
+
+fn content(doc: &Value, index: usize) -> &str {
+    parts(doc)[index]["content"].as_str().unwrap()
+}
+
 fn gallery_items(doc: &Value) -> &Value {
-    &doc["component"]["components"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|part| part["type"] == 12)
-        .unwrap()["items"]
+    &parts(doc).iter().find(|part| part["type"] == 12).unwrap()["items"]
 }
 
 #[test]
@@ -87,13 +89,7 @@ fn slack_reposts_identify_both_authors_and_keep_the_longer_text() {
     let link = Link::parse("/x/sam/20").unwrap();
     let html = super::page(&link, &post, None, Crawler::Slack, &[]);
     assert!(html.contains(r#"og:site_name" content="Reposted by @sam · X""#));
-    let title = html
-        .split_once("<title>")
-        .unwrap()
-        .1
-        .split_once("</title>")
-        .unwrap()
-        .0;
+    let title = between(&html, "<title>", "</title>");
     assert!(title.starts_with("@other: 🇪🇺"));
     assert!(title.ends_with("🇪🇺…"));
     assert!(title.len() <= slack::TITLE_BYTES);
@@ -109,13 +105,7 @@ fn counts_appear_in_both_previews_only_when_provided() {
     let mut preview = gallery();
     preview.media.clear();
     let html = page(&link, &preview, None);
-    assert_eq!(
-        component_from(&html)["component"]["components"]
-            .as_array()
-            .unwrap()
-            .len(),
-        2
-    );
+    assert_eq!(parts(&component_from(&html)).len(), 2);
     preview.counts = Counts {
         likes: Some(12_345_678),
         replies: Some(1),
@@ -126,10 +116,7 @@ fn counts_appear_in_both_previews_only_when_provided() {
     let line = "12,345,678 likes · 1 comment · 0 views";
     assert!(html.contains(&format!("\n\n{line}\"")));
     let doc = component_from(&html);
-    assert_eq!(
-        doc["component"]["components"][2]["content"],
-        "-# 12.3M likes · 1 comment · 0 views"
-    );
+    assert_eq!(content(&doc, 2), "-# 12.3M likes · 1 comment · 0 views");
     assert!(!html.contains("reposts"));
     assert_eq!(
         counts_line(&Post::X("20".into()), &preview.counts, exact),
@@ -174,9 +161,7 @@ fn long_bilingual_captions_keep_both_languages_links_and_the_gallery() {
         &versions,
     );
     let doc = component_from(&html);
-    let body = doc["component"]["components"][1]["content"]
-        .as_str()
-        .unwrap();
+    let body = content(&doc, 1);
     assert!(body.contains("Svenska\nTitta här."));
     assert!(body.contains("Español\nMira esto."));
     assert!(body.contains(&format!("<{url}>")));
@@ -203,15 +188,9 @@ fn single_selected_video_and_poster() {
     assert!(!html.contains("0.jpg"));
     assert!(html.contains("video/mp4"));
     let doc = component_from(&html);
-    let parts = &doc["component"]["components"];
-    assert!(
-        parts[0]["content"]
-            .as_str()
-            .unwrap()
-            .contains("/p/code/?img_index=2)")
-    );
+    assert!(content(&doc, 0).contains("/p/code/?img_index=2)"));
     assert_eq!(
-        parts[2]["items"][0]["media"]["url"],
+        parts(&doc)[2]["items"][0]["media"]["url"],
         "https://s.fbcdn.net/video.mp4?a=1&b=2"
     );
 }
@@ -251,10 +230,7 @@ fn discord_keeps_decorations_and_markup_outside_author_links() {
         };
         let doc = component_from(&page(&link, &preview, None));
         let expected = expected.replace("URL", &link.original);
-        assert_eq!(
-            doc["component"]["components"][0]["content"],
-            format!("## {expected}")
-        );
+        assert_eq!(content(&doc, 0), format!("## {expected}"));
     }
 }
 
@@ -267,10 +243,9 @@ fn text_posts_keep_the_body_and_escape_user_markup() {
     };
     let html = page(&Link::parse("/x/20").unwrap(), &p, None);
     let doc = component_from(&html);
-    let parts = &doc["component"]["components"];
-    assert!(parts[0]["content"].as_str().unwrap().contains(r"Sam\]("));
+    assert!(content(&doc, 0).contains(r"Sam\]("));
     assert_eq!(
-        parts[1]["content"],
+        content(&doc, 1),
         "One \\*\\*two\\*\\*\n".repeat(7) + "Three"
     );
 }
@@ -286,18 +261,11 @@ fn long_caption_reserves_room_for_counts_and_all_photos() {
     p.counts.likes = Some(999_999);
     let link = Link::parse("/p/code").unwrap();
     let html = page(&link, &p, Some("https://sharing.sh"));
-    let description = html
-        .split_once(r#"property="og:description" content=""#)
-        .unwrap()
-        .1
-        .split('"')
-        .next()
-        .unwrap();
+    let description = between(&html, r#"property="og:description" content=""#, "\"");
     assert!(description.len() <= 350);
     assert!(description.ends_with("…\n\n999,999 likes"));
     let doc = component_from(&html);
-    let parts = &doc["component"]["components"];
-    let caption = parts[1]["content"].as_str().unwrap();
+    let caption = content(&doc, 1);
     assert!(caption.len() > 800);
     assert!(caption.ends_with("… [Read full post](https://www.instagram.com/p/code/)"));
     let items = gallery_items(&doc);
@@ -308,7 +276,7 @@ fn long_caption_reserves_room_for_counts_and_all_photos() {
             .unwrap()
             .starts_with("An accessible")
     );
-    assert_eq!(parts[3]["content"], "-# 1M likes");
+    assert_eq!(content(&doc, 3), "-# 1M likes");
 }
 
 #[test]
@@ -330,10 +298,10 @@ fn media_keeps_multiple_paragraphs_and_full_unicode_captions() {
     let link = Link::parse("/p/code?i=1").unwrap();
     p.text = "We won! 🏆\n\nThanks team".into();
     let short = component_from(&page(&link, &p, None));
-    assert_eq!(short["component"]["components"][1]["content"], p.text);
+    assert_eq!(content(&short, 1), p.text);
     p.text.push_str(&" ❤️".repeat(200));
     let long = component_from(&page(&link, &p, None));
-    assert_eq!(long["component"]["components"][1]["content"], p.text);
+    assert_eq!(content(&long, 1), p.text);
 }
 
 #[test]
@@ -345,14 +313,13 @@ fn over_budget_captions_keep_distinct_links_and_show_gallery_overflow() {
     p.text = format!("{first} {} {first} {last}.", "a family 👩‍👩‍👧‍👦. ".repeat(500));
     let link = Link::parse("/p/code").unwrap();
     let doc = component_from(&page(&link, &p, Some("https://s.test")));
-    let parts = doc["component"]["components"].as_array().unwrap();
-    let caption = parts[1]["content"].as_str().unwrap();
+    let caption = content(&doc, 1);
     assert_eq!(caption.matches(first).count(), 1);
     assert!(caption.contains(last));
     assert!(caption.contains("[Read full post]"));
     assert_eq!(gallery_items(&doc).as_array().unwrap().len(), 10);
     assert_eq!(
-        parts.last().unwrap()["content"],
+        parts(&doc).last().unwrap()["content"],
         "[View all 20 items](https://www.instagram.com/p/code/)"
     );
 }
@@ -375,17 +342,10 @@ fn a_short_quoted_excerpt_keeps_its_own_read_more_link() {
         ..Preview::default()
     };
     let html = page(&Link::parse("/x/sam/20").unwrap(), &post, None);
-    let parts = &component_from(&html)["component"]["components"];
+    let doc = component_from(&html);
+    assert!(content(&doc, 1).ends_with("[Read full post](https://x.com/sam/status/20)"));
     assert!(
-        parts[1]["content"]
-            .as_str()
-            .unwrap()
-            .ends_with("[Read full post](https://x.com/sam/status/20)")
-    );
-    assert!(
-        parts[2]["content"]
-            .as_str()
-            .unwrap()
+        content(&doc, 2)
             .ends_with("A short excerpt… [Read full post](https://x.com/other/status/21)")
     );
 }
@@ -422,7 +382,7 @@ fn source_truncation_is_visible_even_when_the_excerpt_fits() {
     assert!(html.contains(r#"property="og:description" content="For the…""#));
     let doc = component_from(&html);
     assert_eq!(
-        doc["component"]["components"][1]["content"],
+        content(&doc, 1),
         "For the… [Read full post](https://x.com/i/status/20)"
     );
 }
@@ -435,9 +395,7 @@ fn selected_instagram_item_uses_a_short_redirect_to_preserve_the_caption() {
     let link = Link::parse("/p/code?i=20").unwrap();
     let html = page(&link, &p, Some("https://sharing.sh"));
     let doc = component_from(&html);
-    let caption = doc["component"]["components"][1]["content"]
-        .as_str()
-        .unwrap();
+    let caption = content(&doc, 1);
     assert_eq!(
         caption,
         p.text
@@ -459,9 +417,7 @@ fn json_and_markdown_escaping_still_leave_room_for_the_last_link() {
         ..Preview::default()
     };
     let doc = component_from(&page(&Link::parse("/x/20").unwrap(), &p, None));
-    let caption = doc["component"]["components"][1]["content"]
-        .as_str()
-        .unwrap();
+    let caption = content(&doc, 1);
     assert!(caption.len() > 900);
     assert!(caption.ends_with("\n<https://example.org/a_b#footer>"));
 }
@@ -476,7 +432,7 @@ fn counts_are_text_for_every_gallery_size() {
         p.media.truncate(size);
         let html = page(&link, &p, Some("https://s.test"));
         let doc = component_from(&html);
-        let parts = doc["component"]["components"].as_array().unwrap();
+        let parts = parts(&doc);
         let stats = parts.last().unwrap();
         assert_eq!(stats["type"], 10);
         assert_eq!(stats["content"], "-# 10 likes · 0 comments");
@@ -508,11 +464,7 @@ fn youtube_player_title_keeps_available_counts_within_discords_byte_limit() {
     };
     let title = |p: &Preview| {
         let html = page(&link, p, Some("https://s.test"));
-        let field = html
-            .split_once(r#"property="og:title" content=""#)
-            .unwrap()
-            .1;
-        field.split('"').next().unwrap().to_owned()
+        between(&html, r#"property="og:title" content=""#, "\"").to_owned()
     };
     assert_eq!(title(&p), "Me at the zoo");
     p.counts.likes = Some(0);
@@ -562,11 +514,9 @@ fn full_caption_and_stats_can_use_the_entire_budget() {
         },
         ..Preview::default()
     };
-    // Fill the card to exactly 3,000 bytes with the plain-text footer.
     let baseline = component_from(&page(&link, &p, None)).to_string().len();
     p.text.push_str(&"a".repeat(3000 - baseline));
     let doc = component_from(&page(&link, &p, Some("https://s.test")));
-    let parts = &doc["component"]["components"];
-    assert_eq!(parts[1]["content"].as_str().unwrap().len(), p.text.len());
-    assert_eq!(parts[2]["content"], "-# 20 likes");
+    assert_eq!(content(&doc, 1).len(), p.text.len());
+    assert_eq!(content(&doc, 2), "-# 20 likes");
 }

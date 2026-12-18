@@ -170,11 +170,22 @@ pub async fn fetch(client: &Client, post: &Post, x: &X) -> Result<Preview> {
     preview.ok_or("missing post")
 }
 
+fn array(value: &Value) -> impl Iterator<Item = &Value> {
+    value.as_array().into_iter().flatten()
+}
+
+fn first_json<'a, T: Deserialize<'a>>(data: &'a str) -> Option<T> {
+    serde_json::Deserializer::from_str(data)
+        .into_iter()
+        .next()?
+        .ok()
+}
+
 fn bluesky_text(record: &Value, external: &Value) -> Option<String> {
     let raw = record["text"].as_str()?;
     let mut text = String::new();
     let mut offset = 0;
-    for facet in record["facets"].as_array().into_iter().flatten() {
+    for facet in array(&record["facets"]) {
         let index = &facet["index"];
         let Some(start) = index["byteStart"].as_u64().map(|n| n as usize) else {
             continue;
@@ -185,11 +196,8 @@ fn bluesky_text(record: &Value, external: &Value) -> Option<String> {
         if start < end
             && let Some(prefix) = raw.get(offset..start)
             && let Some(label) = raw.get(start..end)
-            && let Some(url) = facet["features"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .find_map(|f| f["uri"].as_str().and_then(web_url))
+            && let Some(url) =
+                array(&facet["features"]).find_map(|f| f["uri"].as_str().and_then(web_url))
         {
             text.push_str(prefix);
             if !url.contains(label.trim_end_matches('…')) {

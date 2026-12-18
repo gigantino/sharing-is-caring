@@ -121,8 +121,6 @@ fn actions(link: &Link, hub: Hub, key: &str, details: &Details) -> String {
     links.join(" · ")
 }
 
-// A Hub abstract often includes several paragraphs. Prefer the last
-// complete sentence that fits, without cutting off a decimal or a URL.
 fn introduction(raw: &str, budget: usize) -> String {
     let mut text = excerpt(raw, budget, 5);
     if text.ends_with('…')
@@ -238,8 +236,6 @@ fn available(post: &Preview, details: &Details) -> bool {
         && details.stats.iter().all(|(_, value)| font.supports(value))
 }
 
-// Repository names often have no spaces. Split at a natural boundary near
-// the midpoint to leave room for the version suffix.
 fn title_lines(title: &str, room: i32) -> (Style, Vec<&str>) {
     let font = sans(78, WHITE);
     let width = font.width(title);

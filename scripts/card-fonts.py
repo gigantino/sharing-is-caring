@@ -49,7 +49,6 @@ def font(name, axes):
 
 
 def icons():
-    # Keep these in the same order as Icon in canvas.rs.
     names = """mark-github git-branch file-code git-merge git-pull-request
     issue-opened issue-closed git-commit git-compare comment star repo-forked
     repo tag person file-directory-fill file diff comment-discussion code

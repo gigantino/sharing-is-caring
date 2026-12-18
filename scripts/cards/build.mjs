@@ -1,5 +1,3 @@
-// Run with Node, librsvg and ImageMagick when an illustration changes.
-// Store final palette indices so the Worker never has to parse SVG or PNG.
 import { execFileSync } from 'node:child_process'
 import { readdirSync, writeFileSync } from 'node:fs'
 import { deflateRawSync } from 'node:zlib'
@@ -7,7 +5,6 @@ import { deflateRawSync } from 'node:zlib'
 const here = new URL('./', import.meta.url)
 const out = new URL('../../src/render/art/', here)
 
-// Match the dark, accent and highlight ramps in canvas.rs.
 function index(value) {
   if (!value) return 0
   if (value < 64) return 192 + Math.floor(value / 2)

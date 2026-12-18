@@ -1,4 +1,4 @@
-use super::{Client, Counts, Media, Preview, Result, cdn_url, dimensions, get};
+use super::{Client, Counts, Media, Preview, Result, cdn_url, dimensions, first_json, get};
 use serde_json::Value;
 use url::Url;
 
@@ -19,9 +19,8 @@ pub async fn fetch(client: &Client, code: &str) -> Result<Preview> {
 fn embedded(html: &str, code: &str) -> Option<Preview> {
     // The field is a JSON string inside a script. Decode only that value, never the JS.
     let (_, tail) = html.split_once("\"contextJSON\"")?;
-    let mut values = serde_json::Deserializer::from_str(tail.trim_start().strip_prefix(':')?)
-        .into_iter::<String>();
-    let data: Value = serde_json::from_str(&values.next()?.ok()?).ok()?;
+    let json: String = first_json(tail.trim_start().strip_prefix(':')?)?;
+    let data: Value = serde_json::from_str(&json).ok()?;
     let post = &data["gql_data"]["shortcode_media"];
     if post["shortcode"] != code {
         return None;

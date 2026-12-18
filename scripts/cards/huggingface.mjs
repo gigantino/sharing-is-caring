@@ -1,4 +1,3 @@
-// One 52px mark, precomposited on the card's solid background.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { writeFileSync } from 'node:fs'
@@ -21,7 +20,6 @@ for (let i = 0; i < pixels.length; i++) {
     palette.writeUIntBE(color, colors.size * 3, 3)
     colors.set(color, colors.size)
   }
-  // The card doesn't use red text, so its 16 palette entries are free.
   pixels[i] = 48 + colors.get(color)
 }
 const out = new URL('../../src/render/art/huggingface.bin', import.meta.url)

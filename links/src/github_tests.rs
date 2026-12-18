@@ -2,84 +2,42 @@ use crate::{GitHub, Link, Post, github::Lines};
 
 #[test]
 fn github_routes_round_trip_without_tracking() {
-    for (url, short, original) in [
-        (
-            "github.com/anomalyco/thorn/blob/dev/cli%2Fui.blood?utm_content=x#L5-L8",
-            "/gh/anomalyco/thorn/b/dev/cli/ui.blood?L5-L8",
-            "github.com/anomalyco/thorn/blob/dev/cli/ui.blood#L5-L8",
-        ),
-        (
-            "raw.githubusercontent.com/anomalyco/thorn/refs/heads/dev/cli/ui.blood#L5",
-            "/gh/anomalyco/thorn/b/dev/cli/ui.blood?L5",
-            "github.com/anomalyco/thorn/blob/dev/cli/ui.blood#L5",
-        ),
-        (
-            "github.com/owner/project/blob/main/src/app/routes/a/b/c/[id]/index.ts",
-            "/gh/owner/project/b/main/src/app/routes/a/b/c/%5Bid%5D/index.ts",
-            "github.com/owner/project/blob/main/src/app/routes/a/b/c/%5Bid%5D/index.ts",
-        ),
-        (
-            "github.com/o/r/blob/v1.2/日本の (案).md?utm_source=xyz#L11-L19",
-            "/gh/o/r/b/v1.2/%E6%97%A5%E6%9C%AC%E3%81%AE%20%28%E6%A1%88%29.md?L11-L19",
-            "github.com/o/r/blob/v1.2/%E6%97%A5%E6%9C%AC%E3%81%AE%20%28%E6%A1%88%29.md?plain=1#L11-L19",
-        ),
-        (
-            "github.com/o/r/pull/42?utm_source=discard",
-            "/gh/o/r/pr/42",
-            "github.com/o/r/pull/42",
-        ),
-        (
-            "github.com/o/r/pull/42/files#discussion_r456",
-            "/gh/o/r/pr/42/files?discussion_r456",
-            "github.com/o/r/pull/42/files#discussion_r456",
-        ),
-        (
-            "github.com/o/r/issues/3#issuecomment-4567890123",
-            "/gh/o/r/i/3?issuecomment-4567890123",
-            "github.com/o/r/issues/3#issuecomment-4567890123",
-        ),
-        (
-            "github.com/o/r/pull/7/commits/abcdef0123",
-            "/gh/o/r/pr/7/commits/abcdef0123",
-            "github.com/o/r/pull/7/commits/abcdef0123",
-        ),
-        (
-            "github.com/o/r/commit/1234567",
-            "/gh/o/r/c/1234567",
-            "github.com/o/r/commit/1234567",
-        ),
-        (
-            "github.com/o/r/tree/main/src/ui",
-            "/gh/o/r/tree/main/src/ui",
-            "github.com/o/r/tree/main/src/ui",
-        ),
-        (
-            "github.com/o/r/releases/tag/v1.5.0",
-            "/gh/o/r/releases/tag/v1.5.0",
-            "github.com/o/r/releases/tag/v1.5.0",
-        ),
-        (
-            "github.com/o/r/compare/a...b",
-            "/gh/o/r/compare/a...b",
-            "github.com/o/r/compare/a...b",
-        ),
-        (
-            "github.com/o/r/discussions/20",
-            "/gh/o/r/discussions/20",
-            "github.com/o/r/discussions/20",
-        ),
-        (
-            "github.com/o/r#installation",
-            "/gh/o/r#installation",
-            "github.com/o/r#installation",
-        ),
-        ("github.com/octocat", "/gh/octocat", "github.com/octocat"),
-        (
-            "gist.github.com/octocat/123abcd#file-test-rs-L4-L8",
-            "/gist/octocat/123abcd?file-test-rs-L4-L8",
-            "gist.github.com/octocat/123abcd#file-test-rs-L4-L8",
-        ),
-    ] {
+    for [url, short, original] in [
+        "github.com/anomalyco/thorn/blob/dev/cli%2Fui.blood?utm_content=x#L5-L8
+         | /gh/anomalyco/thorn/b/dev/cli/ui.blood?L5-L8
+         | github.com/anomalyco/thorn/blob/dev/cli/ui.blood#L5-L8",
+        "raw.githubusercontent.com/anomalyco/thorn/refs/heads/dev/cli/ui.blood#L5
+         | /gh/anomalyco/thorn/b/dev/cli/ui.blood?L5
+         | github.com/anomalyco/thorn/blob/dev/cli/ui.blood#L5",
+        "github.com/owner/project/blob/main/src/app/routes/a/b/c/[id]/index.ts
+         | /gh/owner/project/b/main/src/app/routes/a/b/c/%5Bid%5D/index.ts
+         | github.com/owner/project/blob/main/src/app/routes/a/b/c/%5Bid%5D/index.ts",
+        "github.com/o/r/blob/v1.2/日本の (案).md?utm_source=xyz#L11-L19
+         | /gh/o/r/b/v1.2/%E6%97%A5%E6%9C%AC%E3%81%AE%20%28%E6%A1%88%29.md?L11-L19
+         | github.com/o/r/blob/v1.2/%E6%97%A5%E6%9C%AC%E3%81%AE%20%28%E6%A1%88%29.md?plain=1#L11-L19",
+        "github.com/o/r/pull/42?utm_source=discard | /gh/o/r/pr/42 | github.com/o/r/pull/42",
+        "github.com/o/r/pull/42/files#discussion_r456
+         | /gh/o/r/pr/42/files?discussion_r456
+         | github.com/o/r/pull/42/files#discussion_r456",
+        "github.com/o/r/issues/3#issuecomment-4567890123
+         | /gh/o/r/i/3?issuecomment-4567890123
+         | github.com/o/r/issues/3#issuecomment-4567890123",
+        "github.com/o/r/pull/7/commits/abcdef0123
+         | /gh/o/r/pr/7/commits/abcdef0123
+         | github.com/o/r/pull/7/commits/abcdef0123",
+        "github.com/o/r/commit/1234567 | /gh/o/r/c/1234567 | github.com/o/r/commit/1234567",
+        "github.com/o/r/tree/main/src/ui | /gh/o/r/tree/main/src/ui | github.com/o/r/tree/main/src/ui",
+        "github.com/o/r/releases/tag/v1.5.0 | /gh/o/r/releases/tag/v1.5.0 | github.com/o/r/releases/tag/v1.5.0",
+        "github.com/o/r/compare/a...b | /gh/o/r/compare/a...b | github.com/o/r/compare/a...b",
+        "github.com/o/r/discussions/20 | /gh/o/r/discussions/20 | github.com/o/r/discussions/20",
+        "github.com/o/r#installation | /gh/o/r#installation | github.com/o/r#installation",
+        "github.com/octocat | /gh/octocat | github.com/octocat",
+        "gist.github.com/octocat/123abcd#file-test-rs-L4-L8
+         | /gist/octocat/123abcd?file-test-rs-L4-L8
+         | gist.github.com/octocat/123abcd#file-test-rs-L4-L8",
+    ]
+    .map(crate::fixture)
+    {
         for input in [
             url.to_string(),
             format!("https://{url}"),

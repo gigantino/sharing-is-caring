@@ -11,7 +11,6 @@ export function linkLanguages(raw, origin) {
   return inputPath(raw, origin).match(prefix)?.[1].toLowerCase().split(',') ?? []
 }
 
-// This only chooses a form control. The shared Rust parser validates the URL.
 export function repositoryInput(raw, origin) {
   let path = inputPath(raw, origin).replace(prefix, '/').replace(/^\//, '')
   const port = /^http:\/\//i.test(path) ? /^([^/:]+):80\// : /^([^/:]+):443\//
@@ -32,15 +31,12 @@ export function repositoryInput(raw, origin) {
   return { file, from, to }
 }
 
-// A language picked before the URL belongs to the first paste or uninterrupted
-// typing. Replacing the URL takes its own prefix, never the previous selection.
 export function previewInput(raw, origin, pending, inputType) {
   const text = raw.trim()
   const repository = repositoryInput(text, origin)
   const typing = inputType === 'insertText' || inputType === 'insertCompositionText'
   const first = pending && !inputPath(text, origin).startsWith('/') &&
     (!pending.text || (typing && text.startsWith(pending.text)))
-  // While typing, hf.co/b can still become a blog URL.
   const next = first && typing ? { text, languages: pending.languages } : undefined
   const languages = first ? pending.languages : linkLanguages(text, origin)
   return { repository, languages: repository ? [] : languages, pending: next }
@@ -70,7 +66,6 @@ export async function shareLink(raw, origin, languages) {
   if (path?.startsWith(selected)) return origin + path
 }
 
-// Agents can ask for a URL without changing the form or the clipboard.
 export async function registerShareTool(context, origin) {
   if (!context?.registerTool) return
   await context.registerTool({

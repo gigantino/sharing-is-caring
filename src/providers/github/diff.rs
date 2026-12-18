@@ -1,8 +1,6 @@
 use super::{Client, Code, Details, GitHub, Preview, Result, Value, excerpt, http, url};
 use sha2::{Digest, Sha256};
 
-// One bounded diff contains the changes, without separate requests for
-// each file. Comparisons also have this option when the API is unavailable.
 pub(super) async fn unified(
     client: &Client,
     kind: GitHub,
@@ -20,8 +18,6 @@ pub(super) async fn unified(
         ))?;
         match http::prefix(client, endpoint, limit).await {
             Ok(bytes) => bytes,
-            // A plain PR can already be here because the API was busy.
-            // Only a direct Files link should try the API for its diff.
             Err(_) if kind == GitHub::Files => {
                 let api = url(format!("https://api.github.com/repos/{repo}/pulls/{id}"))?;
                 http::github_diff(client, api, limit).await?

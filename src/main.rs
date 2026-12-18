@@ -70,7 +70,6 @@ impl App {
                 .expect("HTTP client"),
             cache: Cache::builder()
                 .max_capacity(1024)
-                // A 128 KiB source file should not cost the same as a caption.
                 .weigher(|_: &Post, entry: &Entry| {
                     let code = entry
                         .as_ref()
@@ -119,7 +118,6 @@ impl App {
     }
 
     async fn lookup(&self, post: &Post) -> Entry {
-        // get_with lets simultaneous crawler requests for one post share a single fetch.
         self.cache
             .get_with(post.clone(), async {
                 let _slot = self.slots.try_acquire().ok()?;
@@ -187,7 +185,20 @@ async fn shutdown() {
 }
 
 fn router(app: Arc<App>) -> Router {
-    // Resolve public URLs once at startup. Never use a request's Host header in site metadata.
+    macro_rules! text {
+        ($path:literal, $mime:literal) => {
+            ($path, $mime, include_str!(concat!("../assets", $path)))
+        };
+    }
+    macro_rules! binary {
+        ($path:literal, $mime:literal) => {
+            (
+                $path,
+                $mime,
+                include_bytes!(concat!("../assets", $path)).as_slice(),
+            )
+        };
+    }
     let mut site = Router::new();
     for (path, mime, source) in [
         (
@@ -195,36 +206,12 @@ fn router(app: Arc<App>) -> Router {
             "text/html; charset=utf-8",
             include_str!("../assets/index.html"),
         ),
-        (
-            "/index.md",
-            "text/markdown; charset=utf-8",
-            include_str!("../assets/index.md"),
-        ),
-        (
-            "/llms.txt",
-            "text/plain; charset=utf-8",
-            include_str!("../assets/llms.txt"),
-        ),
-        (
-            "/languages.txt",
-            "text/plain; charset=utf-8",
-            include_str!("../assets/languages.txt"),
-        ),
-        (
-            "/openapi.json",
-            "application/json",
-            include_str!("../assets/openapi.json"),
-        ),
-        (
-            "/robots.txt",
-            "text/plain; charset=utf-8",
-            include_str!("../assets/robots.txt"),
-        ),
-        (
-            "/sitemap.xml",
-            "application/xml",
-            include_str!("../assets/sitemap.xml"),
-        ),
+        text!("/index.md", "text/markdown; charset=utf-8"),
+        text!("/llms.txt", "text/plain; charset=utf-8"),
+        text!("/languages.txt", "text/plain; charset=utf-8"),
+        text!("/openapi.json", "application/json"),
+        text!("/robots.txt", "text/plain; charset=utf-8"),
+        text!("/sitemap.xml", "application/xml"),
     ] {
         let content = match &app.origin {
             None => axum::body::Bytes::from_static(source.as_bytes()),
@@ -243,26 +230,10 @@ fn router(app: Arc<App>) -> Router {
         );
     }
     for (path, mime, bytes) in [
-        (
-            "/icon.svg",
-            "image/svg+xml",
-            include_bytes!("../assets/icon.svg").as_slice(),
-        ),
-        (
-            "/icon.png",
-            "image/png",
-            include_bytes!("../assets/icon.png").as_slice(),
-        ),
-        (
-            "/social.png",
-            "image/png",
-            include_bytes!("../assets/social.png").as_slice(),
-        ),
-        (
-            "/share.js",
-            "text/javascript",
-            include_bytes!("../assets/share.js").as_slice(),
-        ),
+        binary!("/icon.svg", "image/svg+xml"),
+        binary!("/icon.png", "image/png"),
+        binary!("/social.png", "image/png"),
+        binary!("/share.js", "text/javascript"),
         (
             "/shorten.js",
             "text/javascript",

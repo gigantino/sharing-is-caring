@@ -4,13 +4,16 @@ const { readFileSync } = require('node:fs')
 const { test } = require('node:test')
 const { Miniflare } = require('miniflare')
 
-function serveBrowserParser(t) {
+const origin = 'https://sharing.sh'
+
+async function browserParser(t) {
   const calls = []
   t.mock.method(globalThis, 'fetch', async url => {
     calls.push(url)
     return new Response(await readFile(url), { headers: { 'Content-Type': 'application/wasm' } })
   })
-  return calls
+  const { shorten } = await import('../assets/shorten.js')
+  return { calls, shorten, ...await import('../assets/share.js') }
 }
 
 test('browser Wasm omits installation-specific build metadata', async () => {
@@ -19,8 +22,7 @@ test('browser Wasm omits installation-specific build metadata', async () => {
 })
 
 test('the browser parser shortens URLs without sending them to the Worker', async t => {
-  const calls = serveBrowserParser(t)
-  const { shorten } = await import('../assets/shorten.js')
+  const { calls, shorten } = await browserParser(t)
   assert.equal(await shorten('https://x.com/kitlangton/status/2132036234663109088?s=19'), '/x/kitlangton/2132036234663109088')
   assert.equal(await shorten('https://youtu.be/jNQXAC9IVRw?si=abc&t=1m5s'), '/jNQXAC9IVRw?t=65')
   assert.equal(await shorten('https://instagram.com/p/abc/?igsh=abc&img_index=2'), '/p/abc?i=2')
@@ -31,6 +33,12 @@ test('the browser parser shortens URLs without sending them to the Worker', asyn
 })
 
 function worker(t, upstream, counts = 'false') {
+  const calls = []
+  function handler(req) {
+    const url = new URL(req.url)
+    calls.push(url)
+    return upstream(url, req.headers)
+  }
   const mf = new Miniflare({
     cf: false,
     workers: [{
@@ -46,13 +54,25 @@ function worker(t, upstream, counts = 'false') {
         },
         env: { FXTWITTER_COUNTS: { type: 'text', value: counts } }
       },
-      dev: { outboundService: { type: 'fetcher', handler: upstream } }
+      dev: { outboundService: { type: 'fetcher', handler } }
     }]
   })
   t.after(() => mf.dispose())
-  return (path, options = {}) => mf.dispatchFetch('https://sharing.sh' + path, {
+  const request = (path, options = {}) => mf.dispatchFetch(origin + path, {
     redirect: 'manual', headers: { 'User-Agent': 'Discordbot/2.0' }, ...options
   })
+  request.calls = calls
+  return request
+}
+
+async function visit(request, path, destination, agent = 'Mozilla') {
+  const response = await request(path, { headers: { 'User-Agent': agent } })
+  assert.equal(response.status, 307, path)
+  assert.equal(response.headers.get('Location'), destination, path)
+  assert.equal(response.headers.get('Cache-Control'), 'private, max-age=86400')
+  assert.equal(response.headers.get('Vary'), 'User-Agent')
+  assert.equal(response.headers.get('Content-Length') ?? '0', '0')
+  assert.equal(await response.text(), '')
 }
 
 const slackbot = {
@@ -74,10 +94,7 @@ function discord(html) {
 
 test('the typed counts binding gates the extra X provider', async t => {
   for (const [setting, enabled] of [['false', false], ['true', true], ['1', true]]) {
-    const calls = []
-    const request = worker(t, req => {
-      const host = new URL(req.url).hostname
-      calls.push(host)
+    const request = worker(t, ({ hostname: host }) => {
       if (host === 'cdn.syndication.twimg.com') return Response.json({
         id_str: '20', text: 'Morning', user: { name: 'Sam', screen_name: 'sam' }
       })
@@ -86,7 +103,7 @@ test('the typed counts binding gates the extra X provider', async t => {
     }, setting)
     const page = await request('/x/20')
     assert.equal(page.status, 200)
-    assert.equal(calls.includes('api.fxtwitter.com'), enabled)
+    assert.equal(request.calls.some(url => url.hostname === 'api.fxtwitter.com'), enabled)
     assert.equal((await page.text()).includes('321 views'), enabled)
   }
 })
@@ -119,11 +136,9 @@ test('Discord shows plain text counts under the video', async t => {
 })
 
 test('compact Slack cards show the Tesla post even when the description is hidden', async t => {
-  const calls = []
   const text = 'EU countries have voted to approve Assisted Driving across the continent 🇪🇺'
   const path = '/x/2132784551839637855'
-  const request = worker(t, req => {
-    calls.push(req.url)
+  const request = worker(t, () => {
     return Response.json({
       user: { name: 'Tesla Europe, Middle East & Africa', screen_name: 'teslaeurope',
         profile_image_url_https: 'https://pbs.twimg.com/profile_images/123/tesla_normal.jpg' },
@@ -152,18 +167,13 @@ test('compact Slack cards show the Tesla post even when the description is hidde
   assert.doesNotMatch(telegram, /og:image|twitter:image/)
   const card = discord(await (await request(path)).text())
   assert.equal(card[0].components[1].content, text)
-  const click = await request(path, { headers: { 'User-Agent': 'Mozilla/5.0 (Android) Slack/26.1' } })
-  assert.equal(click.status, 307)
-  assert.equal(click.headers.get('Location'), 'https://x.com/i/status/2132784551839637855')
-  assert.equal(calls.length, 1)
+  await visit(request, path, 'https://x.com/i/status/2132784551839637855', 'Mozilla/5.0 (Android) Slack/26.1')
+  assert.equal(request.calls.length, 1)
 })
 
 test('X quotes keep both authors, the original video and the outer counts in one Discord card', async t => {
-  const calls = []
   const video = 'https://video.twimg.com/vid/720.mp4'
-  const request = worker(t, req => {
-    const url = new URL(req.url)
-    calls.push(url.hostname)
+  const request = worker(t, url => {
     assert.equal(url.searchParams.get('id'), '2132939004601639129')
     return Response.json({
       user: { name: 'lavvie🗜️𓅓', screen_name: 'lavsuckss', profile_image_url_https: 'https://pbs.twimg.com/avatar.jpg' },
@@ -190,8 +200,7 @@ test('X quotes keep both authors, the original video and the outer counts in one
   assert.ok(html.includes('property="og:video" content="' + video + '"'))
   assert.match(html, /og:description" content="Already in English\n\n@thijs: The original post/)
   assert.doesNotMatch(html, /Original · English|A rephrased caption|t\.co\/|987 likes/)
-  const click = await request(path, {headers: {'User-Agent': 'Mozilla'}})
-  assert.equal(click.headers.get('Location'), 'https://x.com/i/status/2132939004601639129')
+  await visit(request, path, 'https://x.com/i/status/2132939004601639129')
   assert.equal(await (await request('/x/2132939004601639129')).text(), html)
   const slack = await (await request(path, { headers: { 'User-Agent': 'Slackbot' } })).text()
   assert.ok(slack.includes('og:title" content="Already in English — @thijs: The original post."'))
@@ -200,7 +209,7 @@ test('X quotes keep both authors, the original video and the outer counts in one
   assert.ok(slack.includes('property="og:video" content="' + video + '"'))
   assert.ok(slack.includes('name="twitter:image" content="https://pbs.twimg.com/poster.jpg"'))
   assert.doesNotMatch(slack, /discord:component-embed|987 likes|avatar\.jpg/)
-  assert.deepEqual(calls, ['cdn.syndication.twimg.com'])
+  assert.deepEqual(request.calls.map(url => url.hostname), ['cdn.syndication.twimg.com'])
 })
 
 test('long X quotes preserve separate galleries, source links and outer statistics', async t => {
@@ -228,9 +237,9 @@ test('long X quotes preserve separate galleries, source links and outer statisti
 
 test('X reposts show the original once and keep a link for unavailable quotes', async t => {
   const user = { name: 'Sam', screen_name: 'sam' }
-  const request = worker(t, req => {
+  const request = worker(t, url => {
     const ref = { id_str: '21', user: { name: '🌱', screen_name: 'seed_bank' } }
-    return Response.json(new URL(req.url).searchParams.get('id') === '20'
+    return Response.json(url.searchParams.get('id') === '20'
       ? { user, text: 'RT @seed_bank: Hello', retweeted_status: { ...ref, text: 'Hello' } }
       : { user, text: 'My comment', quoted_tweet: ref })
   })
@@ -242,12 +251,9 @@ test('X reposts show the original once and keep a link for unavailable quotes', 
 })
 
 test('X notes keep their full text, expanded link, card image and counts', async t => {
-  const calls = []
   const url = 'https://example.org/project_name#docs'
   const note = 'For the record.\n\n' + 'More details. '.repeat(135)
-  const request = worker(t, req => {
-    const target = new URL(req.url)
-    calls.push(target.hostname)
+  const request = worker(t, target => {
     if (target.hostname === 'cdn.syndication.twimg.com') return Response.json({
       id_str: '20', user: { name: 'Sam', screen_name: 'sam' },
       text: 'For the', note_tweet: { id: 'note' }, favorite_count: 7,
@@ -255,7 +261,7 @@ test('X notes keep their full text, expanded link, card image and counts', async
         photo_image_full_size_large: { image_value: { url: 'https://pbs.twimg.com/card_img/pic.jpg' } }
       } }
     })
-    assert.equal(req.url, 'https://x.com/sam/status/20')
+    assert.equal(target.href, 'https://x.com/sam/status/20')
     const result = {
       rest_id: '20', counts: { retweet_count: 3, reply_count: 5, quote_count: 1, bookmark_count: 0 },
       views: { count: '1100' }, note_tweet: { note_tweet_results: { result: {
@@ -277,26 +283,19 @@ test('X notes keep their full text, expanded link, card image and counts', async
   assert.match(html, /1,100 views/)
   assert.doesNotMatch(html, /\/stats\//)
   await request('/x.com/sam/status/20?s=19')
-  assert.deepEqual(calls, ['cdn.syndication.twimg.com', 'x.com'])
+  assert.deepEqual(request.calls.map(url => url.hostname), ['cdn.syndication.twimg.com', 'x.com'])
 })
 
 test('clicks skip providers, aliases share a lookup, and failures are cached', async t => {
-  const calls = []
-  const request = worker(t, req => {
-    const url = new URL(req.url)
-    calls.push(url.hostname + '/' + url.searchParams.get('id'))
+  const request = worker(t, url => {
     if (url.searchParams.get('id') !== '20') return new Response(null, { status: 404 })
     return Response.json({ user: { name: 'Jack', screen_name: 'jack' }, text: 'Hello', favorite_count: 7 })
   })
-  const human = { headers: { 'User-Agent': 'Mozilla/5.0' } }
-  const click = await request('/x.com/jack/status/20?ref=discard', human)
-  assert.equal(click.status, 307)
-  assert.equal(click.headers.get('Cache-Control'), 'private, max-age=86400')
-  assert.equal(click.headers.get('Location'), 'https://x.com/jack/status/20')
+  await visit(request, '/x.com/jack/status/20?ref=discard', 'https://x.com/jack/status/20', 'Mozilla/5.0')
   assert.equal((await request('/example.org/a')).status, 404)
   assert.equal((await request('/link', { method: 'POST', body: 'x'.repeat(4097) })).status, 413)
   assert.equal(await (await request('/link', { method: 'POST', body: 'x.com/jack/status/20' })).text(), '/x/jack/20')
-  assert.deepEqual(calls, [])
+  assert.deepEqual(request.calls, [])
 
   const preview = await request('/x/20')
   assert.equal(preview.headers.get('Vary'), 'User-Agent')
@@ -309,12 +308,13 @@ test('clicks skip providers, aliases share a lookup, and failures are cached', a
   assert.ok(html.includes('<link rel="canonical" href="https://x.com/jack/status/20">'))
   assert.match(html, /https:\/\/x.com\/jack\/status\/20/)
   assert.doesNotMatch(html, /discard/)
-  assert.equal((await request('/x/20', human)).status, 307)
+  await visit(request, '/x/20', 'https://x.com/i/status/20', 'Mozilla/5.0')
   const unavailable = await request('/x/21')
   assert.equal(unavailable.status, 307)
   assert.equal(unavailable.headers.get('Cache-Control'), 'no-store')
   assert.equal((await request('/x/21')).status, 307)
-  assert.deepEqual(calls, ['cdn.syndication.twimg.com/20', 'cdn.syndication.twimg.com/21'])
+  assert.deepEqual(request.calls.map(url => url.hostname + '/' + url.searchParams.get('id')),
+    ['cdn.syndication.twimg.com/20', 'cdn.syndication.twimg.com/21'])
 })
 
 test('Discord keeps the literal Instagram handle on a Reel with no display name', async t => {
@@ -335,9 +335,7 @@ test('Discord keeps the literal Instagram handle on a Reel with no display name'
 })
 
 test('gallery items share the post cache and redirect to the validated CDN', async t => {
-  const calls = []
-  const request = worker(t, req => {
-    calls.push(req.url)
+  const request = worker(t, () => {
     const post = {
       shortcode: 'abc', owner: { username: 'test', profile_pic_url: 'https://other.example/avatar.jpg' },
       edge_liked_by: { count: 53 }, edge_media_to_comment: { count: 1 },
@@ -366,7 +364,7 @@ test('gallery items share the post cache and redirect to the validated CDN', asy
   assert.match(slack, /og:title" content="Photo by @test"/)
   assert.match(slack, /og:image" content="https:\/\/s.cdninstagram.com\/b.jpg"/)
   assert.doesNotMatch(slack, /a\.jpg|discord:component-embed/)
-  assert.deepEqual(calls, ['https://www.instagram.com/p/abc/embed/captioned/'])
+  assert.deepEqual(request.calls.map(url => url.href), ['https://www.instagram.com/p/abc/embed/captioned/'])
 })
 
 test('Bluesky counts stay in the text of the post', async t => {
@@ -394,17 +392,12 @@ test('people go straight to YouTube without any metadata requests', async t => {
     ['/youtube.com/shorts/jNQXAC9IVRw', ''],
     ['/youtube.com/embed/jNQXAC9IVRw?start=5', '&t=5s']
   ]) {
-    const response = await request(path, { headers: { 'User-Agent': 'Mozilla/5.0' } })
-    assert.equal(response.status, 307)
-    assert.equal(response.headers.get('Location'), 'https://www.youtube.com/watch?v=jNQXAC9IVRw' + suffix)
-    assert.equal(response.headers.get('Vary'), 'User-Agent')
-    assert.equal(response.headers.get('Cache-Control'), 'private, max-age=86400')
-    assert.equal(await response.text(), '')
+    await visit(request, path, 'https://www.youtube.com/watch?v=jNQXAC9IVRw' + suffix, 'Mozilla/5.0')
   }
 })
 
 test('the timestamped player still works when YouTube withholds stats', async t => {
-  const request = worker(t, req => new URL(req.url).pathname === '/oembed'
+  const request = worker(t, url => url.pathname === '/oembed'
     ? Response.json({ title: 'The video', thumbnail_url: 'https://i.ytimg.com/thumbnail.jpg' })
     : new Response(null, { status: 429 }))
   const html = await (await request('/jNQXAC9IVRw?t=5')).text()
@@ -414,10 +407,7 @@ test('the timestamped player still works when YouTube withholds stats', async t 
 })
 
 test('Discord and Slack share one YouTube lookup and get separate timestamped players', async t => {
-  const calls = []
-  const request = worker(t, req => {
-    const path = new URL(req.url).pathname
-    calls.push(path)
+  const request = worker(t, ({ pathname: path }) => {
     if (path === '/oembed') return Response.json({
       title: 'The video', author_name: 'Creator', width: 200, height: 150, thumbnail_url: 'https://i.ytimg.com/thumbnail.jpg'
     })
@@ -447,7 +437,7 @@ test('Discord and Slack share one YouTube lookup and get separate timestamped pl
   const zero = await (await request('/youtube.com/shorts/jNQXAC9IVRw')).text()
   assert.ok(zero.includes('property="og:video:url" content="https://www.youtube.com/embed/jNQXAC9IVRw"'))
   assert.doesNotMatch(zero, /start=/)
-  assert.deepEqual(calls.sort(), ['/oembed', '/watch'])
+  assert.deepEqual(request.calls.map(url => url.pathname).sort(), ['/oembed', '/watch'])
 })
 
 test('the README and API examples shorten and redirect without provider requests', async t => {
@@ -476,8 +466,7 @@ test('the README and API examples shorten and redirect without provider requests
 })
 
 test('the WebMCP tool returns a full URL and accepts an existing share link', async t => {
-  serveBrowserParser(t)
-  const { registerShareTool } = await import('../assets/share.js')
+  const { registerShareTool } = await browserParser(t)
   const origin = 'https://share.example'
   await registerShareTool(undefined, origin)
   let tool
@@ -493,9 +482,7 @@ test('the WebMCP tool returns a full URL and accepts an existing share link', as
 })
 
 test('YouTube keeps the share domain and timestamp for full, shortened and prefixed URLs', async t => {
-  const calls = serveBrowserParser(t)
-  const { shareLink } = await import('../assets/share.js')
-  const origin = 'https://sharing.sh'
+  const { calls, shareLink } = await browserParser(t)
   const video = 'https://youtu.be/jNQXAC9IVRw'
   for (const [input, suffix] of [
     [origin + '/youtu.be/jNQXAC9IVRw?t=5', '?t=5'],
@@ -520,9 +507,7 @@ test('YouTube keeps the share domain and timestamp for full, shortened and prefi
 })
 
 test('translation prefixes follow the language picker and can be changed or removed', async t => {
-  serveBrowserParser(t)
-  const { shareLink, linkLanguages } = await import('../assets/share.js')
-  const origin = 'https://sharing.sh'
+  const { shareLink, linkLanguages } = await browserParser(t)
   const original = 'https://youtu.be/jNQXAC9IVRw?si=discard&t=5s'
   const pair = await shareLink(original, origin, ['sv', 'es'])
   assert.equal(pair, origin + '/sv,es/jNQXAC9IVRw?t=5')
@@ -542,10 +527,7 @@ test('translation prefixes follow the language picker and can be changed or remo
 })
 
 test('bilingual previews share the media and preserve links, handles and the original redirect', async t => {
-  const calls = []
-  const request = worker(t, req => {
-    const u = new URL(req.url)
-    calls.push(u.hostname)
+  const request = worker(t, u => {
     if (u.hostname === 'cdn.syndication.twimg.com') return Response.json({
       user: { screen_name: 'sam' }, favorite_count: 7, text: 'Hi @sam https://example.org/a_b?t=5',
       mediaDetails: [{ media_url_https: 'https://pbs.twimg.com/clouds.jpg' }]
@@ -559,11 +541,10 @@ test('bilingual previews share the media and preserve links, handles and the ori
   const input = '/sv,es/x.com/sam/status/20?s=19'
   const path = await (await request('/link', { method: 'POST', body: input })).text()
   assert.equal(path, '/sv,es/x/sam/20')
-  const click = await request(input, { headers: { 'User-Agent': 'Mozilla' } })
-  assert.equal(click.headers.get('Location'), 'https://x.com/sam/status/20')
-  assert.deepEqual(calls, [])
+  await visit(request, input, 'https://x.com/sam/status/20')
+  assert.deepEqual(request.calls, [])
   const original = await (await request('/x/20')).text()
-  assert.deepEqual(calls, ['cdn.syndication.twimg.com'])
+  assert.deepEqual(request.calls.map(url => url.hostname), ['cdn.syndication.twimg.com'])
   const html = await (await request(path)).text()
   const [, body, gallery, counts] = discord(html)
   assert.ok(body.content.includes('Svenska\nHej @sam <https://example.org/a_b?t=5>'))
@@ -575,23 +556,24 @@ test('bilingual previews share the media and preserve links, handles and the ori
   assert.match(slack, /property="og:title" content="Hej @sam /)
   assert.match(slack, /property="og:description" content="[^"]*Hej[^"]*Hola/)
   assert.equal(await (await request('/x/20')).text(), original)
-  assert.deepEqual(calls, ['cdn.syndication.twimg.com', 'translate.googleapis.com', 'translate.googleapis.com'])
+  assert.deepEqual(request.calls.map(url => url.hostname), [
+    'cdn.syndication.twimg.com', 'translate.googleapis.com', 'translate.googleapis.com'
+  ])
 })
 
 test('a known original uses no translation request and shares the other language across both orders', async t => {
-  const calls = []
-  const request = worker(t, req => {
-    const u = new URL(req.url)
+  const languages = []
+  const request = worker(t, u => {
     if (u.hostname === 'cdn.syndication.twimg.com') return Response.json({
       user: { screen_name: 'sam' }, lang: 'en', text: 'A new post'
     })
-    calls.push(u.searchParams.get('tl'))
+    languages.push(u.searchParams.get('tl'))
     if (u.searchParams.get('tl') === 'es') return Response.json([[['Una nueva publicación']], null, 'en'])
     return new Response(null, { status: 429 })
   })
   const original = await (await request('/x/20')).text()
   assert.equal(await (await request('/en/x/20')).text(), original)
-  assert.deepEqual(calls, [])
+  assert.deepEqual(languages, [])
   const body = async langs => discord(await (await request('/' + langs + '/x/20')).text())[1].content
   const en = '-# Original · English\nA new post'
   const es = '-# Translated · Español\nUna nueva publicación'
@@ -599,29 +581,27 @@ test('a known original uses no translation request and shares the other language
   assert.equal(await body('es'), es)
   assert.equal(await body('es,en'), es + '\n\n' + en)
   assert.equal(await (await request('/sv,en/x/20')).text(), original)
-  assert.deepEqual(calls, ['es', 'sv'])
+  assert.deepEqual(languages, ['es', 'sv'])
 })
 
 test('only an unambiguous Bluesky post language skips translation', async t => {
-  const calls = []
-  const request = worker(t, req => {
-    const u = new URL(req.url)
+  const languages = []
+  const request = worker(t, u => {
     if (u.hostname === 'public.api.bsky.app') {
       const langs = u.searchParams.get('uri').endsWith('/single') ? ['en'] : ['en', 'fr']
       return Response.json({ thread: { post: { author: { handle: 'a.test' }, record: { text: 'Hello', langs } } } })
     }
-    calls.push(u.searchParams.get('tl'))
+    languages.push(u.searchParams.get('tl'))
     return Response.json([[['Hello']], null, 'en'])
   })
   assert.match(await (await request('/en/b/a.test/single')).text(), /Hello/)
-  assert.deepEqual(calls, [])
+  assert.deepEqual(languages, [])
   assert.match(await (await request('/en/b/a.test/multiple')).text(), /Hello/)
-  assert.deepEqual(calls, ['en'])
+  assert.deepEqual(languages, ['en'])
 })
 
 test('a failed translation keeps the other language or falls back to the original', async t => {
-  const request = worker(t, req => {
-    const u = new URL(req.url)
+  const request = worker(t, u => {
     if (u.hostname === 'cdn.syndication.twimg.com') return Response.json({
       user: { screen_name: 'jack' }, text: 'A new post'
     })
@@ -641,8 +621,7 @@ test('a failed translation keeps the other language or falls back to the origina
 })
 
 test('translation preserves a timestamped YouTube player and the channel name', async t => {
-  const request = worker(t, req => {
-    const u = new URL(req.url)
+  const request = worker(t, u => {
     if (u.hostname === 'translate.googleapis.com') {
       assert.equal(u.searchParams.get('q'), 'Me at the zoo')
       return Response.json([[[u.searchParams.get('tl') === 'sv' ? 'Jag på zoo' : 'Yo en el zoo']]])
@@ -661,7 +640,6 @@ test('translation preserves a timestamped YouTube player and the channel name', 
 
 test('the service worker resolves new navigation URLs locally with the same targets as the edge', async t => {
   const edge = worker(t, () => assert.fail('clicks must skip providers'))
-  const origin = 'https://sharing.sh'
   let onFetch, stored, reads = 0
   globalThis.self = {
     location: new URL(origin),
@@ -734,19 +712,13 @@ test('first clicks use the final X and YouTube URLs without any post or translat
     ['/sv/jNQXAC9IVRw?t=5', desktop, 'https://www.youtube.com/watch?v=jNQXAC9IVRw&t=5s'],
     ['/youtu.be/jNQXAC9IVRw?si=discard&t=1m5s', 'Mozilla/5.0 (iPhone)', 'https://m.youtube.com/watch?v=jNQXAC9IVRw&t=65s']
   ]) {
-    const response = await request(path, { headers: { 'User-Agent': agent } })
-    assert.equal(response.status, 307)
-    assert.equal(response.headers.get('Location'), destination)
-    assert.equal(response.headers.get('Vary'), 'User-Agent')
-    assert.equal(await response.text(), '')
+    await visit(request, path, destination, agent)
   }
 })
 
 test('public artifacts, chats and Sites work in the browser, API and first-click redirect', async t => {
-  serveBrowserParser(t)
-  const { shareLink } = await import('../assets/share.js')
+  const { shareLink } = await browserParser(t)
   const request = worker(t, () => assert.fail('visitor clicks must not load a share'))
-  const origin = 'https://sharing.sh'
   const slug = 'AbcdEfghIjklMnopQrst12'
   const id = 'abcde0123456789fabcde0123456789f'
   const uuid = '11111111-2222-4333-8444-555555555555'
@@ -764,9 +736,7 @@ test('public artifacts, chats and Sites work in the browser, API and first-click
     assert.equal(await shareLink(origin + path, origin), origin + path)
     assert.equal(await (await request('/link', { method: 'POST', body: input })).text(), path)
     for (const alias of [path, '/en' + path, '/' + source + '?s=19', '/' + url]) {
-      const click = await request(alias, { headers: { 'User-Agent': 'Mozilla' } })
-      assert.equal(click.status, 307, alias)
-      assert.equal(click.headers.get('Location'), url)
+      await visit(request, alias, url)
     }
   }
   for (const raw of [
@@ -783,8 +753,8 @@ test('public artifacts, chats and Sites work in the browser, API and first-click
 
 test('shared chats show the first final answer, skipping prompts, tool output and later turns', async t => {
   const id = 'cx_0123456789abcdef0123456789abcdef'
-  const request = worker(t, req => {
-    assert.equal(req.url, 'https://chatgpt.com/backend-api/wham/shared_threads/' + id)
+  const request = worker(t, ({ href }) => {
+    assert.equal(href, 'https://chatgpt.com/backend-api/wham/shared_threads/' + id)
     return Response.json({title: 'Orbit & Sketch', turns: [
       {items: [
         {type: 'userMessage', text: 'omit prompt'}, {type: 'agentMessage', phase: 'commentary', text: 'omit progress'},
@@ -806,16 +776,16 @@ test('shared chats show the first final answer, skipping prompts, tool output an
 
 test('artifact screenshots, same-site images and text-only Canvas cards', async t => {
   const image = 'https://test.frame.claudeusercontent.com/_f/ab/_card.jpg'
-  const request = worker(t, req => {
-    switch (new URL(req.url).host) {
+  const request = worker(t, (url, headers) => {
+    switch (url.host) {
       case 'claude.ai':
-        assert.match(req.headers.get('user-agent'), /SharingIsCaring/)
+        assert.match(headers.get('user-agent'), /SharingIsCaring/)
         return new Response(`<meta property="og:title" content="Demo &amp; Example"><meta property="og:description" content="Move the slider."><meta property="og:image" content="${image}">`)
       case 'orbit.demo.chatgpt.site':
         return new Response('<title>Orbit Sketch</title><meta name="description" content="A miniature solar system"><meta property="og:image" content="/orbit.jpg">')
       case 'chatgpt.com':
         return new Response('<title>ChatGPT - Physics</title><meta property="og:image" content="https://broken,host.com/cover.png">')
-      default: assert.fail(req.url)
+      default: assert.fail(url.href)
     }
   })
   const artifact = '/a/AbcdEfghIjklMnopQrst12'
@@ -842,9 +812,7 @@ test('unavailable shares fall back to the original without following a sign-in r
 })
 
 test('GitHub selections survive editing and shortening in the browser', async t => {
-  serveBrowserParser(t)
-  const { repositoryInput, linkLanguages, selectLines, shareLink } = await import('../assets/share.js')
-  const origin = 'https://sharing.sh'
+  const { repositoryInput, linkLanguages, selectLines, shareLink } = await browserParser(t)
   const file = 'https://github.com/anomalyco/thorn/blob/dev/cli%2Fui.blood'
   const short = origin + '/gh/anomalyco/thorn/b/dev/cli/ui.blood'
   const selected = selectLines(file, origin, 21, 23)
@@ -887,9 +855,8 @@ async function readCard(request, url, ttl = 300) {
 }
 
 test('one bounded source fetch feeds Discord selections, Slack and the full file', async t => {
-  const calls = []
-  const request = worker(t, req => {
-    calls.push([req.url, req.headers.get('range')])
+  const request = worker(t, (_, headers) => {
+    assert.equal(headers.get('range'), 'bytes=0-131072')
     return new Response('\uFEFFnamespace sample;\r\n\r\nfn hello() {\r\n    print("</script>");\r\n}\r\n', { status: 206 })
   })
   const file = '/gh/test/repo/b/dev/cli/my_file.blood'
@@ -897,11 +864,8 @@ test('one bounded source fetch feeds Discord selections, Slack and the full file
   const target = 'https://github.com/test/repo/blob/dev/cli/my_file.blood#L3-L5'
   const link = await request('/link', { method: 'POST', body: target })
   assert.equal(await link.text(), relative)
-  const browser = await request(relative, { headers: { 'User-Agent': 'Mozilla' } })
-  assert.equal(browser.status, 307)
-  assert.equal(browser.headers.get('Location'), target)
-  assert.equal(browser.headers.get('Content-Length') ?? '0', '0')
-  assert.deepEqual(calls, [])
+  await visit(request, relative, target)
+  assert.deepEqual(request.calls, [])
   const html = await (await request('/github.com/test/repo/blob/dev/cli%2Fmy_file.blood?L3-L5')).text()
   const parts = discord(html)
   const item = card(parts)
@@ -926,14 +890,14 @@ test('one bounded source fetch feeds Discord selections, Slack and the full file
   const full = card(discord(await (await request('/sv' + file)).text()))
   assert.match(full.description, /namespace sample;/)
   assert.notDeepEqual(await readCard(request, full.media.url), png)
-  assert.deepEqual(calls, [['https://raw.githubusercontent.com/test/repo/dev/cli/my_file.blood', 'bytes=0-131072']])
+  assert.deepEqual(request.calls.map(url => url.href), ['https://raw.githubusercontent.com/test/repo/dev/cli/my_file.blood'])
 })
 
 test('GitHub file cards handle nested fences, binary files and ignored Range requests', async t => {
-  const request = worker(t, req => {
-    const name = new URL(req.url).pathname.split('/').pop()
+  const request = worker(t, (url, headers) => {
+    const name = url.pathname.split('/').pop()
     if (name === 'image.png') {
-      assert.equal(req.headers.get('range'), 'bytes=0-15')
+      assert.equal(headers.get('range'), 'bytes=0-15')
       return new Response(Uint8Array.from([137,80,78,71,13,10,26,10]))
     }
     if (name === 'bad.bin') return new Response('private\0bytes')
@@ -950,19 +914,16 @@ test('GitHub file cards handle nested fences, binary files and ignored Range req
 })
 
 test('GitHub PR summaries, comments, reviews and file links show distinct content', async t => {
-  const routes = []
   const user = { login: 'user-name', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4' }
   const base = 'https://github.com/org/my_repo/pull/42'
   const patch = '@@ -10,2 +10,2 @@ fn a\n-if (old)\n+if (new)\n {}'
-  const request = worker(t, req => {
-    const { hostname, pathname } = new URL(req.url)
-    routes.push(pathname)
+  const request = worker(t, ({ hostname, pathname }, headers) => {
     if (hostname === 'patch-diff.githubusercontent.com') {
       assert.equal(pathname, '/raw/org/my_repo/pull/42.diff')
       return new Response('diff --git a/foo.rs b/foo.rs\n' + patch)
     }
     assert.equal(hostname, 'api.github.com')
-    assert.equal(req.headers.get('accept'), 'application/vnd.github.text+json')
+    assert.equal(headers.get('accept'), 'application/vnd.github.text+json')
     if (pathname.endsWith('/issues/comments/42')) return Response.json({
       html_url: base + '#issuecomment-42', user, body: 'A reply'
     })
@@ -994,16 +955,13 @@ test('GitHub PR summaries, comments, reviews and file links show distinct conten
   assert.match(card(files).description, /\+1 −1/)
   assert.match(card(files).description, /-if \(old\)\n\+if \(new\)/)
   await readCard(request, card(files).media.url)
-  assert.equal(routes.length, 5)
+  assert.equal(request.calls.length, 5)
   const unrelated = await request('/gh/org/my_repo/pr/45?issuecomment-42')
   assert.equal(unrelated.status, 307)
 })
 
 test('GitHub API fallback uses the public page and follows only numeric repository moves', async t => {
-  const calls = []
-  const request = worker(t, req => {
-    const { hostname, pathname } = new URL(req.url)
-    calls.push(hostname + pathname)
+  const request = worker(t, ({ hostname, pathname }) => {
     if (hostname === 'github.com') return new Response(
       '<meta property="og:title" content="Fast &amp; small · Issue #2 · o/r">' +
       '<meta property="og:description" content="Details &amp; context">')
@@ -1018,24 +976,23 @@ test('GitHub API fallback uses the public page and follows only numeric reposito
   assert.match(card(limited).description, /Fast & small/)
   assert.equal(limited[1].content, 'Details & context')
   assert.equal((await request('/gh/o/r/i/3')).status, 307)
-  assert.deepEqual(calls, ['api.github.com/repos/o/r/issues/1', 'api.github.com/repositories/15/issues/1',
-    'api.github.com/repos/o/r/issues/2', 'github.com/o/r/issues/2', 'api.github.com/repos/o/r/issues/3'])
+  assert.deepEqual(request.calls.map(url => url.hostname + url.pathname), [
+    'api.github.com/repos/o/r/issues/1', 'api.github.com/repositories/15/issues/1',
+    'api.github.com/repos/o/r/issues/2', 'github.com/o/r/issues/2', 'api.github.com/repos/o/r/issues/3'
+  ])
 })
 
 test('one repository lookup feeds the compact image, activity links, alt text and Slack', async t => {
-  const calls = []
   const base = 'https://github.com/owner/my_repo'
   const about = {
     description: 'A tiny library for 🦀 and 日本語', stargazerCount: 5001, forksCount: 1,
     sections: { releases: { releaseCount: 4 } },
     repo: { ownerAvatarUrl: 'https://avatars.githubusercontent.com/u/1?s=60&v=4' }
   }
-  const request = worker(t, req => {
-    const { hostname, pathname } = new URL(req.url)
+  const request = worker(t, ({ hostname, pathname }, headers) => {
     assert.equal(hostname, 'github.com')
-    calls.push(pathname)
     if (pathname === '/owner/my_repo') {
-      assert.equal(req.headers.get('range'), 'bytes=0-245759')
+      assert.equal(headers.get('range'), 'bytes=0-245759')
       return new Response(`<meta property="og:url" content="${base}">
         <script>{"localNavigation":[{"id":"issues","count":5001},{"id":"pull-requests","count":0}]}</script>
         <script data-target="react-app.embeddedData">{"payload":{"codeViewRepoRoute":{
@@ -1043,7 +1000,7 @@ test('one repository lookup feeds the compact image, activity links, alt text an
           {"preferredFileType":"readme"},{"preferredFileType":"license","tabName":"MIT"},
           {"preferredFileType":"license","tabName":"Apache-2.0"}],"sidebarAboutData":${JSON.stringify(about)}}}}}</script>`)
     }
-    assert.equal(req.headers.get('accept'), 'application/json')
+    assert.equal(headers.get('accept'), 'application/json')
     if (pathname.endsWith('/contributors')) return Response.json({ contributorCount: 2 })
     assert.equal(pathname, '/owner/my_repo/_sidebar/languages')
     return Response.json({ languages: [
@@ -1052,10 +1009,8 @@ test('one repository lookup feeds the compact image, activity links, alt text an
     ] })
   })
   const path = '/gh/owner/my_repo'
-  const browser = await request(path, { headers: { 'User-Agent': 'Mozilla' } })
-  assert.equal(browser.status, 307)
-  assert.equal(browser.headers.get('location'), base)
-  assert.deepEqual(calls, [])
+  await visit(request, path, base)
+  assert.deepEqual(request.calls, [])
   const parts = discord(await (await request(path)).text())
   assert.equal(parts[0].components[0].content, '## [owner/my_repo](' + base + ')\n' + about.description)
   assert.equal(parts[0].accessory.media.url, 'https://avatars.githubusercontent.com/u/1?s=192&v=4')
@@ -1077,57 +1032,55 @@ test('one repository lookup feeds the compact image, activity links, alt text an
   assert.ok(slack.includes(full))
   assert.notDeepEqual(await readCard(request, full), png)
   assert.doesNotMatch(slack, /discord:component-embed/)
-  assert.deepEqual(calls.sort(), ['/owner/my_repo', '/owner/my_repo/_sidebar/contributors', '/owner/my_repo/_sidebar/languages'])
+  assert.deepEqual(request.calls.map(url => url.pathname).sort(), [
+    '/owner/my_repo', '/owner/my_repo/_sidebar/contributors', '/owner/my_repo/_sidebar/languages'
+  ])
 })
 
 test('only an uncached repository image asks for up to three contributor portraits', async t => {
   const cdn = 'https://avatars.githubusercontent.com/u/'
-  const calls = []
-  // Solid #13bf47, 84 by 84. The decoded color must reach the card palette.
   const avatar = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAFQAAABUCAMAAAArteDzAAAAA1BMVEUTv0cy/0a3AAAAHklEQVRYw+3BAQ0AAADCoPdPbQ43oAAAAAAAAIAnAxvkAAEeS6SYAAAAAElFTkSuQmCC', 'base64')
-  const request = worker(t, req => {
-    calls.push(req.url)
-    if (req.url.startsWith(cdn + '1?')) return new Response(avatar)
-    if (req.url.startsWith(cdn + '2?')) return Response.redirect('https://example.org/avatar')
-    if (req.url.startsWith(cdn + '3?')) return new Response('x'.repeat(32769))
-    if (req.url.endsWith('/contributors')) return Response.json({
+  const request = worker(t, ({ href }) => {
+    if (href.startsWith(cdn + '1?')) return new Response(avatar)
+    if (href.startsWith(cdn + '2?')) return Response.redirect('https://example.org/avatar')
+    if (href.startsWith(cdn + '3?')) return new Response('x'.repeat(32769))
+    if (href.endsWith('/contributors')) return Response.json({
       contributorCount: 4,
       contributors: [1, 2, 3, 4].map(id => ({ avatarUrl: cdn + id + '?s=64&extra=ignore' }))
     })
-    if (req.url.endsWith('/languages')) return Response.json({ languages: [
+    if (href.endsWith('/languages')) return Response.json({ languages: [
       { name: 'Go', percentage: 100, color: '#00add8' }
     ] })
-    return new Response(`<meta property="og:url" content="${req.url}">
+    return new Response(`<meta property="og:url" content="${href}">
       <script data-target="react-app.embeddedData">{"commitCount":42,"sidebarAboutData":{
         "description":"A small project","stargazerCount":5,"forksCount":2}}</script>`)
   })
   const path = '/gh/o/r'
-  assert.equal((await request(path, { headers: { 'User-Agent': 'Mozilla' } })).status, 307)
-  assert.equal(calls.length, 0)
+  await visit(request, path, 'https://github.com/o/r')
+  assert.equal(request.calls.length, 0)
   const parts = discord(await (await request(path)).text())
   assert.deepEqual(parts.map(p => p.type), [12, 10])
   assert.match(card(parts).description, /o\/r · 5 stars · 2 forks · 4 contributors .*Go 100%\nA small project/)
   assert.equal(parts[1].content, '[42 commits](https://github.com/o/r/commits)')
-  assert.equal(calls.length, 3)
+  assert.equal(request.calls.length, 3)
   for (const url of [card(parts).media.url, 'https://sharing.sh/card/v4/gh/o/cold.png']) {
-    // The second image arrives at an edge without cached metadata.
-    calls.length = 0
+    request.calls.length = 0
     const png = await readCard(request, url)
     assert.ok(png.readUInt32BE(20) > 500)
     assert.ok(png.includes(Buffer.from([0x13, 0xbf, 0x47])))
     assert.deepEqual(await readCard(request, url), png)
-    assert.equal(calls.length, url.includes('cold') ? 6 : 3)
-    assert.deepEqual(calls.slice(-3).sort(), [1, 2, 3].map(id => cdn + id + '?s=84&v=4'))
+    assert.equal(request.calls.length, url.includes('cold') ? 6 : 3)
+    assert.deepEqual(request.calls.slice(-3).map(url => url.href).sort(), [1, 2, 3].map(id => cdn + id + '?s=84&v=4'))
   }
 })
 
 test('activity updates change the links without invalidating the same repository image', async t => {
   async function preview(stars, pulls, commits, description = '', user = 7) {
-    const request = worker(t, req => {
-      if (req.url.endsWith('/contributors')) return Response.json({
+    const request = worker(t, ({ href }) => {
+      if (href.endsWith('/contributors')) return Response.json({
         contributors: [{ avatarUrl: 'https://avatars.githubusercontent.com/u/' + user }]
       })
-      if (req.url.includes('/_sidebar/')) return Response.json({})
+      if (href.includes('/_sidebar/')) return Response.json({})
       return new Response(`<meta property="og:url" content="https://github.com/o/r">
         <script>{"localNavigation":[{"id":"pull-requests","count":${pulls}}]}</script>
         <script data-target="react-app.embeddedData">{"commitCount":${commits},
@@ -1146,7 +1099,7 @@ test('activity updates change the links without invalidating the same repository
 })
 
 test('a lone repository counter stays in native text', async t => {
-  const request = worker(t, req => req.url.includes('/_sidebar/') ? Response.json({}) :
+  const request = worker(t, ({ href }) => href.includes('/_sidebar/') ? Response.json({}) :
     new Response(`<meta property="og:url" content="https://github.com/o/r">
       <script data-target="react-app.embeddedData">{"sidebarAboutData":{"stargazerCount":8}}</script>`))
   const parts = discord(await (await request('/gh/o/r')).text())
@@ -1158,8 +1111,7 @@ test('repository sidebars recover independently, and a complete chart replaces a
   const api = []
   const avatars = []
   function preview(limited) {
-    return worker(t, req => {
-      const { hostname, pathname, search } = new URL(req.url)
+    return worker(t, ({ hostname, pathname, search }) => {
       if (hostname === 'avatars.githubusercontent.com') {
         avatars.push(pathname)
         return new Response('unavailable', { status: 503 })
@@ -1203,10 +1155,7 @@ test('repository sidebars recover independently, and a complete chart replaces a
 })
 
 test('a busy GitHub edge can use the About panel only for a matching public repository', async t => {
-  const calls = []
-  const request = worker(t, req => {
-    const { hostname, pathname } = new URL(req.url)
-    calls.push(pathname)
+  const request = worker(t, ({ hostname, pathname }) => {
     if (hostname === 'api.github.com') return new Response('', { status: 403 })
     if (pathname.endsWith('/contributors')) return Response.json({ contributorCount: 6 })
     if (pathname.endsWith('/languages')) return Response.json({})
@@ -1223,17 +1172,14 @@ test('a busy GitHub edge can use the About panel only for a matching public repo
   assert.match(item.description, /org\/project · 12 stars · 3 forks · 6 contributors\nData from About/)
   assert.equal(parts.at(-1).content, '[org/project](https://github.com/org/project)')
   await readCard(request, item.media.url, 60)
-  assert.equal(calls.length, 5)
+  assert.equal(request.calls.length, 5)
   for (const name of ['private', 'unknown', 'wrong']) {
     assert.equal((await request('/gh/org/' + name)).status, 307)
   }
 })
 
 test('REST recovery separates issues from PRs and respects the tighter cold PNG budget', async t => {
-  const calls = []
-  const request = worker(t, req => {
-    const { hostname, pathname, search } = new URL(req.url)
-    calls.push(pathname)
+  const request = worker(t, ({ hostname, pathname, search }) => {
     if (hostname === 'github.com') {
       if (pathname === '/o/r/_sidebar/contributors') return Response.json({ contributorCount: 1 })
       return new Response('', { status: 503 })
@@ -1246,20 +1192,17 @@ test('REST recovery separates issues from PRs and respects the tighter cold PNG 
   })
   const item = card(discord(await (await request('/gh/o/r')).text()))
   assert.match(item.description, /7 stars · 0 forks · 1 contributor · 0 commits · 7 open issues · 1 open PR · Go 100%/)
-  assert.equal(calls.length, 7)
+  assert.equal(request.calls.length, 7)
   await readCard(request, item.media.url, 60)
-  assert.equal(calls.length, 7)
-  calls.length = 0
+  assert.equal(request.calls.length, 7)
+  request.calls.length = 0
   await readCard(request, 'https://sharing.sh/card/v4/gh/other/repo.png', 60)
-  assert.equal(calls.length, 5)
+  assert.equal(request.calls.length, 5)
 })
 
 test('repository previews stay honest on missing sidebars, disabled issues and oversized READMEs', async t => {
-  const calls = []
-  const request = worker(t, req => {
-    const { hostname, pathname } = new URL(req.url)
+  const request = worker(t, ({ hostname, pathname }) => {
     assert.equal(hostname, 'github.com')
-    calls.push(pathname)
     if (pathname.endsWith('/languages')) return new Response('x'.repeat(17000))
     if (pathname.endsWith('/contributors')) return new Response('', { status: 429 })
     if (pathname.endsWith('/about')) return Response.json({
@@ -1277,11 +1220,11 @@ test('repository previews stay honest on missing sidebars, disabled issues and o
   assert.doesNotMatch(JSON.stringify(parts), /example\.org|contributors|issues|%|releases/)
   assert.ok(parts.at(-1).content.includes('/pulls)'))
   await readCard(request, card(parts).media.url)
-  assert.equal(calls.length, 4)
+  assert.equal(request.calls.length, 4)
 })
 
 test('a private repository never gets a card, even when a sidebar responds', async t => {
-  const request = worker(t, req => new URL(req.url).pathname.includes('/_sidebar/')
+  const request = worker(t, url => url.pathname.includes('/_sidebar/')
     ? Response.json({ contributorCount: 4 })
     : new Response('<meta property="og:url" content="https://github.com/o/r"><meta name="octolytics-dimension-repository_public" content="false">'))
   assert.equal((await request('/gh/o/r')).status, 307)
@@ -1300,8 +1243,7 @@ test('public GitHub pages use their own content and omit private Gists', async t
     '/gists/123abc': { public: true, owner: { login: 'ada' }, files: { 'lib.rs': {content:'zero\none\ntwo'} } },
     '/gists/123def': { public: false, owner: { login: 'ada' }, files: { 'lib.rs': {content:'hidden'} } }
   }
-  const request = worker(t, req => {
-    const url = new URL(req.url)
+  const request = worker(t, url => {
     if (url.hostname === 'github.com' && url.pathname.startsWith('/ada/test')) {
       return new Response('', { status: 503 })
     }
@@ -1334,15 +1276,12 @@ test('PR and file links can still show the correct hunk when a GitHub host is bu
   const hash = require('node:crypto').createHash('sha256').update('b.rs').digest('hex')
   const diff = 'diff --git a/a.rs b/a.rs\n@@ -1 +1 @@\n-old\n+one\n' +
     'diff --git a/b.rs b/b.rs\n@@ -7 +7 @@\n-old\n+two\n'
-  const calls = []
-  const request = worker(t, req => {
-    const {hostname, pathname} = new URL(req.url)
-    calls.push(hostname)
+  const request = worker(t, ({ hostname, pathname }, headers) => {
     if (hostname === 'patch-diff.githubusercontent.com') {
       return pathname.endsWith('/42.diff') ? new Response(diff) : new Response('', {status:503})
     }
     if (hostname === 'api.github.com' && pathname.endsWith('/43')) {
-      assert.equal(req.headers.get('accept'), 'application/vnd.github.diff')
+      assert.equal(headers.get('accept'), 'application/vnd.github.diff')
       return new Response(diff)
     }
     return new Response('', {status:429})
@@ -1355,15 +1294,14 @@ test('PR and file links can still show the correct hunk when a GitHub host is bu
   assert.match(card(files).description, /b\.rs\n-old\n\+two\n\nLine 7 · \+1 −1/)
   assert.doesNotMatch(card(files).description, /a\.rs/)
   await readCard(request, card(files).media.url)
-  assert.deepEqual(calls, ['api.github.com','github.com','patch-diff.githubusercontent.com',
-    'patch-diff.githubusercontent.com','api.github.com'])
+  assert.deepEqual(request.calls.map(url => url.hostname), [
+    'api.github.com', 'github.com', 'patch-diff.githubusercontent.com',
+    'patch-diff.githubusercontent.com', 'api.github.com'
+  ])
 })
 
 test('rate-limited GitHub cards retain the PR diffstat and issue body at the edge', async t => {
-  const calls = []
-  const request = worker(t, req => {
-    const {hostname,pathname} = new URL(req.url)
-    calls.push(pathname)
+  const request = worker(t, ({ hostname, pathname }) => {
     if (hostname === 'api.github.com') return new Response('', { status: 403 })
     assert.equal(hostname, 'github.com')
     if (pathname === '/org/test/pull/42/files') return new Response(`
@@ -1392,7 +1330,9 @@ test('rate-limited GitHub cards retain the PR diffstat and issue body at the edg
   assert.equal(issue[1].content, 'The full body')
   assert.match(card(issue).description, /2 comments/)
   await readCard(request, card(issue).media.url)
-  assert.deepEqual(calls, ['/repos/org/test/pulls/42', '/org/test/pull/42/files', '/repos/org/test/issues/7', '/org/test/issues/7'])
+  assert.deepEqual(request.calls.map(url => url.pathname), [
+    '/repos/org/test/pulls/42', '/org/test/pull/42/files', '/repos/org/test/issues/7', '/org/test/issues/7'
+  ])
 })
 
 test('public GitHub pages retain code and metadata when the API is busy', async t => {
@@ -1413,11 +1353,10 @@ test('public GitHub pages retain code and metadata when the API is busy', async 
       <script data-target="react-app.embeddedData">{"payload":{"commitRoute":{"commit":{"oid":"def5678"},
       "diffEntryData":[{"path":"incomplete.rs","diffLines":[`
   }
-  const calls = []
-  const request = worker(t, req => {
-    const { hostname, pathname } = new URL(req.url)
+  const pagesRead = []
+  const request = worker(t, ({ hostname, pathname }) => {
     if (hostname === 'api.github.com') return new Response('', { status: 429 })
-    calls.push(pathname)
+    pagesRead.push(pathname)
     assert.equal(hostname, 'github.com')
     assert.ok(Object.hasOwn(pages, pathname))
     return new Response(pages[pathname])
@@ -1435,17 +1374,16 @@ test('public GitHub pages retain code and metadata when the API is busy', async 
     assert.doesNotMatch(item.description, /incomplete\.rs|Q2 · ada/)
     await readCard(request, item.media.url)
   }
-  assert.deepEqual(calls, Object.keys(pages))
+  assert.deepEqual(pagesRead, Object.keys(pages))
 })
 
 test('Gist fallback confirms visibility and owner before reading only the chosen file', async t => {
   const raw = []
   const rev = 'a'.repeat(40)
-  const request = worker(t, req => {
-    const { hostname, pathname } = new URL(req.url)
+  const request = worker(t, ({ hostname, pathname }, headers) => {
     if (hostname === 'api.github.com') return new Response('', { status: 403 })
     if (hostname === 'gist.github.com') {
-      assert.equal(req.headers.get('range'), 'bytes=0-8191')
+      assert.equal(headers.get('range'), 'bytes=0-8191')
       const meta = {
         public: pathname.includes('abcde'),
         owner: 'ada',
@@ -1473,11 +1411,10 @@ test('Gist fallback confirms visibility and owner before reading only the chosen
 })
 
 test('GitHub pages follow one repository move and keep the original resource', async t => {
-  const calls = []
-  const request = worker(t, req => {
-    const { hostname, pathname } = new URL(req.url)
+  const pagesRead = []
+  const request = worker(t, ({ hostname, pathname, href }) => {
     if (hostname === 'api.github.com') return new Response('', { status: 403 })
-    calls.push(req.url)
+    pagesRead.push(href)
     if (pathname === '/new/r/issues/1') return new Response('<meta property="og:title" content="Moved">')
     if (pathname === '/old/r/issues/2') return Response.redirect('https://example.org/new/r/issues/2', 301)
     if (pathname === '/old/r/issues/3') return Response.redirect('https://github.com/new/r/issues/4', 301)
@@ -1487,16 +1424,12 @@ test('GitHub pages follow one repository move and keep the original resource', a
   assert.match(item.description, /Moved/)
   await readCard(request, item.media.url)
   for (const id of [2, 3, 5]) assert.equal((await request('/gh/old/r/i/' + id)).status, 307)
-  assert.deepEqual(calls, ['old/r/issues/1', 'new/r/issues/1', 'old/r/issues/2', 'old/r/issues/3',
+  assert.deepEqual(pagesRead, ['old/r/issues/1', 'new/r/issues/1', 'old/r/issues/2', 'old/r/issues/3',
     'old/r/issues/5', 'new/r/issues/5'].map(path => 'https://github.com/' + path))
 })
 
 test('card URLs accept only canonical GitHub paths and skip unsupported glyphs', async t => {
-  const calls = []
-  const request = worker(t, req => {
-    calls.push(req.url)
-    return new Response('const key = "你好世界";\nnext();')
-  })
+  const request = worker(t, () => new Response('const key = "你好世界";\nnext();'))
   for (const path of [
     '/card/v4/discord/discord/gh/o/r.png', '/card/v4/discord/sv/hf/org/data.png',
     '/card/v4/x/20.png', '/card/v4/gh/org/project/b/dev/a.js.png?L2-L1',
@@ -1507,7 +1440,7 @@ test('card URLs accept only canonical GitHub paths and skip unsupported glyphs',
   ]) {
     assert.equal((await request(path)).status, 404, path)
   }
-  assert.deepEqual(calls, [])
+  assert.deepEqual(request.calls, [])
   const file = '/gh/org/project/b/dev/a.js'
   const native = discord(await (await request(file)).text())
   assert.ok(!native.some(p => p.type === 12))
@@ -1515,19 +1448,17 @@ test('card URLs accept only canonical GitHub paths and skip unsupported glyphs',
   assert.equal((await request('/card/v4' + file + '.png')).status, 404)
   const selected = card(discord(await (await request(file + '?L2')).text()))
   await readCard(request, selected.media.url)
-  // Previous previews advertised language-prefixed GitHub images. Their canonical path now omits it.
   for (const code of ['sv', 'de,es']) {
     const old = selected.media.url.replace('/discord/gh/', '/discord/' + code + '/gh/')
     await readCard(request, old)
     const page = card(discord(await (await request('/' + code + file + '?L2')).text()))
     assert.equal(page.media.url, selected.media.url)
   }
-  assert.equal(calls.length, 1)
+  assert.equal(request.calls.length, 1)
 })
 
 test('anonymous page fallback matches the exact review or reply only', async t => {
-  const request = worker(t, req => {
-    const {hostname,pathname} = new URL(req.url)
+  const request = worker(t, ({ hostname, pathname }) => {
     if (hostname === 'api.github.com') return new Response('', {status:429})
     assert.equal(hostname, 'github.com')
     if (pathname === '/org/test/issues/5') return new Response(`
@@ -1560,9 +1491,7 @@ test('anonymous page fallback matches the exact review or reply only', async t =
 })
 
 test('Hugging Face URLs shorten locally and /hf/ is never a translation prefix', async t => {
-  serveBrowserParser(t)
-  const { shareLink, repositoryInput, linkLanguages, selectLines } = await import('../assets/share.js')
-  const origin = 'https://sharing.sh'
+  const { shareLink, repositoryInput, linkLanguages, selectLines } = await browserParser(t)
   const source = 'https://hf.co/Qwen/Qwen3-8B'
   const short = origin + '/hf/Qwen/Qwen3-8B'
   assert.equal(await shareLink(source + '?utm_source=social', origin), short)
@@ -1586,7 +1515,6 @@ test('Hugging Face URLs shorten locally and /hf/ is never a translation prefix',
 
 test('a language chosen before the first URL never carries over to the next', async () => {
   const { previewInput } = await import('../assets/share.js')
-  const origin = 'https://sharing.sh'
   const first = { text: '', languages: ['es'] }
   const blog = 'https://hf.co/blog/x'
   const pasted = previewInput(blog, origin, first, 'insertFromPaste')
@@ -1607,9 +1535,7 @@ test('a language chosen before the first URL never carries over to the next', as
 })
 
 test('Hub line controls use the repository action, never a path component', async t => {
-  serveBrowserParser(t)
-  const { repositoryInput, shareLink } = await import('../assets/share.js')
-  const origin = 'https://sharing.sh'
+  const { repositoryInput, shareLink } = await browserParser(t)
   for (const repo of ['o/r', 'spaces/o/r', 'datasets/o/r', 'datasets/o/blob']) {
     for (const action of ['raw', 'resolve', 'tree', 'blob']) {
       const path = '/' + repo + '/' + action + '/main/blob/foo/bar'
@@ -1622,9 +1548,7 @@ test('Hub line controls use the repository action, never a path component', asyn
 })
 
 test('Hub host names ignore case but owners named Blog or Posts are repositories', async t => {
-  serveBrowserParser(t)
-  const { repositoryInput, shareLink } = await import('../assets/share.js')
-  const origin = 'https://sharing.sh'
+  const { repositoryInput, shareLink } = await browserParser(t)
   for (const owner of ['Blog', 'Posts']) {
     const path = '/' + owner + '/model/blob/main/a.rs'
     const url = 'https://HuggingFace.co' + path
@@ -1637,9 +1561,7 @@ test('Hub host names ignore case but owners named Blog or Posts are repositories
 })
 
 test('Hub clicks skip all upstream work and one model lookup covers files, Slack and the PNG', async t => {
-  const calls = []
-  const request = worker(t, req => {
-    calls.push(new URL(req.url))
+  const request = worker(t, () => {
     return Response.json({
       id: 'Qwen/Qwen3-8B', private: false, disabled: false, likes: 1567, downloads: 5400000,
       tags: ['license:apache-2.0', 'base_model:Qwen/Qwen3-8B-Base'], pipeline_tag: 'text-generation',
@@ -1652,14 +1574,11 @@ test('Hub clicks skip all upstream work and one model lookup covers files, Slack
   const link = await request('/link', { method: 'POST', body: target + file + '&token=ignore&utm_source=feed' })
   assert.equal(await link.text(), path + file)
   for (const prefix of [path, '/huggingface.co/Qwen/Qwen3-8B', '/' + target]) {
-    const click = await request(prefix + file, { headers: { 'User-Agent': 'Mozilla/5.0' } })
-    assert.equal(click.status, 307)
-    assert.equal(click.headers.get('Location'), target + file)
-    assert.equal(await click.text(), '')
+    await visit(request, prefix + file, target + file, 'Mozilla/5.0')
   }
   assert.equal((await request('/card/v4' + path + '/tree/main.png')).status, 404)
   assert.equal((await request('/card/v4' + path + '.png?r=nope')).status, 404)
-  assert.deepEqual(calls, [])
+  assert.deepEqual(request.calls, [])
   const parts = discord(await (await request('/huggingface.co/Qwen/Qwen3-8B')).text())
   const image = card(parts)
   assert.match(image.description, /Qwen3-8B.*Qwen/)
@@ -1680,15 +1599,15 @@ test('Hub clicks skip all upstream work and one model lookup covers files, Slack
   assert.notDeepEqual(await readCard(request, full), png)
   assert.deepEqual(await readCard(request, image.media.url), png)
   assert.doesNotMatch(slack, /discord:component-embed/)
-  assert.equal(calls.length, 1)
-  assert.equal(calls[0].origin + calls[0].pathname, 'https://huggingface.co/api/models/Qwen/Qwen3-8B')
-  const fields = calls[0].searchParams.getAll('expand')
+  assert.equal(request.calls.length, 1)
+  const [model] = request.calls
+  assert.equal(model.origin + model.pathname, 'https://huggingface.co/api/models/Qwen/Qwen3-8B')
+  const fields = model.searchParams.getAll('expand')
   assert.ok(fields.includes('safetensors') && fields.includes('private'))
   assert.ok(!fields.includes('siblings') && !fields.includes('config'))
 })
 
 test('Hub dataset, Space, paper and discussion cards keep their own facts, links and artwork', async t => {
-  const calls = []
   const fixtures = {
     '/api/datasets/lab/test': { private: false, id: 'lab/test', tags: ['format:parquet', 'size_categories:1K<n<10K'],
       description: 'Dataset summary\n\nQuestion answering on a collection of public documents.\n\n… See the full description on the dataset page: ...' },
@@ -1699,9 +1618,7 @@ test('Hub dataset, Space, paper and discussion cards keep their own facts, links
     '/api/models/lab/test/discussions/5': { title: 'Better examples', num: 5, status: 'open', repo: { name: 'lab/test' },
       author: { name: 'Alex' }, events: [{ type: 'comment', data: { hidden: true, latest: { raw: 'hidden body' } } }] }
   }
-  const request = worker(t, req => {
-    const url = new URL(req.url)
-    calls.push(url.origin + url.pathname)
+  const request = worker(t, url => {
     return Response.json(fixtures[url.pathname] || {})
   })
   const images = []
@@ -1724,14 +1641,12 @@ test('Hub dataset, Space, paper and discussion cards keep their own facts, links
     images.push(await readCard(request, image.media.url))
   }
   assert.equal(new Set(images.map(png => png.toString('base64'))).size, images.length)
-  assert.deepEqual(calls, Object.keys(fixtures).map(path => 'https://huggingface.co' + path))
+  assert.deepEqual(request.calls.map(url => url.origin + url.pathname),
+    Object.keys(fixtures).map(path => 'https://huggingface.co' + path))
 })
 
 test('Hub aliases follow one move within the same API and inaccessible pages fail closed', async t => {
-  const seen = []
-  const request = worker(t, req => {
-    const url = new URL(req.url)
-    seen.push(url)
+  const request = worker(t, url => {
     const move = location => new Response(null, {status: 307, headers: {location}})
     switch (url.pathname) {
       case '/api/datasets/old': return move('/api/datasets/owner/new?expand=siblings')
@@ -1747,21 +1662,21 @@ test('Hub aliases follow one move within the same API and inaccessible pages fai
   })
   const parts = discord(await (await request('/hf/datasets/old')).text())
   assert.match(card(parts).description, /new · owner/)
-  assert.equal(seen.length, 2)
-  assert.ok(seen[1].searchParams.has('expand','private'))
-  assert.ok(!seen[1].searchParams.has('expand','siblings'))
+  assert.equal(request.calls.length, 2)
+  assert.ok(request.calls[1].searchParams.has('expand','private'))
+  assert.ok(!request.calls[1].searchParams.has('expand','siblings'))
   for (const path of ['datasets/evil','datasets/switch','datasets/private','datasets/disabled','datasets/large','spaces/owner/private','datasets/absent']) {
     const res = await request('/hf/' + path)
     assert.equal(res.status, 307)
     assert.equal(res.headers.get('Location'), 'https://huggingface.co/' + path)
   }
-  assert.equal(seen.length, 9)
-  assert.ok(seen.every(url => url.origin === 'https://huggingface.co'))
+  assert.equal(request.calls.length, 9)
+  assert.ok(request.calls.every(url => url.origin === 'https://huggingface.co'))
 })
 
 test('Hub collections omit private items, profiles handle 404s and unsupported scripts stay readable', async t => {
-  const request = worker(t, req => {
-    switch (new URL(req.url).pathname) {
+  const request = worker(t, url => {
+    switch (url.pathname) {
       case '/api/collections/org/examples': return Response.json({
         owner: { name: 'org' }, title: 'Examples', private: false,
         items: [{ id: 'hidden/internal', private: true }, { id: 'org/sample', private: false, type: 'model' }]
@@ -1786,8 +1701,7 @@ test('Hub collections omit private items, profiles handle 404s and unsupported s
 })
 
 test('Hub posts embed only public media and blog posts keep their own covers', async t => {
-  const request = worker(t, req => {
-    const { pathname } = new URL(req.url)
+  const request = worker(t, ({ pathname }) => {
     if (pathname === '/blog/example') return new Response('<meta property="og:title" content="A new model"><meta property="og:image" content="https://huggingface.co/blog/assets/cover.png">')
     const props = JSON.stringify({socialPost: {
       url:pathname, author:{ name:'lab_test',fullname:'Jane' }, rawContent:'A small speech model.',

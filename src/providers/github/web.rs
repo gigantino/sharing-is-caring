@@ -1,9 +1,7 @@
 use super::{Client, Details, GitHub, Preview, Result, Value, http, ticket, url};
-use crate::providers::html;
+use crate::providers::{first_json, html};
 use serde_json::json;
 
-// Anonymous API limits are shared with other traffic from the same edge.
-// Keep a single bounded page read as a fallback. Discussions use this directly.
 pub(super) async fn fetch(
     client: &Client,
     kind: GitHub,
@@ -108,11 +106,7 @@ pub(super) fn embedded(html: &str, key: &str) -> Option<Value> {
 
 pub(super) fn field(data: &str, key: &str) -> Option<Value> {
     let value = data.split_once(key)?.1;
-    // Read the one object we use. The rest of the page may be incomplete.
-    serde_json::Deserializer::from_str(value)
-        .into_iter()
-        .next()?
-        .ok()
+    first_json(value)
 }
 
 fn parse(html: &str, kind: GitHub, repo: &str, id: &str) -> Option<Preview> {
@@ -147,7 +141,6 @@ fn parse(html: &str, kind: GitHub, repo: &str, id: &str) -> Option<Preview> {
     };
     let mut details = Details::new(repo, context);
     let name = if kind == GitHub::Discussion {
-        // GitHub appends the project and discussion number after the title.
         let project = repo.strip_prefix("orgs/").unwrap_or(repo);
         title
             .strip_suffix(&format!(" · {project} · Discussion #{id}"))
@@ -172,8 +165,6 @@ fn parse(html: &str, kind: GitHub, repo: &str, id: &str) -> Option<Preview> {
         if let Some(stats) = embedded(html, r#""headerInfo":"#) {
             details.changes(&stats);
         }
-        // The abbreviated page can end in the middle of a large diff. Use
-        // just the first complete file, or keep the commit summary alone.
         if let Some(first) = embedded(html, r#""diffEntryData":["#)
             && let Some(path) = first["path"].as_str()
             && let Some(lines) = first["diffLines"].as_array()
@@ -246,8 +237,6 @@ fn pull(html: &str, repo: &str, id: &str, title: &str, text: &str) -> Option<Pre
     ticket(&data, repo, id, GitHub::Pull)
 }
 
-// The API sometimes runs out of anonymous requests on just one edge. Read
-// only the exact reply or review, never the first comment on the page.
 pub(super) async fn comment(
     client: &Client,
     kind: GitHub,

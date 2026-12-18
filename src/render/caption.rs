@@ -47,6 +47,14 @@ impl<'a> Captions<'a> {
         Self { entries, truncated }
     }
 
+    pub fn body(&self, compact: bool, budget: usize, url: &str) -> Option<String> {
+        if compact {
+            self.fit(budget, url)
+        } else {
+            Some(self.full().into_owned())
+        }
+    }
+
     pub fn full(&self) -> Cow<'_, str> {
         if self.entries[0].0.is_empty() {
             return Cow::Borrowed(&self.entries[0].1.full);
@@ -60,7 +68,6 @@ impl<'a> Captions<'a> {
         )
     }
 
-    // Reserve room for both languages even if the first translation alone would fill the card.
     pub fn open_graph(&self, budget: usize) -> String {
         let share = budget.saturating_sub(2 * (self.entries.len() - 1)) / self.entries.len();
         self.entries
@@ -97,8 +104,8 @@ impl<'a> Captions<'a> {
             } else {
                 format!("-# {label}\n")
             };
-            let room = share.checked_sub(encoded_len(&section))?;
-            if !self.truncated && encoded_len(&caption.full) <= room {
+            let room = share.checked_sub(json_content_len(&section))?;
+            if !self.truncated && json_content_len(&caption.full) <= room {
                 section.push_str(&caption.full);
             } else {
                 section.push_str(&caption.fit(room, (!linked).then_some(original))?);
@@ -177,10 +184,10 @@ impl<'a> Caption<'a> {
     fn fit(&self, budget: usize, original: Option<&str>) -> Option<String> {
         let mut tail =
             original.map_or_else(|| "…".into(), |url| format!("… [Read full post]({url})"));
-        let mut room = budget.checked_sub(encoded_len(&tail))?;
+        let mut room = budget.checked_sub(json_content_len(&tail))?;
         for url in &self.links {
             let line = format!("\n<{url}>");
-            if let Some(left) = room.checked_sub(encoded_len(&line)) {
+            if let Some(left) = room.checked_sub(json_content_len(&line)) {
                 room = left;
                 tail.push_str(&line);
             }
@@ -189,7 +196,7 @@ impl<'a> Caption<'a> {
         loop {
             let excerpt = excerpt(&self.prose, bytes, usize::MAX);
             let mut body = markdown(excerpt.trim_end_matches('…'));
-            let size = encoded_len(&body);
+            let size = json_content_len(&body);
             if size <= room {
                 body.push_str(&tail);
                 return Some(body);
@@ -199,8 +206,7 @@ impl<'a> Caption<'a> {
     }
 }
 
-pub(super) fn encoded_len(text: &str) -> usize {
-    // The content of a JSON string inside the Discord script, excluding quotes.
+pub(super) fn json_content_len(text: &str) -> usize {
     text.bytes()
         .map(|b| match b {
             b'"' | b'\\' | b'\n' | b'\r' | b'\t' | 8 | 12 => 2,
@@ -219,7 +225,7 @@ fn byte_budget_matches_the_serialized_script() {
     let encoded = serde_json::to_string(&text)
         .unwrap()
         .replace('<', "\\u003c");
-    assert_eq!(encoded_len(&text), encoded.len() - 2);
+    assert_eq!(json_content_len(&text), encoded.len() - 2);
 }
 
 pub(super) fn markdown(raw: &str) -> String {

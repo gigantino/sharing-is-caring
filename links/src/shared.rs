@@ -53,15 +53,12 @@ impl Share {
                 })
             }),
         };
-        valid.then(|| Link {
-            post: Post::Shared(self, id.to_owned()),
-            original: self.url(id),
-            share_path: self.path(id),
-            languages: Vec::new(),
-            file: None,
-            lines: None,
-            media_index: None,
-            start_seconds: None,
+        valid.then(|| {
+            Link::new(
+                Post::Shared(self, id.to_owned()),
+                self.url(id),
+                self.path(id),
+            )
         })
     }
 }

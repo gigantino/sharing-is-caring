@@ -22,7 +22,6 @@ pub(super) fn post(
         format!("{author} · {site}")
     };
 
-    // Skip translation labels in the headline. Keep both versions in the description.
     let text = versions
         .first()
         .map_or(description.as_str(), |(_, text)| text.trim());
@@ -37,7 +36,6 @@ pub(super) fn post(
         let mut paragraphs = text.split("\n\n").map(str::trim).filter(|p| !p.is_empty());
         let lead = paragraphs.next().unwrap_or_default();
         let mut line = lead.replace(['\n', '\r'], " ");
-        // Include the quoted author when a short comment would lose its context.
         let quote_follows = preview.quote.is_some() && lead == preview.text.trim();
         if (quote_follows || lead.ends_with(':'))
             && let Some(next) = paragraphs.next()
@@ -47,7 +45,6 @@ pub(super) fn post(
         }
         excerpt(&line, TITLE_BYTES, 1)
     };
-    // Expanded cards can continue after a complete headline without repeating it.
     if title == *description {
         description.clear();
     } else if description

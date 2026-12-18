@@ -11,8 +11,6 @@ pub struct Request {
     targets: Vec<Language>,
 }
 
-// Only translations go in the cache. /es/, /en,es/ and /es,en/ can reuse
-// the same Spanish result when the post is already in English.
 pub type Translations = Vec<Option<String>>;
 
 fn is_original(preview: &Preview, lang: Language) -> bool {
@@ -43,7 +41,6 @@ pub(crate) fn versions<'a>(
 
 impl Request {
     pub fn new(link: &Link, preview: &Preview) -> Option<Self> {
-        // Repository metadata can contain code, identifiers and technical terms.
         if !link.post.can_translate() || preview.hub.is_some() {
             return None;
         }
@@ -79,7 +76,6 @@ impl Request {
     }
 }
 
-// Send prose only. A changed or missing placeholder invalidates the translation.
 struct Masked<'a> {
     text: String,
     protected: Vec<&'a str>,

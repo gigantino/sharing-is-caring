@@ -1,5 +1,3 @@
-// Contributor photos share the color slots used for syntax highlighting on
-// file cards. This keeps the whole card indexed, even with three portraits.
 use super::{ACCENT, BG, Canvas, GREY, Ink, WIDTH};
 use crate::providers::github::AVATAR_SIZE as SIZE;
 use std::io::Cursor;
@@ -54,8 +52,6 @@ fn decode(data: &[u8]) -> Option<Vec<u8>> {
     Some(rgb)
 }
 
-// Median cut over the occupied bins of a 4-bit-per-channel histogram.
-// The lookup table is shared by all three photos, so drawing a pixel is O(1).
 #[derive(Default, Clone, Copy)]
 struct Bin {
     key: usize,

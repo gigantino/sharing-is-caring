@@ -3,7 +3,6 @@ use super::{
     Code, Details, FOOTER, GitHub, HEADER, PAD, Preview, Snippet, changes, file_header, theme,
 };
 
-// A miniature of this file, centred on the shared selection.
 pub(super) fn minimap(c: &mut Canvas, room: i32, text: &str, snippet: &Snippet) {
     if room < 270 {
         return;
@@ -115,8 +114,6 @@ fn source_rows(details: &Details, snippet: &Snippet, selected: bool) -> Option<V
         Code::Directory(_) => return None,
     }
     if patch {
-        // Remove only indentation common to the entire hunk. Preserve the
-        // nesting of every line and spend the saved columns on actual code.
         let indent = lines
             .iter()
             .map(|r| &r.cells)
@@ -218,8 +215,6 @@ pub(super) fn draw(
     let gutter = 48 + digits * 17;
     let start = gutter + if patch { 70 } else { 30 };
     let min = if selected { 27 } else { 30 };
-    // Wrapping and scaling can only make the image taller, so this is a
-    // conservative width before we know the exact count of visual rows.
     let shortest = HEADER + FOOTER + 60 + lines.len() as i32 * (min * 3 / 2 + 3);
     let width = layout.right(shortest) - start;
     let longest = lines

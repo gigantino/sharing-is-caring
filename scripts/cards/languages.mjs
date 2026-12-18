@@ -1,5 +1,3 @@
-// Pre-rasterise language marks for the indexed PNG canvas. Requires npm,
-// librsvg, ImageMagick and tar. No icon downloads or SVG parsing at runtime.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -21,8 +19,6 @@ const marks = {
   SCSS: 'sass', OCaml: 'ocaml', Astro: 'astro', Clojure: 'clojure', GDScript: 'godot',
 }
 
-// Editor cards don't use the illustration highlights. Reuse 24
-// of them for saturated logo colours, alongside the stable font ramps.
 const rgb = n => [n >> 16, n >> 8 & 255, n & 255]
 const paper = rgb(0x10121b)
 const colors = [
@@ -86,8 +82,6 @@ try {
     const svg = i ? readFileSync(join(temp, files[i - 1])) : blood.toString().replace(/<rect[^>]+\/>/, '')
     return render(name, svg, 42)
   })
-  // Palette, little-endian tile offsets, then independent deflate streams.
-  // A file card inflates 1,764 bytes, regardless of how many marks we ship.
   const palette = Buffer.from(colors.flat())
   const offsets = Buffer.alloc((tiles.length + 1) * 4)
   let pos = palette.length + offsets.length

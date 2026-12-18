@@ -13,7 +13,6 @@ async function navigate(request, path) {
     const target = destination(path, self.navigator.userAgent)
     if (target) return Response.redirect(target, 307)
   } catch {
-    // Storage may have been cleared or the parser replaced during an update.
     ready = undefined
   }
   return fetch(request)

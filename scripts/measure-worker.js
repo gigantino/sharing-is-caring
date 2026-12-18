@@ -1,5 +1,3 @@
-// Pass one or more directories containing the built index.js and index_bg.wasm.
-// Run batches inside workerd so the harness only crosses HTTP once per batch.
 import { readFileSync } from 'node:fs'
 import { Miniflare } from 'miniflare'
 

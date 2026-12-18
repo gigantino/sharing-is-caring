@@ -1,5 +1,3 @@
-//! Small indexed canvas for unfurls. One byte per pixel, including glyph edges.
-//! Fonts and glyph masks are local. Only a requested PNG allocates a canvas.
 pub(super) use super::Layout;
 use ab_glyph::{Font, FontRef, PxScale};
 use std::{collections::HashMap, sync::OnceLock};
@@ -24,7 +22,6 @@ impl Layout {
 
 pub type Ink = u8;
 
-// A ramp of 16 coverage levels per ink keeps antialiasing in the PNG palette.
 pub const BG: Ink = 0;
 pub const WHITE: Ink = 15;
 pub const LIGHT: Ink = 31;
@@ -63,8 +60,6 @@ fn palette(accent: u32) -> Vec<u8> {
             palette.extend(mix(color, level, 15));
         }
     }
-    // Spend half the remaining palette on the dark end of the ramp so
-    // subtle gradients stay smooth. The last eight entries are highlights.
     for level in 0..32 {
         palette.extend(mix(accent, level, 128));
     }
@@ -245,8 +240,6 @@ fn shade(bg: Ink, ink: Ink, alpha: u8) -> Ink {
     if alpha == 15 {
         return ink;
     }
-    // The badge and the background share the fine-grained accent ramp.
-    // Interpolate on that ramp to avoid a dark seam around the badge.
     if ink >= GLOW && bg >= GLOW {
         let a = u16::from(alpha);
         return ((u16::from(ink) * a + u16::from(bg) * (15 - a) + 7) / 15) as Ink;
@@ -340,7 +333,6 @@ impl Canvas {
     }
 
     pub fn illustration(&mut self, badge: &Badge, bottom: i32, compressed: &[u8]) {
-        // These are precomputed palette indices, independent of the card's accent.
         let mut mask = vec![0; (ART_WIDTH * ART_HEIGHT) as usize];
         let size = miniz_oxide::inflate::decompress_slice_iter_to_slice(
             &mut mask,
@@ -363,7 +355,6 @@ impl Canvas {
         }
     }
 
-    // File cards use the illustration highlights for small language marks.
     pub fn language(&mut self, x: i32, y: i32, name: &str) -> bool {
         const COLORS: usize = 24 * 3;
         const NAMES: &str = include_str!("art/languages.txt");
@@ -417,7 +408,6 @@ impl Canvas {
         }
     }
 
-    // Repository cards use the dim text slots for solid language swatches.
     pub fn language_color(&mut self, i: usize, color: u32) -> Ink {
         let ink = DIM as usize - 15 + i;
         self.palette[ink * 3..ink * 3 + 3].copy_from_slice(&color.to_be_bytes()[1..]);
@@ -428,8 +418,6 @@ impl Canvas {
         self.round(x - r, y - r, 2 * r, 2 * r, r, ink);
     }
 
-    // The upper right carries the accent. A narrow, quadratic falloff keeps
-    // the left side quiet behind the title and compresses well without filters.
     pub fn glow(&mut self, width: i32, height: i32) {
         for y in 0..height {
             let row = (y * WIDTH + WIDTH - width) as usize;
@@ -457,15 +445,14 @@ impl Canvas {
         );
     }
 
-    // y is the centre of a line of capitals. Rasterise each glyph only once,
-    // reusing its coverage mask for every token colour and line.
-    pub fn text(&mut self, x: i32, y: i32, style: Style, s: &str) -> i32 {
+    pub fn text(&mut self, x: i32, cap_center_y: i32, style: Style, s: &str) -> i32 {
         let mut pen = x as f32;
-        let baseline = y + if style.face == Face::Icon {
-            style.px / 2
-        } else {
-            (style.px * 36 + 50) / 100
-        };
+        let baseline = cap_center_y
+            + if style.face == Face::Icon {
+                style.px / 2
+            } else {
+                (style.px * 36 + 50) / 100
+            };
         for c in s.chars() {
             let mask = self
                 .glyphs

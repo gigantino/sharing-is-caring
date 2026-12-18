@@ -6,8 +6,6 @@ pub mod edge;
 pub mod providers;
 pub mod render;
 
-// Only the visitor's browser may reuse a deterministic redirect. Crawlers
-// must be able to retry a missing preview as soon as the source recovers.
 pub fn share_cache_control(crawler: Option<Crawler>) -> &'static str {
     if crawler.is_some() {
         "no-store"
@@ -75,7 +73,6 @@ pub fn preview_ttl(post: &link::Post, preview: Option<&providers::Preview>) -> u
     {
         return 3600;
     }
-    // A slow watch page can leave a playable oEmbed card with no counts.
     if matches!(post, link::Post::YouTube(_))
         && preview.counts.views.is_none()
         && preview.counts.likes.is_none()

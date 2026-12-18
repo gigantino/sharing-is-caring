@@ -1,5 +1,6 @@
 use super::{
-    Client, Counts, Media, Preview, Result, count, dimensions, get_json, http::get_for, size,
+    Client, Counts, Media, Preview, Result, count, dimensions, first_json, get_json, http::get_for,
+    size,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -14,7 +15,6 @@ pub async fn fetch(client: &Client, id: &str) -> Result<Preview> {
         ("maxheight", "960"),
     ];
     let metadata = get_json(client, "https://www.youtube.com/oembed", &params);
-    // Keep the lightweight oEmbed card if the public watch page is slow or unavailable.
     let watch = get_for(client, Url::parse(&url).unwrap(), 1800);
     let (data, page) = futures_util::future::join(metadata, watch).await;
     let data = data?;
@@ -38,7 +38,6 @@ pub async fn fetch(client: &Client, id: &str) -> Result<Preview> {
     })
 }
 
-// Skip the large streaming formats, captions and tracking sections of the player.
 #[derive(Deserialize)]
 struct Player {
     #[serde(rename = "videoDetails")]
@@ -49,10 +48,7 @@ struct Player {
 
 fn public_details(html: &str, id: &str) -> Option<(Counts, String)> {
     let (_, tail) = html.split_once("ytInitialPlayerResponse = ")?;
-    let player = serde_json::Deserializer::from_str(tail)
-        .into_iter::<Player>()
-        .next()?
-        .ok()?;
+    let player = first_json::<Player>(tail)?;
     let details = &player.details;
     if details["videoId"] != id {
         return None;

@@ -39,7 +39,6 @@ struct Item {
 
 fn thread(data: &str) -> Option<Preview> {
     let thread = serde_json::from_str::<Thread>(data).ok()?;
-    // Only the first published answer. Skip user messages, progress, files and tools.
     let answer = thread
         .turns
         .first()?
@@ -68,7 +67,6 @@ fn thread(data: &str) -> Option<Preview> {
 }
 
 fn page(data: &str, kind: Share, url: &Url) -> Option<Preview> {
-    // Even a small Canvas can ship almost a megabyte of scripts after the head.
     let head = super::html::metadata(data, Some(32 * 1024));
     let meta = |name| {
         head.meta.iter().find_map(|tag| {

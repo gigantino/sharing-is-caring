@@ -16,7 +16,6 @@ mod slack;
 
 pub(crate) use caption::translation_source;
 
-// Also part of the image URL revision, so Discord and the edge switch together.
 pub(crate) const REPOSITORY_CARDS: &str = "github-cards-repository-v3";
 
 pub(crate) const HUB_CARDS: &str = "huggingface-cards-v1";
@@ -82,9 +81,6 @@ pub fn card_link(path: &str) -> Option<CardRequest> {
         return None;
     }
     if link.share_path != canonical {
-        // Old GitHub previews advertised a PNG with the requested language.
-        // Link::parse has already validated the prefix. Require the exact
-        // canonical suffix so no other alias can enter the image cache.
         let prefix = canonical
             .strip_suffix(&link.share_path)?
             .strip_prefix('/')?;
@@ -99,7 +95,6 @@ pub fn card_link(path: &str) -> Option<CardRequest> {
     match &link.post {
         Post::GitHub(GitHub::Repository, _) => {}
         Post::GitHub(..) if version.is_none() => {}
-        // All selections in the same Hub revision use a single PNG.
         Post::HuggingFace(Hub::Blog | Hub::Post, _) => return None,
         Post::HuggingFace(kind, key) if canonical == format!("/hf/{}{key}", kind.prefix()) => {}
         _ => return None,
@@ -158,7 +153,6 @@ pub fn page(
             .unwrap_or_default(),
         None => &preview.media[..preview.media.len().min(10)],
     };
-    // Clients with one gallery can show the quoted media when the author added none.
     let og_media = match &preview.quote {
         Some(q) if media.is_empty() && link.media_index.is_none() => q.post.media.as_slice(),
         _ => media,
@@ -171,7 +165,6 @@ pub fn page(
         &preview.counts,
         if slack { compact } else { exact },
     );
-    // Keep room for counts even when the fallback preview crops a long caption.
     let caption = caption::Captions::new(preview, if youtube { &[] } else { &versions });
     let budget = if slack { 900usize } else { 350 }.saturating_sub(stats.len() + 2);
     let quoted = preview
@@ -213,7 +206,6 @@ pub fn page(
         .filter(|line| !line.is_empty())
         .map(|line| {
             if video_titles.len() == 2 {
-                // Add only the counts that fit after both titles, views first.
                 let mut shown = title.clone();
                 for count in line.split(" · ") {
                     if shown.len() + " · ".len() + count.len() > TITLE_BYTES {
@@ -288,6 +280,16 @@ struct Metadata<'a> {
     component: Option<String>,
 }
 
+fn tag(html: &mut String, key: &str, value: &str) {
+    let attribute = if key.starts_with("og:") {
+        "property"
+    } else {
+        "name"
+    };
+    let value = escape(value);
+    writeln!(html, r#"<meta {attribute}="{key}" content="{value}">"#).unwrap();
+}
+
 fn document(link: &Link, crawler: Crawler, origin: Option<&str>, meta: Metadata<'_>) -> String {
     let Metadata {
         site,
@@ -300,7 +302,6 @@ fn document(link: &Link, crawler: Crawler, origin: Option<&str>, meta: Metadata<
         avatar,
         component,
     } = meta;
-    let site = escape(site);
     let slack = crawler == Crawler::Slack;
     let video = og_media.first().and_then(|item| item.video.as_deref());
     let (kind, card) = if video.is_some() || matches!(link.post, Post::YouTube(_)) {
@@ -317,18 +318,20 @@ fn document(link: &Link, crawler: Crawler, origin: Option<&str>, meta: Metadata<
 <meta name="robots" content="noindex">
 <link rel="canonical" href="{original}">
 <title>{}</title>
-<meta property="og:site_name" content="{site}">
-<meta property="og:url" content="{original}">
-<meta property="og:title" content="{}">
-<meta property="og:description" content="{}">
-<meta property="og:type" content="{kind}">
-<meta name="twitter:card" content="{card}">
-<meta name="theme-color" content="#{accent:06x}">
 "##,
-        html_escape::encode_text(title),
-        escape(player_title.unwrap_or(title)),
-        escape(description)
+        html_escape::encode_text(title)
     );
+    tag(&mut html, "og:site_name", site);
+    tag(&mut html, "og:url", &link.original);
+    tag(&mut html, "og:title", player_title.unwrap_or(title));
+    tag(&mut html, "og:description", description);
+    tag(&mut html, "og:type", kind);
+    tag(&mut html, "twitter:card", card);
+    writeln!(
+        html,
+        r##"<meta name="theme-color" content="#{accent:06x}">"##
+    )
+    .unwrap();
 
     if slack
         || matches!(
@@ -336,66 +339,35 @@ fn document(link: &Link, crawler: Crawler, origin: Option<&str>, meta: Metadata<
             Post::Shared(..) | Post::GitHub(..) | Post::HuggingFace(..)
         )
     {
-        writeln!(
-            html,
-            r#"<meta name="twitter:title" content="{}">
-<meta name="twitter:description" content="{}">"#,
-            escape(title),
-            escape(description)
-        )
-        .unwrap();
+        tag(&mut html, "twitter:title", title);
+        tag(&mut html, "twitter:description", description);
         if let Some(image) = og_media.first() {
-            writeln!(
-                html,
-                r#"<meta name="twitter:image" content="{}">
-<meta name="twitter:image:alt" content="{}">"#,
-                escape(&image.image),
-                escape(&excerpt(&image.alt, 1024, 20))
-            )
-            .unwrap();
+            tag(&mut html, "twitter:image", &image.image);
+            tag(
+                &mut html,
+                "twitter:image:alt",
+                &excerpt(&image.alt, 1024, 20),
+            );
         } else if let Some((avatar, author)) = avatar {
             // Slack reserves a thumbnail even on text-only cards.
-            let avatar = escape(avatar);
-            let author = escape(author);
-            writeln!(
-                html,
-                r#"<meta property="og:image" content="{avatar}">
-<meta property="og:image:alt" content="{author}">
-<meta name="twitter:image" content="{avatar}">
-<meta name="twitter:image:alt" content="{author}">"#
-            )
-            .unwrap();
+            tag(&mut html, "og:image", avatar);
+            tag(&mut html, "og:image:alt", author);
+            tag(&mut html, "twitter:image", avatar);
+            tag(&mut html, "twitter:image:alt", author);
         } else if matches!(link.post, Post::Shared(..))
             && let Some(origin) = origin
         {
-            writeln!(
-                html,
-                r#"<meta name="twitter:image" content="{}/icon.png">"#,
-                escape(origin)
-            )
-            .unwrap();
+            tag(&mut html, "twitter:image", &format!("{origin}/icon.png"));
         }
     }
 
-    // Keep an ordinary Open Graph preview even if the client ignores Discord components.
     if let Some(video) = video {
-        writeln!(
-            html,
-            r#"<meta property="og:video" content="{}">
-<meta property="og:video:type" content="video/mp4">"#,
-            escape(video)
-        )
-        .unwrap();
+        tag(&mut html, "og:video", video);
+        tag(&mut html, "og:video:type", "video/mp4");
         if slack {
-            writeln!(
-                html,
-                r#"<meta property="og:video:secure_url" content="{}">"#,
-                escape(video)
-            )
-            .unwrap();
+            tag(&mut html, "og:video:secure_url", video);
         }
     } else if let Post::YouTube(id) = &link.post {
-        // Advertise the external player without declaring a direct video file.
         let mut player = format!("https://www.youtube.com/embed/{id}");
         if let Some(start) = link.start_seconds {
             write!(player, "?start={start}").unwrap();
@@ -416,12 +388,7 @@ fn document(link: &Link, crawler: Crawler, origin: Option<&str>, meta: Metadata<
         .unwrap();
     }
     for item in og_media.iter().take(if video.is_some() { 1 } else { 4 }) {
-        writeln!(
-            html,
-            r#"<meta property="og:image" content="{}">"#,
-            escape(&item.image)
-        )
-        .unwrap();
+        tag(&mut html, "og:image", &item.image);
         if let Some((w, h)) = item.dimensions {
             writeln!(
                 html,
@@ -431,12 +398,7 @@ fn document(link: &Link, crawler: Crawler, origin: Option<&str>, meta: Metadata<
             .unwrap();
         }
         if !item.alt.is_empty() {
-            writeln!(
-                html,
-                r#"<meta property="og:image:alt" content="{}">"#,
-                escape(&excerpt(&item.alt, 1024, 20))
-            )
-            .unwrap();
+            tag(&mut html, "og:image:alt", &excerpt(&item.alt, 1024, 20));
         }
     }
 
@@ -457,7 +419,7 @@ fn document(link: &Link, crawler: Crawler, origin: Option<&str>, meta: Metadata<
 }
 
 fn card_title(name: &str, versions: &[(Language, &str)], budget: usize) -> String {
-    const LABEL_BYTES: usize = 3; // Two-letter language code and a space.
+    const LABEL_BYTES: usize = 3;
     fn labeled((lang, title): &(Language, &str), bytes: usize) -> String {
         format!(
             "{} {}",
@@ -525,7 +487,6 @@ pub(crate) fn compact(n: u64) -> String {
     if n < 1000 {
         return format!("{n}");
     }
-    // Round to one decimal place and carry 1000K into 1M.
     let mut unit = 1000;
     let mut suffix = "K";
     for next in ["M", "B", "T", "Q", "E"] {
@@ -544,8 +505,6 @@ pub(crate) fn compact(n: u64) -> String {
     }
 }
 
-// Limits are UTF-8 bytes. Prefer the last whole word, falling back to whole
-// graphemes for scripts without spaces, emoji and long unbroken words.
 pub(crate) fn excerpt(raw: &str, bytes: usize, lines: usize) -> String {
     let text = raw.trim();
     let end = text

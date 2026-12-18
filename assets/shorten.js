@@ -10,7 +10,6 @@ async function load() {
   return module.shorten
 }
 
-// Cache the parser only. No pasted links, posts or browsing history.
 async function prepareRedirects(response) {
   const cache = await caches.open('sharing-parser')
   await cache.put(wasm, response)

@@ -16,7 +16,6 @@ pub(super) async fn file(client: &Client, repo: &str, arg: &str) -> Result<Previ
         ext.as_str(),
         "png" | "jpg" | "jpeg" | "gif" | "webp" | "avif"
     );
-    // One extra byte tells us if the last line and the file length are known.
     let media = image
         .then(|| Media::new(raw.as_str(), &["raw.githubusercontent.com"]))
         .flatten();
@@ -49,7 +48,6 @@ fn reference_label(reference: &str) -> String {
     }
 }
 
-// Keep the extension and the useful end of a long path in small cards.
 pub(super) fn filename(name: &str) -> String {
     if name.len() <= 100 {
         return name.to_owned();
@@ -82,7 +80,6 @@ fn source(mut bytes: Vec<u8>, truncated: bool) -> Option<Code> {
     if text.starts_with('\u{feff}') {
         text.drain(..3);
     }
-    // Count once on a miss. Different line ranges reuse this cached source.
     let total = complete.then(|| text.lines().count());
     Some(Code::Source { text, total })
 }

@@ -1,6 +1,6 @@
 //! Public Hub metadata only. Never fetch model weights, dataset rows, or the
 //! running app behind a Space, even for a link to a specific file or row.
-use super::{Client, Media, Preview, Result, cdn_url, http, timestamp};
+use super::{Client, Media, Preview, Result, array, cdn_url, http, timestamp};
 use crate::{
     link::{Hub, Link, Post},
     render::{compact, exact, excerpt},
@@ -112,13 +112,7 @@ fn repository(kind: Hub, data: &Value) -> Option<Preview> {
     }
     let id = string(&data["id"]);
     let (owner, name) = id.split_once('/')?;
-    let tags = || {
-        data["tags"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-    };
+    let tags = || array(&data["tags"]).filter_map(Value::as_str);
     let tag = |key: &str| tags().find_map(|s| s.strip_prefix(key)).unwrap_or_default();
     let mut title = name;
     let mut text = "";
@@ -240,10 +234,7 @@ fn repository(kind: Hub, data: &Value) -> Option<Preview> {
 
 fn paper(data: &Value) -> Option<Preview> {
     let mut card = Details::new(Kind::Paper, &format!("arXiv {}", string(&data["id"])));
-    let mut names = data["authors"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    let mut names = array(&data["authors"])
         .filter(|a| a["hidden"] != true)
         .filter_map(|a| a["name"].as_str());
     if let Some(first) = names.next() {
@@ -458,12 +449,7 @@ async fn web_page(client: &Client, kind: Hub, key: &str) -> Result<Preview> {
             .map(str::to_string);
         post.counts.replies = data["numComments"].as_u64();
         post.counts.views = data["totalUniqueImpressions"].as_u64();
-        for item in data["attachments"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .take(10)
-        {
+        for item in array(&data["attachments"]).take(10) {
             let Some(url) = cdn_url(string(&item["url"]), &["cdn-uploads.huggingface.co"]) else {
                 continue;
             };

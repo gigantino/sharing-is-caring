@@ -1,6 +1,6 @@
 use crate::link::github::Lines;
 use crate::providers::github::Code;
-use crate::render::caption::encoded_len;
+use crate::render::caption::json_content_len;
 
 #[derive(Default)]
 pub(super) struct Snippet {
@@ -14,8 +14,6 @@ pub(super) struct Snippet {
 }
 
 impl Snippet {
-    // Both the editor and minimap need nearby lines. Walk back from the
-    // selection instead of scanning a large file from line one each time.
     pub fn nearby<'a>(
         &self,
         text: &'a str,
@@ -55,7 +53,7 @@ impl Snippet {
 fn clip(text: &str, budget: usize) -> String {
     let mut end = text.floor_char_boundary(text.len().min(budget));
     loop {
-        let size = encoded_len(&text[..end]);
+        let size = json_content_len(&text[..end]);
         if size <= budget {
             break;
         }
@@ -64,8 +62,6 @@ fn clip(text: &str, budget: usize) -> String {
     text[..end].to_owned()
 }
 
-// A leading copyright block can fill the whole preview. Inspect just the
-// opening lines and leave explicit selections untouched.
 fn opening_line(text: &str) -> usize {
     let mut license = false;
     for (i, line) in text.lines().take(48).enumerate() {
@@ -109,7 +105,7 @@ fn source(text: &str, total: Option<usize>, selection: Option<Lines>, mut room: 
     }
     let mut lines = Vec::new();
     for line in selected {
-        let size = encoded_len(&line[..line.floor_char_boundary(room.min(line.len()))]);
+        let size = json_content_len(&line[..line.floor_char_boundary(room.min(line.len()))]);
         if line.len() > room || size > room {
             if lines.is_empty() {
                 snippet.text = clip(line, room);
@@ -121,7 +117,6 @@ fn source(text: &str, total: Option<usize>, selection: Option<Lines>, mut room: 
         lines.push(line);
     }
     if selection.is_none() {
-        // Prefer a complete paragraph or function over the start of the next one.
         if total.is_none_or(|n| n >= first + lines.len())
             && let Some(stop) = lines.iter().rposition(|line| {
                 let line = line.trim_end();
@@ -152,8 +147,6 @@ fn source(text: &str, total: Option<usize>, selection: Option<Lines>, mut room: 
     snippet
 }
 
-// Discord uses the fence language for native highlighting. Blood is close
-// enough to Rust to share its grammar while keeping its own display name.
 pub(super) fn syntax(name: &str) -> (&'static str, &'static str) {
     let file = name.rsplit('/').next().unwrap_or(name);
     match file
@@ -253,7 +246,7 @@ mod tests {
     fn a_minified_or_unavailable_line_never_substitutes_another_line() {
         let text = format!("first\n{}\nlast", "🪸<".repeat(10000));
         let part = source(&text, None, Lines::parse("L2"), 1500);
-        assert!(part.text.starts_with("🪸<") && encoded_len(&part.text) <= 1500);
+        assert!(part.text.starts_with("🪸<") && json_content_len(&part.text) <= 1500);
         assert!(part.partial);
         let part = source(&text, None, Lines::parse("L4294967295"), 1500);
         assert!(part.text.is_empty() && part.location.contains("4294967295"));
