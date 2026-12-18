@@ -133,8 +133,14 @@ mod runtime {
                 }
                 VISITOR.with(Clone::clone)
             };
-            let client =
-                (resolved && crawler.is_some()).then(|| Client::for_lookup(PREVIEW_REQUESTS - 1));
+            let translate = if link.post.can_translate() && !link.languages.is_empty() {
+                CACHE_OPS_PER_ENTRY + link.languages.len().min(2) as u8
+            } else {
+                0
+            };
+            let reserved = u8::from(resolved) + translate;
+            let client = (reserved > 0 && crawler.is_some())
+                .then(|| Client::for_lookup(PREVIEW_REQUESTS.saturating_sub(reserved)));
             if let Some(crawler) = crawler
                 && let Some(data) = self.lookup(&link.post, origin, &ctx, client.as_ref()).await
             {
@@ -225,7 +231,7 @@ mod runtime {
             ctx: &Context,
             image_client: Option<&Client>,
         ) -> Option<Preview> {
-            let extra = self.x.fxtwitter_counts;
+            let extra = self.x.fxtwitter_counts && image_client.is_none_or(|c| c.remaining() >= 4);
             let key = match post {
                 Post::GitHub(crate::link::GitHub::Repository, _) => {
                     format!("{origin}/repository-v2/{:016x}", digest(post))

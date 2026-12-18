@@ -302,6 +302,91 @@ test('the typed counts binding gates the extra X provider', async t => {
   }
 })
 
+test('Discord plays X video from the public page when syndication fails', async t => {
+  const id = '2134028075914739802'
+  const video = 'https://video.twimg.com/clouds.mp4'
+  const result = {
+    rest_id: id, core: { user_results: { result: { core: { screen_name: 'thdxr' } } } },
+    details: { full_text: 'Sky https://t.co/a' }, legacy: { lang: 'en' },
+    media_entities2: [{
+      indices: [4, 18], media_url_https: 'https://pbs.twimg.com/clouds.jpg',
+      video_info: { variants: [{ content_type: 'video/mp4', url: video }] }
+    }]
+  }
+  const page = JSON.stringify({ data: { tweet_result_by_rest_id: { result } } })
+  const calls = [
+    'https://cdn.syndication.twimg.com/tweet-result?id=' + id + '&lang=en&token=0',
+    'https://x.com/i/status/' + id, 'https://x.com/thdxr/status/' + id
+  ]
+  for (const [prefix, status] of [['/en', 403], ['/sv,es', 403], ['', 200]]) {
+    const request = worker(t, url => {
+      if (url.href === calls[0]) return Response.json({}, { status })
+      if (url.href === calls[1]) return new Response(null, { status: 307, headers: { Location: '/thdxr/status/' + id } })
+      if (url.href === calls[2]) return new Response('value:' + JSON.stringify(page))
+      assert.equal(url.hostname, 'translate.googleapis.com')
+      assert.equal(url.searchParams.get('q'), 'Sky')
+      return Response.json([[[url.searchParams.get('tl') === 'sv' ? 'Himmel' : 'Cielo']], null, 'en'])
+    })
+    const response = await request(prefix + '/x/' + id)
+    assert.equal(response.status, 200)
+    const [, body, gallery] = discord(await response.text())
+    assert.equal(gallery.items[0].media.url, video)
+    assert.doesNotMatch(body.content, /t\.co/)
+    assert.deepEqual(request.calls.slice(0, 3).map(url => url.href), calls)
+    if (prefix !== '/sv,es') {
+      assert.equal(body.content, 'Sky')
+      assert.equal(request.calls.length, 3)
+    } else {
+      assert.match(body.content, /Svenska\nHimmel/)
+      assert.match(body.content, /Español\nCielo/)
+      assert.deepEqual(request.calls.slice(3).map(url => url.searchParams.get('tl')).sort(), ['es', 'sv'])
+    }
+  }
+  for (const [prefix, expectExtra] of [['/sv', true], ['/sv,es', false]]) {
+    const request = worker(t, url => {
+      if (url.href === calls[0]) return new Response(null, { status: 403 })
+      if (url.href === calls[1]) return new Response(null, { status: 307, headers: { Location: '/thdxr/status/' + id } })
+      if (url.href === calls[2]) return new Response('value:' + JSON.stringify(page))
+      if (url.hostname === 'api.fxtwitter.com') return Response.json({ tweet: { id, views: 321 } })
+      assert.equal(url.hostname, 'translate.googleapis.com')
+      return Response.json([[[url.searchParams.get('tl') === 'sv' ? 'Himmel' : 'Cielo']], null, 'en'])
+    }, 'true')
+    const response = await request(prefix + '/x/' + id)
+    assert.equal(response.status, 200)
+    const html = await response.text()
+    assert.equal(request.calls.some(url => url.hostname === 'api.fxtwitter.com'), expectExtra)
+    assert.equal(html.includes('321 views'), expectExtra)
+    assert.match(html, /Himmel/)
+    if (!expectExtra) assert.match(html, /Cielo/)
+    assert.equal(request.calls.length, 5)
+    if (!expectExtra) {
+      const full = await request('/x/' + id)
+      assert.equal(full.status, 200)
+      assert.match(await full.text(), /321 views/)
+    }
+  }
+})
+
+test('X rejects unexpected post redirects and unavailable pages before following them', async t => {
+  const targets = ['/i/flow/login', '/i/status/21', '//evil.test/u/status/22',
+    'https://evil.test/u/status/23', '/u/status/999', '/u/status/25?next=1', null]
+  const request = worker(t, url => {
+    if (url.hostname === 'cdn.syndication.twimg.com') return new Response(null, { status: 403 })
+    const location = targets[Number(url.pathname.split('/').pop()) - 20]
+    return location ? new Response(null, { status: 307, headers: { Location: location } }) : new Response(null, { status: 404 })
+  })
+  for (const i of targets.keys()) {
+    const id = 20 + i
+    const response = await request('/x/' + id)
+    assert.equal(response.status, 307)
+    assert.equal(response.headers.get('Location'), 'https://x.com/i/status/' + id)
+    assert.deepEqual(request.calls.slice(2 * i).map(url => url.href), [
+      'https://cdn.syndication.twimg.com/tweet-result?id=' + id + '&lang=en&token=0',
+      'https://x.com/i/status/' + id
+    ])
+  }
+})
+
 test('Discord shows plain text counts under the video', async t => {
   const avatar = 'https://pbs.twimg.com/profile_images/sam_normal.jpg'
   const video = 'https://video.twimg.com/clouds.mp4'
@@ -507,8 +592,11 @@ test('clicks skip providers, aliases share a lookup, and failures are cached', a
   assert.equal(unavailable.status, 307)
   assert.equal(unavailable.headers.get('Cache-Control'), 'no-store')
   assert.equal((await request('/x/21')).status, 307)
-  assert.deepEqual(request.calls.map(url => url.hostname + '/' + url.searchParams.get('id')),
-    ['cdn.syndication.twimg.com/20', 'cdn.syndication.twimg.com/21'])
+  assert.deepEqual(request.calls.map(url => url.href), [
+    'https://cdn.syndication.twimg.com/tweet-result?id=20&lang=en&token=0',
+    'https://cdn.syndication.twimg.com/tweet-result?id=21&lang=en&token=0',
+    'https://x.com/i/status/21'
+  ])
 })
 
 test('Discord keeps the literal Instagram handle on a Reel with no display name', async t => {

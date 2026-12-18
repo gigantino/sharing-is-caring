@@ -1,6 +1,8 @@
 use super::{
     Client, Counts, Media, Preview, QuotedPost, Result, array, cdn_url, count, dimensions,
-    first_json, get_json, http::get_for, web_url,
+    first_json,
+    http::{get_for, redirect_location},
+    web_url,
 };
 use crate::link::{Link, Post};
 use linkify::{LinkFinder, LinkKind};
@@ -14,18 +16,26 @@ pub struct X {
 
 impl X {
     pub(super) async fn fetch(&self, client: &Client, id: &str) -> Result<Preview> {
-        let tweet = get_json(
-            client,
+        let url = Url::parse_with_params(
             "https://cdn.syndication.twimg.com/tweet-result",
             &[("id", id), ("lang", "en"), ("token", "0")],
         )
-        .await?;
-        let mut preview = parse(&tweet).ok_or("missing post")?;
-        if (preview.truncated || missing_counts(&preview.counts))
-            && let Some(post) = public_post(client, id, &tweet).await
+        .expect("fixed endpoint");
+        let tweet = get_for(client, url, 1500)
+            .await
+            .and_then(|body| serde_json::from_str(&body).map_err(|_| "invalid JSON"));
+        let mut preview = if let Ok(tweet) = tweet
+            && let Some(mut preview) = parse(&tweet)
         {
-            enrich(&mut preview, &tweet, &post);
-        }
+            if (preview.truncated || missing_counts(&preview.counts))
+                && let Some(post) = public_post(client, id, &tweet).await
+            {
+                enrich(&mut preview, &tweet, &post);
+            }
+            preview
+        } else {
+            fetch_embedded(client, id).await?
+        };
         if self.fxtwitter_counts
             && missing_counts(&preview.counts)
             && let Ok(url) = Url::parse(&format!("https://api.fxtwitter.com/status/{id}"))
@@ -49,18 +59,44 @@ fn views(post: &Value) -> Option<u64> {
     count(&post["views"]["count"]).or_else(|| count(&post["view_count"]))
 }
 
+fn valid_handle(user: &str) -> bool {
+    (1..=15).contains(&user.len())
+        && !user.eq_ignore_ascii_case("i")
+        && user.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+fn redirect_handle<'a>(location: &'a str, id: &str) -> Option<&'a str> {
+    let path = location
+        .strip_prefix("https://x.com/")
+        .or_else(|| location.strip_prefix('/'))?;
+    let (user, status) = path.split_once("/status/")?;
+    (valid_handle(user) && status == id).then_some(user)
+}
+
+async fn fetch_embedded(client: &Client, id: &str) -> Result<Preview> {
+    let url = Url::parse(&format!("https://x.com/i/status/{id}")).map_err(|_| "invalid post")?;
+    let location = redirect_location(client, url, 1500)
+        .await?
+        .ok_or("missing post")?;
+    let user = redirect_handle(&location, id).ok_or("invalid redirect")?;
+    let post = post_page(client, user, id, 2000)
+        .await
+        .ok_or("missing post")?;
+    parse(&normalize(post, true)).ok_or("missing post")
+}
+
 // Syndication can return only the first 280 characters and a note ID.
 async fn public_post(client: &Client, id: &str, tweet: &Value) -> Option<Value> {
     let user = tweet["user"]["screen_name"].as_str()?;
-    if tweet["id_str"] != id
-        || user.is_empty()
-        || user.len() > 15
-        || !user.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-    {
+    if tweet["id_str"] != id || !valid_handle(user) {
         return None;
     }
+    post_page(client, user, id, 1500).await
+}
+
+async fn post_page(client: &Client, user: &str, id: &str, timeout: u32) -> Option<Value> {
     let url = Url::parse(&format!("https://x.com/{user}/status/{id}")).ok()?;
-    let page = get_for(client, url, 1500).await.ok()?;
+    let page = get_for(client, url, timeout).await.ok()?;
     embedded_post(&page, id)
 }
 
@@ -70,14 +106,151 @@ fn embedded_post(page: &str, id: &str) -> Option<Value> {
         .find_map(|(i, _)| {
             let json = first_json::<String>(&page[i + "value:".len()..])?;
             let mut data: Value = serde_json::from_str(&json).ok()?;
-            let mut post = data
-                .pointer_mut("/data/tweet_result_by_rest_id/result")?
-                .take();
-            if post["__typename"] == "TweetWithVisibilityResults" {
-                post = post.get_mut("tweet")?.take();
-            }
+            let post = unwrap_visibility(data.pointer_mut("/data/tweet_result_by_rest_id/result")?);
             (post["rest_id"] == id).then_some(post)
         })
+}
+
+fn unwrap_visibility(post: &mut Value) -> Value {
+    if post["__typename"] == "TweetWithVisibilityResults" {
+        post["tweet"].take()
+    } else {
+        post.take()
+    }
+}
+
+fn media_url<'a>(text: &'a str, indices: &Value) -> Option<&'a str> {
+    let offset = |n: &Value| {
+        text.char_indices()
+            .map(|(i, _)| i)
+            .chain([text.len()])
+            .nth(usize::try_from(n.as_u64()?).ok()?)
+    };
+    let url = text.get(offset(&indices[0])?..offset(&indices[1])?)?;
+    url.starts_with("https://t.co/").then_some(url)
+}
+
+fn first_str(primary: &Value, fallback: &Value) -> Value {
+    if primary.is_string() {
+        primary
+    } else {
+        fallback
+    }
+    .clone()
+}
+
+fn user_field(post: &Value, field: &str) -> Value {
+    let user = &post["core"]["user_results"]["result"];
+    first_str(&user["core"][field], &user["legacy"][field])
+}
+
+fn embedded_media(post: &mut Value, text: &str) -> Value {
+    let mut media = post
+        .get_mut("media_entities2")
+        .filter(|v| v.is_array())
+        .map(Value::take)
+        .unwrap_or_else(|| post["legacy"]["extended_entities"]["media"].clone());
+    if let Some(media) = media.as_array_mut() {
+        for item in media.iter_mut().take(4) {
+            if item.get("url").and_then(Value::as_str).is_none()
+                && let Some(url) = media_url(text, &item["indices"])
+            {
+                item["url"] = url.into();
+            }
+        }
+    }
+    media
+}
+
+fn embedded_card(card: &Value) -> Value {
+    let card = card.get("legacy").filter(|v| v.is_object()).unwrap_or(card);
+    let Some(entries) = card["binding_values"].as_array() else {
+        return card.clone();
+    };
+    let mut result = Value::Null;
+    result["url"] = card["url"].clone();
+    for entry in entries {
+        if let Some(key) = entry["key"].as_str() {
+            result["binding_values"][key] = entry["value"].clone();
+        }
+    }
+    result
+}
+
+fn take_reference(post: &mut Value, paths: &[&str]) -> Option<Value> {
+    paths.iter().find_map(|path| {
+        let inner = unwrap_visibility(post.pointer_mut(path)?);
+        inner["rest_id"].as_str().filter(|id| !id.is_empty())?;
+        Some(inner)
+    })
+}
+
+fn reference_stub(post: &Value) -> Value {
+    let mut stub = Value::Null;
+    stub["id_str"] = post["rest_id"].clone();
+    stub["user"]["screen_name"] = user_field(post, "screen_name");
+    stub
+}
+
+fn normalize(mut post: Value, include_reference: bool) -> Value {
+    let user = &post["core"]["user_results"]["result"];
+    let details = &post["details"];
+    let legacy = &post["legacy"];
+    let mut tweet = Value::Null;
+    tweet["id_str"] = post["rest_id"].clone();
+    for field in ["name", "screen_name"] {
+        tweet["user"][field] = user_field(&post, field);
+    }
+    tweet["user"]["profile_image_url_https"] = first_str(
+        &user["avatar"]["image_url"],
+        &user["legacy"]["profile_image_url_https"],
+    );
+    tweet["text"] = first_str(&details["full_text"], &legacy["full_text"]);
+    tweet["created_at_ms"] = details["created_at_ms"].clone();
+    tweet["created_at"] = legacy["created_at"].clone();
+    tweet["lang"] = legacy["lang"].clone();
+    for field in [
+        "favorite_count",
+        "reply_count",
+        "retweet_count",
+        "quote_count",
+        "bookmark_count",
+    ] {
+        tweet[field] = post["counts"][field].clone();
+    }
+    tweet["views"] = post["views"].clone();
+    tweet["entities"]["urls"] = post
+        .get("url_entities")
+        .filter(|v| v.is_array())
+        .unwrap_or(&legacy["entities"]["urls"])
+        .clone();
+    if let Some(note) = post.pointer_mut("/note_tweet/note_tweet_results/result") {
+        tweet["note_tweet"] = note.take();
+    }
+    tweet["mediaDetails"] = embedded_media(&mut post, tweet["text"].as_str().unwrap_or_default());
+    if let Some(card) = post.get("card") {
+        tweet["card"] = embedded_card(card);
+    }
+    for (field, paths) in [
+        ("quoted_tweet", &["/quoted_tweet_results/result"][..]),
+        (
+            "retweeted_tweet",
+            &[
+                "/legacy/retweeted_status_results/result",
+                "/retweeted_status_result/result",
+                "/legacy/retweeted_status_result/result",
+            ][..],
+        ),
+    ] {
+        if let Some(result) = take_reference(&mut post, paths) {
+            tweet[field] = if include_reference {
+                normalize(result, false)
+            } else {
+                reference_stub(&result)
+            };
+        }
+    }
+    tweet
 }
 
 fn enrich(preview: &mut Preview, tweet: &Value, post: &Value) {
@@ -305,7 +478,9 @@ fn parse_post(tweet: &Value, quote: Option<Box<QuotedPost>>) -> Option<Preview> 
             };
             cdn_url(&image, &["pbs.twimg.com"])
         }),
-        published: super::timestamp(&tweet["created_at"]),
+        published: super::timestamp(&tweet["created_at"]).or_else(|| {
+            count(&tweet["created_at_ms"]).and_then(|ms| i64::try_from(ms / 1000).ok())
+        }),
         text,
         language: tweet["lang"]
             .as_str()
@@ -332,6 +507,177 @@ fn parse_post(tweet: &Value, quote: Option<Box<QuotedPost>>) -> Option<Preview> 
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn only_follow_canonical_post_redirects() {
+        for path in ["/a_2/status/20", "https://x.com/a_2/status/20"] {
+            assert_eq!(redirect_handle(path, "20"), Some("a_2"));
+        }
+        for path in [
+            "//evil.test/u/status/20",
+            "https://evil.test/u/status/20",
+            "/i/status/20",
+            "/I/status/20",
+            "/i/flow/login",
+            "/u/status/21",
+            "/u/status/20?next=1",
+            "/u/status/20#more",
+            "https://x.com:8080/u/status/20",
+            "https://u@x.com/u/status/20",
+            "/abcdefghijklmnop/status/20",
+            "//status/20",
+            "/a b/status/20",
+            "/a\tb/status/20",
+        ] {
+            assert_eq!(redirect_handle(path, "20"), None, "{path}");
+        }
+    }
+
+    #[test]
+    fn embedded_video_uses_character_offsets_before_decoding_html() {
+        let post = json!({
+            "rest_id":"20", "core":{"user_results":{"result":{
+                "core":{"name":"Sam","screen_name":"sam"},
+                "avatar":{"image_url":"https://pbs.twimg.com/profile_images/sam_normal.jpg"}
+            }}},
+            "details":{"full_text":"🌊 &amp; B https://t.co/a","created_at_ms":1797626916123_u64},
+            "legacy":{"lang":"en"},
+            "counts":{"favorite_count":1,"reply_count":2,"retweet_count":3,"quote_count":4,"bookmark_count":5},
+            "views":{"count":"6"},
+            "media_entities2":[{"indices":[10,24],"media_url_https":"https://pbs.twimg.com/p.jpg",
+                "ext_alt_text":"Waves","video_info":{"variants":[
+                    {"content_type":"video/mp4","url":"https://video.twimg.com/waves.mp4"}
+                ]}}]
+        });
+        let p = parse(&normalize(post, true)).unwrap();
+        assert_eq!(p.text, "🌊 & B");
+        assert_eq!(p.published, Some(1797626916));
+        assert_eq!(p.language.as_deref(), Some("en"));
+        assert_eq!(p.title, "Sam");
+        assert_eq!(p.handle.as_deref(), Some("@sam"));
+        assert_eq!(
+            p.avatar.as_deref(),
+            Some("https://pbs.twimg.com/profile_images/sam_200x200.jpg")
+        );
+        assert_eq!(p.media[0].alt, "Waves");
+        assert_eq!(
+            p.media[0].video.as_deref(),
+            Some("https://video.twimg.com/waves.mp4")
+        );
+        let c = p.counts;
+        assert_eq!(
+            [
+                c.likes,
+                c.replies,
+                c.reposts,
+                c.quotes,
+                c.bookmarks,
+                c.views
+            ],
+            [1, 2, 3, 4, 5, 6].map(Some)
+        );
+    }
+
+    #[test]
+    fn only_valid_media_ranges_supply_missing_urls() {
+        let post = json!({"details":{"full_text":"Hi https://t.co/a"},
+            "media_entities2":[{"indices":[3,18]},{"indices":[17,3]},{"indices":[0,2]},
+                {"indices":[3,17],"url":"https://t.co/b"}]});
+        let tweet = normalize(post, true);
+        let media = tweet["mediaDetails"].as_array().unwrap();
+        assert!(media[..3].iter().all(|item| item.get("url").is_none()));
+        assert_eq!(media[3]["url"], "https://t.co/b");
+    }
+
+    #[test]
+    fn embedded_cards_and_nested_notes_expand_their_own_links() {
+        let nested = json!({"result":{"__typename":"TweetWithVisibilityResults","tweet":{
+            "rest_id":"21", "core":{"user_results":{"result":{"legacy":{"screen_name":"lee"}}}},
+            "legacy":{"full_text":"Excerpt"},
+            "note_tweet":{"note_tweet_results":{"result":{
+                "text":"Full https://t.co/b", "entity_set":{"urls":[{"url":"https://t.co/b","expanded_url":"https://example.org/b"}]}
+            }}}
+        }}});
+        let mut post = json!({
+            "rest_id":"20","core":{"user_results":{"result":{"core":{"screen_name":"sam"}}}},
+            "details":{"full_text":"See https://t.co/a"},
+            "url_entities":[{"url":"https://t.co/a","expanded_url":"https://example.org/a"}],
+            "card":{"legacy":{"url":"https://t.co/a","binding_values":[
+                {"key":"thumbnail_image","value":{"image_value":{"url":"https://pbs.twimg.com/card.jpg"}}}
+            ]}},
+            "quoted_tweet_results":nested
+        });
+        let p = parse(&normalize(post.clone(), true)).unwrap();
+        assert_eq!(p.text, "See https://example.org/a");
+        assert_eq!(p.media[0].image, "https://pbs.twimg.com/card.jpg");
+        let q = p.quote.unwrap();
+        assert!(!q.repost);
+        assert_eq!(q.url, "https://x.com/lee/status/21");
+        assert_eq!(q.post.text, "Full https://example.org/b");
+        post["legacy"]["retweeted_status_results"] = post["quoted_tweet_results"].take();
+        post["retweeted_status_result"] = json!({"result": {}});
+        post["legacy"]["retweeted_status_result"] = json!({"result": null});
+        let p = parse(&normalize(post, true)).unwrap();
+        assert!(p.text.is_empty());
+        let q = p.quote.unwrap();
+        assert!(q.repost);
+        assert_eq!(q.post.text, "Full https://example.org/b");
+    }
+
+    #[test]
+    fn embedded_nulls_fall_back_and_second_level_references_keep_their_link() {
+        let post = json!({
+            "rest_id":"20",
+            "core":{"user_results":{"result":{
+                "core":{"name":null,"screen_name":null},
+                "avatar":{"image_url":null},
+                "legacy":{"name":"Sam","screen_name":"sam","profile_image_url_https":"https://pbs.twimg.com/profile_images/s_normal.jpg"}
+            }}},
+            "details":{"full_text":null},
+            "legacy":{
+                "full_text":"See https://t.co/u https://t.co/m",
+                "entities":{"urls":[{"url":"https://t.co/u","expanded_url":"https://example.org/u"}]},
+                "extended_entities":{"media":[{"indices":[19,33],"url":null,"media_url_https":"https://pbs.twimg.com/m.jpg"}]},
+                "retweeted_status_results":{"result":{"__typename":"TweetTombstone"}}
+            },
+            "url_entities":null,
+            "media_entities2":null,
+            "card":{"legacy":null,"url":"https://example.org/c"},
+            "quoted_tweet_results":{"result":{
+                "rest_id":"21",
+                "core":{"user_results":{"result":{"core":{"screen_name":"lee"}}}},
+                "details":{"full_text":"Middle"},
+                "quoted_tweet_results":{"result":{"__typename":"TweetWithVisibilityResults","tweet":{
+                    "rest_id":"22",
+                    "core":{"user_results":{"result":{"core":{"screen_name":"thijs"}}}},
+                    "details":{"full_text":"Inner"}
+                }}}
+            }}
+        });
+        let p = parse(&normalize(post.clone(), true)).unwrap();
+        assert_eq!(p.title, "Sam");
+        assert_eq!(p.handle.as_deref(), Some("@sam"));
+        assert_eq!(
+            p.avatar.as_deref(),
+            Some("https://pbs.twimg.com/profile_images/s_200x200.jpg")
+        );
+        assert_eq!(
+            p.text,
+            "See https://example.org/u \n\nhttps://example.org/c"
+        );
+        assert_eq!(p.media[0].image, "https://pbs.twimg.com/m.jpg");
+        let q = p.quote.unwrap();
+        assert!(!q.repost);
+        assert!(q.post.quote.is_none());
+        assert_eq!(q.post.text, "Middle\n\nhttps://x.com/thijs/status/22");
+
+        let mut repost = post;
+        repost["legacy"]["retweeted_status_results"] = repost["quoted_tweet_results"].take();
+        let p = parse(&normalize(repost, true)).unwrap();
+        let q = p.quote.unwrap();
+        assert!(q.repost);
+        assert_eq!(q.post.text, "Middle\n\nhttps://x.com/thijs/status/22");
+    }
 
     #[test]
     fn post_views_can_be_strings_or_numbers_but_never_come_from_attached_media() {
