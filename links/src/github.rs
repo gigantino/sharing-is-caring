@@ -218,6 +218,7 @@ pub(super) fn link(
         original,
         share_path,
         languages: Vec::new(),
+        file: (page == File).then_some(super::FileKind::Page),
         media_index: None,
         start_seconds: None,
     })
@@ -258,6 +259,7 @@ pub(super) fn gist(parts: &[&str], params: &str, fragment: Option<&str>) -> Opti
         post: Post::GitHub(GitHub::Gist, target),
         share_path,
         languages: Vec::new(),
+        file: None,
         media_index: None,
         start_seconds: None,
     })

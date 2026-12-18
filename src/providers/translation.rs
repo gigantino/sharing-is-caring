@@ -44,7 +44,7 @@ pub(crate) fn versions<'a>(
 impl Request {
     pub fn new(link: &Link, preview: &Preview) -> Option<Self> {
         // Repository metadata can contain code, identifiers and technical terms.
-        if matches!(link.post, Post::GitHub(..)) || preview.hub.is_some() {
+        if !link.post.can_translate() || preview.hub.is_some() {
             return None;
         }
         let targets: Vec<_> = link

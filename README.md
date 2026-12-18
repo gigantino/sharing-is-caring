@@ -52,6 +52,12 @@ The response is `/jNQXAC9IVRw?t=5`. Prepend `https://sharing.sh` to get the full
 
 [More examples](https://sharing.sh/index.md) · [OpenAPI](https://sharing.sh/openapi.json)
 
+### Offline clients
+
+Rust apps can bundle [sharing-links](links) and call `Link::parse` locally. For example, `Link::parse("github.com/o/r/blob/main/a.rs#L2")` gives the share path `/gh/o/r/b/main/a.rs?L2`. The parser makes no network requests.
+
+Use `link.file == Some(FileKind::Page)` to show a line selector. Raw files and downloads keep their destination. When `link.post.can_translate()` is true, offer the targets from `Language::all()`. The server decides whether the preview contains text to translate when someone requests it.
+
 ## Self-hosting
 
 Run `docker compose up --build` or `cargo run --release --locked`, then open `http://127.0.0.1:8080`.

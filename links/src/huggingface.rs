@@ -94,6 +94,7 @@ pub(super) fn link(parts: &[&str], params: &str, fragment: Option<&str>) -> Opti
     let mut key = path.clone();
     let mut route = format!("{}{path}", kind.prefix());
     let mut search = String::new();
+    let mut file = None;
     match tail {
         [] => (),
         ["discussions"] => route.push_str("/discussions"),
@@ -125,6 +126,12 @@ pub(super) fn link(parts: &[&str], params: &str, fragment: Option<&str>) -> Opti
             {
                 return None;
             }
+            file = match *action {
+                "blob" => Some(super::FileKind::Page),
+                "raw" => Some(super::FileKind::Raw),
+                "resolve" => Some(super::FileKind::Download),
+                _ => None,
+            };
             if *rev != "main" {
                 key.push_str(&format!("/tree/{rev}"));
             }
@@ -160,6 +167,7 @@ pub(super) fn link(parts: &[&str], params: &str, fragment: Option<&str>) -> Opti
         original,
         share_path,
         languages: Vec::new(),
+        file,
         media_index: None,
         start_seconds: None,
     })

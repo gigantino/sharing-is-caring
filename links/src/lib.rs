@@ -35,6 +35,20 @@ pub enum Post {
 }
 
 impl Post {
+    /// Whether a client may offer translation for this kind of preview.
+    /// The server still checks the actual content before sending any text.
+    pub fn can_translate(&self) -> bool {
+        match self {
+            Self::GitHub(..) => false,
+            Self::HuggingFace(kind, _) => matches!(kind, Hub::Post | Hub::Blog),
+            Self::Shared(..)
+            | Self::X(_)
+            | Self::Instagram(_)
+            | Self::YouTube(_)
+            | Self::Bluesky { .. } => true,
+        }
+    }
+
     pub fn site(&self) -> &'static str {
         match self {
             Self::GitHub(..) => "GitHub",
@@ -55,16 +69,27 @@ pub struct Language {
 }
 
 impl Language {
-    pub fn parse(code: &str) -> Option<Self> {
-        let line = include_str!("../../assets/languages.txt")
+    /// Translation targets in picker order, from the same list as the parser.
+    pub fn all() -> impl Iterator<Item = Self> {
+        include_str!("../../assets/languages.txt")
             .lines()
-            .find(|line| {
-                line.get(..2)
-                    .is_some_and(|key| key.eq_ignore_ascii_case(code))
-            })?;
-        let (code, name) = line.split_once(' ')?;
-        Some(Self { code, name })
+            .filter_map(|line| {
+                let (code, name) = line.split_once(' ')?;
+                Some(Self { code, name })
+            })
     }
+
+    pub fn parse(code: &str) -> Option<Self> {
+        Self::all().find(|language| language.code.eq_ignore_ascii_case(code))
+    }
+}
+
+/// The destination of a file link. Only a rendered page supports line selection.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FileKind {
+    Page,
+    Raw,
+    Download,
 }
 
 #[derive(Debug)]
@@ -73,6 +98,8 @@ pub struct Link {
     pub post: Post,
     pub original: String,
     pub share_path: String,
+    /// Like a line selection, this belongs to the link and leaves the post cache key unchanged.
+    pub file: Option<FileKind>,
     pub media_index: Option<usize>,
     pub start_seconds: Option<u32>,
 }
@@ -293,6 +320,7 @@ impl Link {
         };
         Some(Self {
             languages: Vec::new(),
+            file: None,
             post: Post::X(id.into()),
             original,
             share_path,
@@ -327,6 +355,7 @@ impl Link {
         }
         Some(Self {
             languages: Vec::new(),
+            file: None,
             post: Post::Instagram(code.into()),
             original,
             share_path,
@@ -359,6 +388,7 @@ impl Link {
         }
         Some(Self {
             languages: Vec::new(),
+            file: None,
             post: Post::YouTube(id),
             original,
             share_path,
@@ -383,6 +413,7 @@ impl Link {
         let share_path = format!("/b/{actor}/{key}");
         Some(Self {
             languages: Vec::new(),
+            file: None,
             post: Post::Bluesky {
                 actor,
                 key: key.to_string(),
@@ -476,6 +507,53 @@ fn timestamp(s: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn offline_language_picker_lists_every_accepted_target_once() {
+        let options: Vec<_> = Language::all().collect();
+        assert_eq!(
+            options.len(),
+            include_str!("../../assets/languages.txt").lines().count()
+        );
+        assert!(!options.is_empty());
+        for (i, language) in options.iter().enumerate() {
+            assert!(!language.name.is_empty());
+            assert!(!options[..i].iter().any(|other| other.code == language.code));
+            let path = format!("/{}/x/jack/20", language.code.to_ascii_uppercase());
+            assert_eq!(Link::parse(&path).unwrap().languages, [*language]);
+        }
+    }
+
+    #[test]
+    fn preview_controls_follow_the_parsed_destination() {
+        use FileKind::*;
+        for (input, file, translate) in [
+            ("github.com/o/r/blob/main/a.rs#L2-L4", Some(Page), false),
+            ("raw.githubusercontent.com/o/r/main/a.rs", Some(Page), false),
+            ("github.com/o/r/pull/42/files", None, false),
+            ("github.com/o/r/tree/main/blob", None, false),
+            ("hf.co/org/blob", None, false),
+            ("hf.co/org/r/blob/main/a.rs#L2", Some(Page), false),
+            ("hf.co/datasets/org/r/raw/main/model.txt", Some(Raw), false),
+            (
+                "hf.co/spaces/org/r/resolve/dev/app.py?download=true",
+                Some(Download),
+                false,
+            ),
+            ("hf.co/org/r/tree/main/blob/dir", None, false),
+            ("hf.co/blog/smolagents", None, true),
+            ("hf.co/posts/jane/23", None, true),
+            ("/de,es/x/jack/20", None, true),
+            ("youtu.be/jNQXAC9IVRw", None, true),
+        ] {
+            let parsed = Link::parse(input).unwrap_or_else(|| panic!("{input}"));
+            let shared = Link::parse(&parsed.share_path).unwrap();
+            for link in [parsed, shared] {
+                assert_eq!(link.file, file, "{input}");
+                assert_eq!(link.post.can_translate(), translate, "{input}");
+            }
+        }
+    }
 
     #[test]
     fn translation_only_changes_the_share_path() {
