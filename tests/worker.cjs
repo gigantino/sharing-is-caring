@@ -1581,6 +1581,21 @@ test('Hugging Face URLs shorten locally and /hf/ is never a translation prefix',
   assert.equal(await shareLink('https://huggingface.co/spaces/org/Test_App', origin), origin + '/hf/spaces/org/Test_App')
 })
 
+test('a language chosen before the first URL never carries over to the next', async () => {
+  const { previewInput } = await import('../assets/share.js')
+  const origin = 'https://sharing.sh'
+  const first = { text: '', languages: ['es'] }
+  const blog = 'https://hf.co/blog/x'
+  const pasted = previewInput(blog, origin, first, 'insertFromPaste')
+  assert.deepEqual(pasted.languages, ['es'])
+  assert.deepEqual(previewInput(blog + 'y', origin, pasted.pending, 'insertFromPaste').languages, [])
+  assert.deepEqual(previewInput(origin + '/sv/hf/blog/x', origin, first).languages, ['sv'])
+  assert.deepEqual(previewInput('https://hf.co/o/r', origin, first).languages, [])
+  const typing = previewInput('https://hf.co', origin, first, 'insertText')
+  assert.deepEqual(previewInput(blog, origin, typing.pending, 'insertText').languages, ['es'])
+  assert.deepEqual(previewInput(blog, origin, typing.pending, 'insertFromPaste').languages, [])
+})
+
 test('Hub line controls use the repository action, never a path component', async t => {
   serveBrowserParser(t)
   const { repositoryInput, shareLink } = await import('../assets/share.js')
