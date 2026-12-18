@@ -1,24 +1,66 @@
 use crate::{
     Crawler,
-    link::{Language, Link, Post, Share},
+    link::{GitHub, Hub, Language, Link, Post, Share},
     providers::{Counts, Media, Preview},
 };
 use html_escape::encode_double_quoted_attribute as escape;
 use std::fmt::Write;
 use unicode_segmentation::UnicodeSegmentation;
 
+mod canvas;
 mod caption;
 mod discord;
 mod github;
+mod huggingface;
 mod slack;
 
 pub(crate) use caption::translation_source;
-pub use github::{card_link, draw as github_image};
 
 // Also part of the image URL revision, so Discord and the edge switch together.
 pub(crate) const REPOSITORY_CARDS: &str = "github-cards-repository-v3";
 
+pub(crate) const HUB_CARDS: &str = "huggingface-cards-v1";
 const TITLE_BYTES: usize = 70;
+
+// Discord caches images separately from the page. Bump this when the layout
+// changes so even an existing share link can advertise the new artwork.
+const CARD_ROOT: &str = "/card/v3";
+
+pub fn card_link(path: &str) -> Option<Link> {
+    let path = path.strip_prefix(CARD_ROOT)?;
+    let (base, query) = path.split_at(path.find('?').unwrap_or(path.len()));
+    let version = query.strip_prefix("?r=");
+    let query = if let Some(tag) = version {
+        if tag.len() != 16 || !tag.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        ""
+    } else {
+        query
+    };
+    let canonical = format!("{}{query}", base.strip_suffix(".png")?);
+    let link = Link::parse(&canonical)?;
+    if link.share_path != canonical || canonical.contains('#') {
+        return None;
+    }
+    match &link.post {
+        Post::GitHub(GitHub::Repository, _) => Some(link),
+        Post::GitHub(..) if version.is_none() => Some(link),
+        // All selections in the same Hub revision use a single PNG.
+        Post::HuggingFace(Hub::Blog | Hub::Post, _) => None,
+        Post::HuggingFace(kind, key) if canonical == format!("/hf/{}{key}", kind.prefix()) => {
+            Some(link)
+        }
+        _ => None,
+    }
+}
+
+pub fn card_image(link: &Link, post: &Preview, avatars: &[Vec<u8>]) -> Option<Vec<u8>> {
+    match link.post {
+        Post::HuggingFace(..) => huggingface::draw(post, post.hub.as_deref()?),
+        _ => github::draw(link, post, avatars),
+    }
+}
 
 pub fn page(
     link: &Link,
@@ -30,15 +72,19 @@ pub fn page(
     if let (Post::GitHub(kind, _), Some(details)) = (&link.post, preview.github.as_deref()) {
         return github::page(link, *kind, preview, details, origin, crawler);
     }
+    if let (Post::HuggingFace(kind, key), Some(details)) = (&link.post, preview.hub.as_deref()) {
+        return huggingface::page(link, *kind, key, preview, details, origin, crawler);
+    }
     let author_link = link.with_x_author(preview.handle.as_deref().unwrap_or(&preview.title));
     let link = author_link.as_ref().unwrap_or(link);
     let slack = crawler == Crawler::Slack;
     let social = matches!(
         link.post,
-        Post::X(_) | Post::Instagram(_) | Post::Bluesky { .. }
+        Post::X(_) | Post::Instagram(_) | Post::Bluesky { .. } | Post::HuggingFace(Hub::Post, _)
     );
     let accent = match link.post {
         Post::GitHub(..) => 0x4493f8,
+        Post::HuggingFace(..) => 0xffcf55,
         Post::Shared(Share::Artifact | Share::PublishedArtifact, _) => 0xd97757,
         Post::Shared(_, _) => 0x10a37f,
         Post::X(_) => 0x1d9bf0,
@@ -226,7 +272,12 @@ fn document(link: &Link, crawler: Crawler, origin: Option<&str>, meta: Metadata<
         escape(description)
     );
 
-    if slack || matches!(link.post, Post::Shared(..) | Post::GitHub(..)) {
+    if slack
+        || matches!(
+            link.post,
+            Post::Shared(..) | Post::GitHub(..) | Post::HuggingFace(..)
+        )
+    {
         writeln!(
             html,
             r#"<meta name="twitter:title" content="{}">
@@ -402,7 +453,7 @@ fn counts_line(post: &Post, counts: &Counts, number: fn(u64) -> String) -> Strin
         .join(" · ")
 }
 
-fn exact(n: u64) -> String {
+pub(crate) fn exact(n: u64) -> String {
     let mut digits = n.to_string();
     let mut pos = digits.len();
     while pos > 3 {

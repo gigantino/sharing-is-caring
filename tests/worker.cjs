@@ -463,7 +463,7 @@ test('the README and API examples shorten and redirect without provider requests
   for (const [, input, path] of readme.matchAll(/^\| `(https:\/\/[^`]+)` \| \[.*?\]\(https:\/\/sharing\.sh(\/[^)]+)\)/gm)) {
     examples.push([input, path])
   }
-  assert.equal(examples.length, 11)
+  assert.equal(examples.length, 13)
   for (const [body, path] of examples) {
     const response = await request('/link', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body })
     assert.equal(response.status, 200)
@@ -843,20 +843,20 @@ test('unavailable shares fall back to the original without following a sign-in r
 
 test('GitHub selections survive editing and shortening in the browser', async t => {
   serveBrowserParser(t)
-  const { githubInput, linkLanguages, selectLines, shareLink } = await import('../assets/share.js')
+  const { repositoryInput, linkLanguages, selectLines, shareLink } = await import('../assets/share.js')
   const origin = 'https://sharing.sh'
   const file = 'https://github.com/anomalyco/thorn/blob/dev/cli%2Fui.blood'
   const short = origin + '/gh/anomalyco/thorn/b/dev/cli/ui.blood'
   const selected = selectLines(file, origin, 21, 23)
   assert.equal(selected, file + '#L21-L23')
-  assert.deepEqual(githubInput(selected, origin), { file: true, from: '21', to: '23' })
+  assert.deepEqual(repositoryInput(selected, origin), { file: true, from: '21', to: '23' })
   assert.equal(await shareLink(selected, origin), short + '?L21-L23')
   assert.equal(await shareLink(short + '?L21-L23', origin, []), short + '?L21-L23')
   assert.deepEqual(linkLanguages(short, origin), [])
   assert.equal(selectLines(short + '?L21-L23', origin, 3), short + '?L3')
   assert.equal(selectLines(short + '?plain=1&L21-L23', origin), short + '?plain=1')
-  assert.equal(githubInput('https://github.com/o/r/pull/42', origin).file, false)
-  assert.equal(githubInput(origin + '/x/20', origin), undefined)
+  assert.equal(repositoryInput('https://github.com/o/r/pull/42', origin).file, false)
+  assert.equal(repositoryInput(origin + '/x/20', origin), undefined)
 })
 
 function card(parts) {
@@ -1539,4 +1539,188 @@ test('anonymous page fallback matches the exact review or reply only', async t =
   const issue = card(discord(await (await request('/gh/org/test/i/5?issuecomment-6')).text()))
   assert.match(issue.description, /Right one/)
   assert.equal((await request('/gh/org/test/i/5?issuecomment-8')).status, 307)
+})
+
+test('Hugging Face URLs shorten locally and /hf/ is never a translation prefix', async t => {
+  serveBrowserParser(t)
+  const { shareLink, repositoryInput, linkLanguages, selectLines } = await import('../assets/share.js')
+  const origin = 'https://sharing.sh'
+  const source = 'https://hf.co/Qwen/Qwen3-8B'
+  const short = origin + '/hf/Qwen/Qwen3-8B'
+  assert.equal(await shareLink(source + '?utm_source=social', origin), short)
+  assert.equal(await shareLink(short, origin, []), short)
+  assert.deepEqual(linkLanguages(short, origin), [])
+  assert.equal(repositoryInput(short, origin).file, false)
+  const file = selectLines(source + '/blob/main/config.json', origin, 5, 9)
+  assert.equal(await shareLink(file, origin, []), short + '/blob/main/config.json?L5-L9')
+  assert.deepEqual(repositoryInput(file, origin), { file: true, from: '5', to: '9' })
+  assert.equal(await shareLink('https://huggingface.co/datasets/org/data/viewer/a/train?row=42&utm_medium=feed', origin),
+    origin + '/hf/datasets/org/data/viewer/a/train?row=42')
+  assert.equal(await shareLink('https://huggingface.co/spaces/org/Test_App', origin), origin + '/hf/spaces/org/Test_App')
+})
+
+test('Hub clicks skip all upstream work and one model lookup covers files, Slack and the PNG', async t => {
+  const calls = []
+  const request = worker(t, req => {
+    calls.push(new URL(req.url))
+    return Response.json({
+      id: 'Qwen/Qwen3-8B', private: false, disabled: false, likes: 1567, downloads: 5400000,
+      tags: ['license:apache-2.0', 'base_model:Qwen/Qwen3-8B-Base'], pipeline_tag: 'text-generation',
+      library_name: 'transformers', safetensors: { total: 8190735360, parameters: { BF16: 8190735360 } }
+    })
+  })
+  const target = 'https://huggingface.co/Qwen/Qwen3-8B'
+  const path = '/hf/Qwen/Qwen3-8B'
+  const file = '/resolve/main/model.safetensors?download=true'
+  const link = await request('/link', { method: 'POST', body: target + file + '&token=ignore&utm_source=feed' })
+  assert.equal(await link.text(), path + file)
+  for (const prefix of [path, '/huggingface.co/Qwen/Qwen3-8B', '/' + target]) {
+    const click = await request(prefix + file, { headers: { 'User-Agent': 'Mozilla/5.0' } })
+    assert.equal(click.status, 307)
+    assert.equal(click.headers.get('Location'), target + file)
+    assert.equal(await click.text(), '')
+  }
+  assert.equal((await request('/card/v3' + path + '/tree/main.png')).status, 404)
+  assert.equal((await request('/card/v3' + path + '.png?r=nope')).status, 404)
+  assert.deepEqual(calls, [])
+  const parts = discord(await (await request('/huggingface.co/Qwen/Qwen3-8B')).text())
+  const image = card(parts)
+  assert.match(image.description, /Qwen3-8B.*Qwen/)
+  assert.match(image.description, /Text generation · Transformers · Safetensors · BF16 · Apache 2.0/)
+  assert.match(image.description, /8.2B parameters · 5.4M downloads in 30 days · 1,567 likes/)
+  assert.ok(parts.at(-1).content.includes('[Community](' + target + '/discussions)'))
+  assert.ok(parts.at(-1).content.includes('[Base model](' + target + '-Base)'))
+  assert.match(image.media.url, /^https:\/\/sharing\.sh\/card\/v3\/hf\/Qwen\/Qwen3-8B\.png\?r=[0-9a-f]{16}$/)
+  const png = await readCard(request, image.media.url)
+  assert.deepEqual(await readCard(request, image.media.url), png)
+  const download = discord(await (await request(path + file)).text())
+  assert.equal(card(download).media.url, image.media.url)
+  assert.ok(download.at(-1).content.includes('[Download file](' + target + file + ')'))
+  const slack = await (await request(path, slackbot)).text()
+  assert.ok(slack.includes('name="twitter:image" content="' + image.media.url + '"'))
+  assert.doesNotMatch(slack, /discord:component-embed/)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].origin + calls[0].pathname, 'https://huggingface.co/api/models/Qwen/Qwen3-8B')
+  const fields = calls[0].searchParams.getAll('expand')
+  assert.ok(fields.includes('safetensors') && fields.includes('private'))
+  assert.ok(!fields.includes('siblings') && !fields.includes('config'))
+})
+
+test('Hub dataset, Space, paper and discussion cards keep their own facts, links and artwork', async t => {
+  const calls = []
+  const fixtures = {
+    '/api/datasets/lab/test': { private: false, id: 'lab/test', tags: ['format:parquet', 'size_categories:1K<n<10K'],
+      description: 'Dataset summary\n\nQuestion answering on a collection of public documents.\n\n… See the full description on the dataset page: ...' },
+    '/api/spaces/lab/test': { private: false, id: 'lab/test', sdk: 'gradio', visibility: 'public',
+      cardData: { title: 'Try me', short_description: 'Draw a flower </script>.' }, runtime: { stage: 'SLEEPING', errorMessage: 'debug output' } },
+    '/api/papers/1706.03762': { title: 'Attention Is All You Need', id: '1706.03762', authors: [{ name: 'Author' }, { name: 'Hidden', hidden: true }],
+      publishedAt: '2017-06-12', summary: 'The dominant sequence transduction models…', upvotes: 257 },
+    '/api/models/lab/test/discussions/5': { title: 'Better examples', num: 5, status: 'open', repo: { name: 'lab/test' },
+      author: { name: 'Alex' }, events: [{ type: 'comment', data: { hidden: true, latest: { raw: 'hidden body' } } }] }
+  }
+  const request = worker(t, req => {
+    const url = new URL(req.url)
+    calls.push(url.origin + url.pathname)
+    return Response.json(fixtures[url.pathname] || {})
+  })
+  const images = []
+  for (const [path, facts, body] of [
+    ['datasets/lab/test/viewer/default/train?row=9', /Parquet\n1K–10K rows/, /Question answering/],
+    ['spaces/lab/test', /Try me.*lab\nGradio\nSleeping/, /Draw a flower/],
+    ['papers/1706.03762', /Author · 2017/, /arxiv.org\/pdf\/1706.03762/],
+    ['lab/test/discussions/5', /Better examples · lab\/test #5/, /Discussion/]
+  ]) {
+    const html = await (await request('/hf/' + path)).text()
+    const parts = discord(html)
+    const image = card(parts)
+    assert.match(image.description, facts)
+    assert.match(JSON.stringify(parts), body)
+    assert.doesNotMatch(html, /debug output|Hidden|hidden body|See the full description/)
+    assert.equal(html.split('</script>').length, 2)
+    assert.ok(parts.at(-1).content.includes('https://huggingface.co/' + path))
+    images.push(await readCard(request, image.media.url))
+  }
+  assert.equal(new Set(images.map(png => png.toString('base64'))).size, images.length)
+  assert.deepEqual(calls, Object.keys(fixtures).map(path => 'https://huggingface.co' + path))
+})
+
+test('Hub aliases follow one move within the same API and inaccessible pages fail closed', async t => {
+  const seen = []
+  const request = worker(t, req => {
+    const url = new URL(req.url)
+    seen.push(url)
+    const move = location => new Response(null, {status: 307, headers: {location}})
+    switch (url.pathname) {
+      case '/api/datasets/old': return move('/api/datasets/owner/new?expand=siblings')
+      case '/api/datasets/owner/new': return Response.json({private:false,id:'owner/new',likes:1})
+      case '/api/datasets/evil': return move('https://bad.example/api/datasets/owner/new')
+      case '/api/datasets/switch': return move('/api/models/owner/new')
+      case '/api/datasets/private': return Response.json({private:true,id:'owner/new'})
+      case '/api/datasets/disabled': return Response.json({private:false,disabled:true,id:'owner/new'})
+      case '/api/spaces/owner/private': return Response.json({private:false,visibility:'protected',id:'owner/private'})
+      case '/api/datasets/large': return Response.json({private:false,id:'owner/new',description:'x'.repeat(200000)})
+      default: return new Response('unavailable',{status:429})
+    }
+  })
+  const parts = discord(await (await request('/hf/datasets/old')).text())
+  assert.match(card(parts).description, /new · owner/)
+  assert.equal(seen.length, 2)
+  assert.ok(seen[1].searchParams.has('expand','private'))
+  assert.ok(!seen[1].searchParams.has('expand','siblings'))
+  for (const path of ['datasets/evil','datasets/switch','datasets/private','datasets/disabled','datasets/large','spaces/owner/private','datasets/absent']) {
+    const res = await request('/hf/' + path)
+    assert.equal(res.status, 307)
+    assert.equal(res.headers.get('Location'), 'https://huggingface.co/' + path)
+  }
+  assert.equal(seen.length, 9)
+  assert.ok(seen.every(url => url.origin === 'https://huggingface.co'))
+})
+
+test('Hub collections omit private items, profiles handle 404s and unsupported scripts stay readable', async t => {
+  const request = worker(t, req => {
+    switch (new URL(req.url).pathname) {
+      case '/api/collections/org/examples': return Response.json({
+        owner: { name: 'org' }, title: 'Examples', private: false,
+        items: [{ id: 'hidden/internal', private: true }, { id: 'org/sample', private: false, type: 'model' }]
+      })
+      case '/api/users/jane/overview': return Response.json({ user: 'jane', fullname: 'Jane Doe', numModels: 4, numSpaces: 2 })
+      case '/api/organizations/Acme/overview': return Response.json({ name: 'Acme', fullname: 'Acme Inc.', numDatasets: 42 })
+      case '/api/spaces/lab/test': return Response.json({
+        private: false, id: 'lab/test', sdk: 'static', cardData: { title: '測試空間', short_description: 'Public demo' }
+      })
+      default: return new Response(null, {status:404})
+    }
+  })
+  const collection = await (await request('/hf/collections/org/examples')).text()
+  assert.match(card(discord(collection)).description, /sample/)
+  assert.doesNotMatch(collection, /hidden|internal/)
+  const preview = async path => discord(await (await request('/hf/' + path)).text())
+  assert.match(card(await preview('jane')).description, /Profile · Jane Doe · @jane/)
+  assert.match(card(await preview('Acme')).description, /Organization · Acme Inc.*42 datasets/s)
+  const text = JSON.stringify(await preview('spaces/lab/test'))
+  assert.match(text, /測試空間/)
+  assert.doesNotMatch(text, /card\/v3/)
+})
+
+test('Hub posts embed only public media and blog posts keep their own covers', async t => {
+  const request = worker(t, req => {
+    const { pathname } = new URL(req.url)
+    if (pathname === '/blog/example') return new Response('<meta property="og:title" content="A new model"><meta property="og:image" content="https://huggingface.co/blog/assets/cover.png">')
+    const props = JSON.stringify({socialPost: {
+      url:pathname, author:{ name:'lab_test',fullname:'Jane' }, rawContent:'A small speech model.',
+      numComments: 13, attachments: [
+        { type:'video', url:'https://cdn-uploads.huggingface.co/test.mp4' },
+        { type:'image', url:'https://example.com/tracker.png' }
+      ]
+    }}).replaceAll('"', '&quot;')
+    return new Response('<div data-target="SocialPost" data-props="' + props + '"></div>')
+  })
+  const html = await (await request('/hf/posts/lab_test/123')).text()
+  assert.match(html, /A small speech model/)
+  assert.match(html, /13 replies/)
+  assert.doesNotMatch(html, /tracker.png/)
+  assert.equal(discord(html).find(p => p.type === 12).items[0].media.url, 'https://cdn-uploads.huggingface.co/test.mp4')
+  const blog = await (await request('/hf/blog/example')).text()
+  assert.ok(blog.includes('https://huggingface.co/blog/assets/cover.png'))
+  assert.ok(blog.includes('A new model'))
 })

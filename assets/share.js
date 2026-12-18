@@ -1,6 +1,6 @@
 import { shorten } from './shorten.js'
 
-const prefix = /^\/(?!gh\/)([a-z]{2}(?:,[a-z]{2})?)\/(?!status(?:es)?\/)/i
+const prefix = /^\/(?!(?:gh|hf)\/)([a-z]{2}(?:,[a-z]{2})?)\/(?!status(?:es)?\/)/i
 
 export function linkLanguages(raw, origin) {
   const url = raw.trim()
@@ -9,12 +9,13 @@ export function linkLanguages(raw, origin) {
 }
 
 // This only chooses a form control. The shared Rust parser validates the URL.
-export function githubInput(raw, origin) {
+export function repositoryInput(raw, origin) {
   let path = raw.trim()
   if (path.startsWith(origin + '/')) path = path.slice(origin.length)
   path = path.replace(prefix, '/').replace(/^\/?(?:https?:\/\/)?/i, '')
-  if (!/^(?:gh|gist|(?:www\.|gist\.)?github\.com|raw\.githubusercontent\.com)\//i.test(path)) return
-  const file = /^(?:raw\.githubusercontent\.com\/|(?:gh|(?:www\.)?github\.com)\/[^/]+\/[^/]+\/(?:b|blob|raw)\/)/i.test(path)
+  const hub = /^(?:hf|(?:www\.)?(?:huggingface|hf)\.co)\/(?!posts\/)/i.test(path)
+  if (!hub && !/^(?:gh|gist|(?:www\.|gist\.)?github\.com|raw\.githubusercontent\.com)\//i.test(path)) return
+  const file = hub ? /\/blob\/[^/]+\/[^?#]+/i.test(path) : /^(?:raw\.githubusercontent\.com\/|(?:gh|(?:www\.)?github\.com)\/[^/]+\/[^/]+\/(?:b|blob|raw)\/)/i.test(path)
   const [, from, to] = path.match(/[?#&]L(\d+)(?:C\d+)?(?:-L(\d+)(?:C\d+)?)?(?:&|$)/) ?? []
   return { file, from, to }
 }
@@ -49,16 +50,16 @@ export async function registerShareTool(context, origin) {
   if (!context?.registerTool) return
   await context.registerTool({
     name: 'create_share_link',
-    description: 'Make a share link for a public post, GitHub file, pull request, issue, Claude Artifact, ChatGPT chat, shared Canvas or published ChatGPT Site. This checks the URL format without fetching the post.',
+    description: 'Make a share link for a public post, GitHub or Hugging Face URL, Claude Artifact or shared ChatGPT page. This checks the URL format without fetching the post.',
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: 'object',
       properties: {
-        url: { type: 'string', description: 'The public URL. Keep GitHub line ranges such as #L21-L23 and comment anchors.' },
+        url: { type: 'string', description: 'The public URL. Keep file line ranges such as #L21-L23 and comment anchors.' },
         languages: {
           type: 'array', uniqueItems: true, maxItems: 2,
           items: { type: 'string', pattern: '^[a-z]{2}$' },
-          description: 'Optional preview languages in display order, e.g. ["sv","es"]. Use [] for the original. GitHub previews always use the original.'
+          description: 'Optional preview languages in display order, e.g. ["sv","es"]. Use [] for the original. GitHub and Hugging Face repository previews use the original.'
         }
       },
       required: ['url'],

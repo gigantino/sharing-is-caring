@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deflateRawSync } from 'node:zlib'
 
-const out = new URL('../../src/render/github/art/', import.meta.url)
+const out = new URL('../../src/render/art/', import.meta.url)
 const marks = {
   Blood: null, Rust: 'rust', TypeScript: 'typescript', JavaScript: 'javascript',
   Python: 'python', Go: 'go-original-wordmark', Java: 'java', 'C#': 'csharp', C: 'c', 'C++': 'cplusplus',

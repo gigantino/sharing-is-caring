@@ -6,6 +6,23 @@ use std::{collections::HashMap, sync::OnceLock};
 mod portraits;
 
 pub const WIDTH: i32 = 1280;
+pub const PAD: i32 = 52;
+
+// Discord sizes one gallery image to 600 × 350 but crops it to the
+// container's inner width (566 px). Taller cards already fit. Only the
+// background, rules and line highlights should run into the cropped area.
+pub const fn right_edge(height: i32) -> i32 {
+    let visible = 566 * height / 350;
+    let narrowest = WIDTH * 566 / 600;
+    if visible < narrowest {
+        narrowest - PAD
+    } else if visible < WIDTH {
+        visible - PAD
+    } else {
+        WIDTH - PAD
+    }
+}
+
 pub type Ink = u8;
 
 // A ramp of 16 coverage levels per ink keeps antialiasing in the PNG palette.
@@ -334,20 +351,39 @@ impl Canvas {
             let at = COLORS + index * 4;
             u32::from_le_bytes(ATLAS[at..at + 4].try_into().unwrap()) as usize
         };
-        let mut pixels = [0; (MARK * MARK) as usize];
+        self.mark::<{ (MARK * MARK) as usize }>(
+            x,
+            y,
+            224,
+            &ATLAS[..COLORS],
+            &ATLAS[offset(index)..offset(index + 1)],
+        );
+        true
+    }
+
+    pub fn mark<const N: usize>(
+        &mut self,
+        x: i32,
+        y: i32,
+        first: usize,
+        colors: &[u8],
+        data: &[u8],
+    ) {
+        let side = N.isqrt() as i32;
+        let mut pixels = [0; N];
         let written = miniz_oxide::inflate::decompress_slice_iter_to_slice(
             &mut pixels,
-            std::iter::once(&ATLAS[offset(index)..offset(index + 1)]),
+            std::iter::once(data),
             false,
             true,
         )
-        .expect("embedded language mark");
+        .expect("embedded mark");
         assert_eq!(written, pixels.len());
-        self.palette[224 * 3..248 * 3].copy_from_slice(&ATLAS[..COLORS]);
-        let start = ((y - MARK / 2) * WIDTH + x) as usize;
+        self.palette[first * 3..first * 3 + colors.len()].copy_from_slice(colors);
+        let start = ((y - side / 2) * WIDTH + x) as usize;
         for (row, line) in self.pixels[start..]
             .chunks_mut(WIDTH as usize)
-            .zip(pixels.chunks_exact(MARK as usize))
+            .zip(pixels.chunks_exact(side as usize))
         {
             for (p, &index) in row.iter_mut().zip(line) {
                 if index != BG {
@@ -355,7 +391,6 @@ impl Canvas {
                 }
             }
         }
-        true
     }
 
     // Repository cards use the dim text slots for solid language swatches.

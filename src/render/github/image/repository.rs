@@ -77,7 +77,7 @@ fn header(c: &mut Canvas, cover: Cover, bottom: i32) {
     c.illustration(
         right_edge(c.height) - ART_WIDTH + 16,
         top,
-        include_bytes!("../art/repo.deflate"),
+        include_bytes!("../../art/repo.deflate"),
     );
     c.rect(PAD, bottom, right_edge(c.height) - PAD, 2, RULE);
 }

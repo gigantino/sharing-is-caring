@@ -18,7 +18,7 @@ from fontTools.svgLib.path import parse_path
 from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
 
-OUT = Path(__file__).resolve().parents[1] / "src/render/github/fonts"
+OUT = Path(__file__).resolve().parents[1] / "src/render/fonts"
 FONTS = "https://raw.githubusercontent.com/google/fonts/214da10a99e5a6d390cb7465c4bd217f4d3f41ce/ofl"
 OCTICONS = "https://registry.npmjs.org/@primer/octicons/-/octicons-19.43.0.tgz"
 

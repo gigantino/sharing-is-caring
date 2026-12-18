@@ -1,6 +1,6 @@
 # Sharing is Caring
 
-[Sharing is Caring](https://sharing.sh/) makes short links for public posts on X, Instagram, YouTube, Bluesky, GitHub, Claude and ChatGPT. A chat app can show a preview of the post. People who open the link go to the original site.
+[Sharing is Caring](https://sharing.sh/) makes short links for public posts on X, Instagram, YouTube, Bluesky, GitHub, Hugging Face, Claude and ChatGPT. A chat app can show a preview of the post. People who open the link go to the original site.
 
 ## Make a link without an API call
 
@@ -27,8 +27,11 @@ The response body is `/jNQXAC9IVRw?t=65`. Prepend `https://sharing.sh` and share
 | `https://youtu.be/jNQXAC9IVRw?t=1m5s` | `/jNQXAC9IVRw?t=65` |
 | `https://bsky.app/profile/bsky.app/post/3n4dna47nzk2g` | `/b/bsky.app/3n4dna47nzk2g` |
 | `https://github.com/anomalyco/thorn/blob/dev/cli/ui.blood#L21-L23` | `/gh/anomalyco/thorn/b/dev/cli/ui.blood?L21-L23` |
+| `https://huggingface.co/Qwen/Qwen3-8B` | `/hf/Qwen/Qwen3-8B` |
 
 For GitHub, keep line ranges and comment anchors in the input. The API converts `#L21-L23` to `?L21-L23` so chat crawlers see the selection. Share the pull request for a summary or its `/files` URL for a diff. GitHub previews always use the original language. Only share public code.
+
+For Hugging Face, send the public Hub URL, such as `https://huggingface.co/Qwen/Qwen3-8B`. Keep the `/datasets/`, `/spaces/` or `/papers/` path when present. File and row links preview the repository and open the selection. Repository previews stay in the original language.
 
 For an app, use the public Claude Artifact or the homepage of the published ChatGPT Site on `name.account.chatgpt.site`. Shared ChatGPT conversations and Canvas links open the original, but may show a generic preview when hosted on Cloudflare. If the server can read a public chat, the preview can include the first answer. Do not send private chat or editor links.
 

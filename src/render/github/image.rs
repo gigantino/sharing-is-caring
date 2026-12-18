@@ -10,24 +10,8 @@ mod summary;
 
 pub(super) use repository::cover;
 
-const PAD: i32 = 52;
 const HEADER: i32 = 178;
 const FOOTER: i32 = 95;
-
-// Discord sizes one gallery image to 600 × 350 but crops it to the
-// container's inner width (566 px). Taller cards already fit. Only the
-// background, rules and line highlights should run into the cropped area.
-const fn right_edge(height: i32) -> i32 {
-    let visible = 566 * height / 350;
-    let narrowest = WIDTH * 566 / 600;
-    if visible < narrowest {
-        narrowest - PAD
-    } else if visible < WIDTH {
-        visible - PAD
-    } else {
-        WIDTH - PAD
-    }
-}
 
 pub(super) fn theme(kind: GitHub, details: &Details, title: &str) -> u32 {
     let filename = match &details.code {

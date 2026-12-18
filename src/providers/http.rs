@@ -1,6 +1,7 @@
 use super::Result;
 use url::Url;
 
+const HUB_LIMIT: usize = 192 * 1024;
 const BODY_LIMIT: usize = 2 * 1024 * 1024;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -46,6 +47,11 @@ pub async fn get(client: &Client, url: Url) -> Result<String> {
 pub async fn get_for(client: &Client, url: Url, ms: u32) -> Result<String> {
     let bytes = request(client, url, ms, Read::Full(BODY_LIMIT)).await?;
     String::from_utf8(bytes).map_err(|_| "invalid response")
+}
+
+pub(super) async fn hub_json(client: &Client, url: Url) -> Result<serde_json::Value> {
+    let data = request(client, url, 2000, Read::Hub).await?;
+    serde_json::from_slice(&data).map_err(|_| "invalid Hub response")
 }
 
 pub(super) async fn github_json(client: &Client, url: Url) -> Result<serde_json::Value> {
@@ -123,6 +129,7 @@ fn last_page(links: &str) -> Result<u64> {
 
 #[derive(Clone, Copy)]
 enum Read {
+    Hub,
     GitHub,
     FirstPage,
     Diff(usize),
@@ -133,8 +140,38 @@ enum Read {
 }
 
 impl Read {
+    fn redirect(self, status: u16) -> bool {
+        status == 301 || matches!(self, Self::Hub) && matches!(status, 302 | 307 | 308)
+    }
+
     // Repository moves change only the owner/repo part. Follow at most once.
     fn moved(self, old: &Url, location: &str) -> Option<(Url, Self)> {
+        if matches!(self, Self::Hub) {
+            // Legacy Hub aliases (e.g. gpt2) point to a namespaced repo.
+            // Rebuild the request on the original origin with our field list.
+            let prefix = match old.path().split('/').nth(2)? {
+                "models" => "/api/models/",
+                "datasets" => "/api/datasets/",
+                "spaces" => "/api/spaces/",
+                _ => return None,
+            };
+            let target = location
+                .strip_prefix("https://huggingface.co")
+                .unwrap_or(location);
+            let path = target.split('?').next()?;
+            let (owner, repo) = path.strip_prefix(prefix)?.split_once('/')?;
+            if ![owner, repo].iter().all(|s| {
+                !matches!(*s, "" | "." | "..")
+                    && s.len() <= 96
+                    && s.bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
+            }) {
+                return None;
+            }
+            let mut url = old.clone();
+            url.set_path(path);
+            return Some((url, Self::Full(HUB_LIMIT)));
+        }
         let next = match self {
             Self::GitHubPage(limit) => Self::Prefix(limit),
             Self::Sidebar { follow: true } => Self::Sidebar { follow: false },
@@ -164,7 +201,7 @@ impl Read {
             Self::GitHub | Self::FirstPage => {
                 Some(("Accept", "application/vnd.github.text+json".into()))
             }
-            Self::Sidebar { .. } => Some(("Accept", "application/json".into())),
+            Self::Hub | Self::Sidebar { .. } => Some(("Accept", "application/json".into())),
             Self::Diff(_) => Some(("Accept", "application/vnd.github.diff".into())),
             _ => None,
         }
@@ -178,6 +215,7 @@ impl Read {
                 bytes.extend_from_slice(&chunk[..chunk.len().min(n - bytes.len())]);
                 Ok(bytes.len() == n)
             }
+            Self::Hub => Self::Full(HUB_LIMIT).append(bytes, chunk),
             Self::GitHub => Self::Full(512 * 1024).append(bytes, chunk),
             Self::FirstPage => Self::Prefix(128).append(bytes, chunk),
             Self::Sidebar { .. } => Self::Full(16 * 1024).append(bytes, chunk),
@@ -193,6 +231,7 @@ impl Read {
 fn status(code: u16, read: Read) -> Result<()> {
     match code {
         200..=299 => Ok(()),
+        404 if matches!(read, Read::Hub) => Err("Hub not found"),
         403 | 429 => Err("rate limited"),
         500..=599 => Err("server error"),
         301 if matches!(read, Read::GitHub) => Ok(()),
@@ -221,7 +260,7 @@ async fn request_with_count(
         request = request.header(name, value);
     }
     let mut response = request.send().await.map_err(|_| "request failed")?;
-    if response.status().as_u16() == 301
+    if read.redirect(response.status().as_u16())
         && let Some(location) = response
             .headers()
             .get("location")
@@ -280,7 +319,7 @@ async fn request_with_count(
         .send_with_signal(&signal)
         .await
         .map_err(|_| "request failed")?;
-    if response.status_code() == 301
+    if read.redirect(response.status_code())
         && let Ok(Some(location)) = response.headers().get("Location")
         && let Some((new, next)) = read.moved(&url, &location)
     {

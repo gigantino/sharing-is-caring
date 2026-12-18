@@ -43,8 +43,8 @@ pub(crate) fn versions<'a>(
 
 impl Request {
     pub fn new(link: &Link, preview: &Preview) -> Option<Self> {
-        // A GitHub description or review can contain source code too.
-        if matches!(link.post, Post::GitHub(..)) {
+        // Repository metadata can contain code, identifiers and technical terms.
+        if matches!(link.post, Post::GitHub(..)) || preview.hub.is_some() {
             return None;
         }
         let targets: Vec<_> = link

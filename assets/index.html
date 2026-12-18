@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sharing is Caring | Link previews for Discord, Slack and Telegram</title>
-  <meta name="description" content="Share posts, tweets, reels, videos and GitHub links with previews in Discord, Slack and Telegram. Each short link opens the original.">
+  <meta name="description" content="Share posts, reels, videos, GitHub links and Hugging Face models with previews in Discord, Slack and Telegram. Each short link opens the original.">
   <link rel="canonical" href="https://sharing.sh/">
   <link rel="icon" href="/icon.png" sizes="512x512" type="image/png">
   <link rel="apple-touch-icon" href="/icon.png">
@@ -158,7 +158,7 @@
     <dialog id="range" aria-labelledby="range-title" closedby="any">
       <form method="dialog">
         <h2 id="range-title">Choose lines</h2>
-        <p>Leave the end blank for one line. The link opens your full selection on GitHub, even if only part fits in chat.</p>
+        <p>Leave the end blank for one line. The link opens the original file at your selection.</p>
         <div class="fields">
           <label>From line<input id="start" type="number" inputmode="numeric" min="1" max="4294967295" required autofocus></label>
           <label>To line<input id="end" type="number" inputmode="numeric" min="1" max="4294967295"></label>
@@ -201,7 +201,7 @@
     </a>
   </main>
   <script type="module">
-    import { githubInput, linkLanguages, registerShareTool, selectLines, shareLink } from '/share.js?v=5'
+    import { repositoryInput, linkLanguages, registerShareTool, selectLines, shareLink } from '/share.js?v=6'
 
     const field = document.querySelector('input')
     const status = document.querySelector('output')
@@ -292,19 +292,19 @@
     const end = document.querySelector('#end')
     function updateInput() {
       report()
-      const github = githubInput(field.value, location.origin)
-      translate.hidden = !!github
-      lines.hidden = !github?.file
-      if (github) {
+      const repository = repositoryInput(field.value, location.origin)
+      translate.hidden = !!repository
+      lines.hidden = !repository?.file
+      if (repository) {
         selectLanguages([])
-        const { from, to } = github
+        const { from, to } = repository
         lines.querySelector('span').textContent = !from ? 'Choose lines' : to ? 'Lines ' + from + '–' + to : 'Line ' + from
       } else if (field.value.trim().startsWith(location.origin + '/')) {
         selectLanguages(linkLanguages(field.value, location.origin))
       }
     }
     lines.onclick = () => {
-      const { from, to } = githubInput(field.value, location.origin)
+      const { from, to } = repositoryInput(field.value, location.origin)
       start.value = from || ''
       end.value = to || ''
       end.min = from || '1'

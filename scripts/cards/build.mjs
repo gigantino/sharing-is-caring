@@ -5,7 +5,7 @@ import { readdirSync, writeFileSync } from 'node:fs'
 import { deflateRawSync } from 'node:zlib'
 
 const here = new URL('./', import.meta.url)
-const out = new URL('../../src/render/github/art/', here)
+const out = new URL('../../src/render/art/', here)
 
 // Match the dark, accent and highlight ramps in canvas.rs.
 function index(value) {

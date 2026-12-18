@@ -1,17 +1,17 @@
 use super::{
-    Crawler, Link, Media, Metadata, Preview,
+    CARD_ROOT, Crawler, Link, Media, Metadata, Preview,
     caption::{Captions, markdown},
     discord::{MAX_BYTES, container, display},
     document, excerpt,
 };
 use crate::{
-    link::{GitHub, Post, github::Lines},
+    link::{GitHub, github::Lines},
     providers::github::{Details, Metric, Repository, State},
 };
 use serde_json::json;
 use std::fmt::Write;
 
-mod canvas;
+use super::canvas;
 mod code;
 mod highlight;
 mod image;
@@ -556,31 +556,6 @@ fn snippet(link: &Link, post: &Preview, details: &Details) -> Snippet {
 }
 
 pub use image::draw;
-
-// Discord caches images separately from the page. Bump this when the layout
-// changes so even an existing share link can advertise the new artwork.
-const CARD_ROOT: &str = "/card/v3";
-
-pub fn card_link(path: &str) -> Option<Link> {
-    let path = path.strip_prefix(CARD_ROOT)?;
-    let (base, query) = path.split_at(path.find('?').unwrap_or(path.len()));
-    let version = query.strip_prefix("?r=");
-    let query = if let Some(tag) = version {
-        if tag.len() != 16 || !tag.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return None;
-        }
-        ""
-    } else {
-        query
-    };
-    let canonical = format!("{}{query}", base.strip_suffix(".png")?);
-    let link = Link::parse(&canonical)?;
-    (matches!(link.post, Post::GitHub(..))
-        && (version.is_none() || matches!(link.post, Post::GitHub(GitHub::Repository, _)))
-        && link.share_path == canonical
-        && !canonical.contains('#'))
-    .then_some(link)
-}
 
 fn card_url(origin: &str, link: &Link, post: &Preview, details: &Details) -> Option<String> {
     let path = &link.share_path;

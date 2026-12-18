@@ -280,12 +280,12 @@ fn router(app: Arc<App>) -> Router {
             post(make_link).layer(DefaultBodyLimit::max(LINK_LIMIT)),
         )
         .route("/media/instagram/{code}/{file}", get(instagram_media))
-        .route("/card/{*link}", get(github_card))
+        .route("/card/{*link}", get(image_card))
         .route("/{*link}", get(share))
         .with_state(app)
 }
 
-async fn github_card(
+async fn image_card(
     State(app): State<Arc<App>>,
     OriginalUri(uri): OriginalUri,
 ) -> Result<impl IntoResponse, StatusCode> {
@@ -299,7 +299,7 @@ async fn github_card(
             let _slot = app.slots.try_acquire().ok()?;
             let avatars = providers::github::avatars(&app.client, &data).await;
             tokio::task::spawn_blocking(move || {
-                render::github_image(&link, &data, &avatars).map(|png| Card {
+                render::card_image(&link, &data, &avatars).map(|png| Card {
                     png: png.into(),
                     ttl,
                 })

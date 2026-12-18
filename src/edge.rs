@@ -80,6 +80,7 @@ mod runtime {
                 let key = url.split_once("?r=").map_or(url.as_str(), |(path, _)| path);
                 let namespace = match link.post {
                     Post::GitHub(crate::link::GitHub::Repository, _) => render::REPOSITORY_CARDS,
+                    Post::HuggingFace(..) => render::HUB_CARDS,
                     _ => "github-cards",
                 };
                 let cache = Cache::open(namespace.into()).await;
@@ -91,7 +92,7 @@ mod runtime {
                     return Response::error("Post unavailable.", 404);
                 };
                 let avatars = providers::github::avatars(&client, &post).await;
-                let Some(png) = render::github_image(&link, &post, &avatars) else {
+                let Some(png) = render::card_image(&link, &post, &avatars) else {
                     return Response::error("Image unavailable.", 404);
                 };
                 let ttl = preview_ttl(&link.post, Some(&post));
@@ -203,6 +204,7 @@ mod runtime {
                     format!("{origin}/repository-v2/{:016x}", digest(post))
                 }
                 Post::GitHub(..) => format!("{origin}/github/{:016x}", digest(post)),
+                Post::HuggingFace(..) => format!("{origin}/hf/{:016x}", digest(post)),
                 Post::Shared(kind, id) => format!("{origin}{}", kind.path(id)),
                 Post::X(id) => format!("{origin}/x/{id}?extra={extra}"),
                 Post::YouTube(id) => format!("{origin}/{id}"),

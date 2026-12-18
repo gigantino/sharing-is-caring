@@ -109,14 +109,14 @@ fn illustrate(
     }
     let top = (bottom + 108 - ART_HEIGHT) / 2;
     let layer: &[u8] = match kind {
-        GitHub::Profile => include_bytes!("../art/profile.deflate"),
-        GitHub::Release => include_bytes!("../art/release.deflate"),
+        GitHub::Profile => include_bytes!("../../art/profile.deflate"),
+        GitHub::Release => include_bytes!("../../art/release.deflate"),
         GitHub::Pull if matches!(details.state, Some(State::Merged)) => {
-            include_bytes!("../art/merge.deflate")
+            include_bytes!("../../art/merge.deflate")
         }
-        GitHub::Pull if details.state.is_some() => include_bytes!("../art/pull.deflate"),
+        GitHub::Pull if details.state.is_some() => include_bytes!("../../art/pull.deflate"),
         GitHub::Issue | GitHub::Discussion | GitHub::Pull => {
-            c.illustration(left, top, include_bytes!("../art/conversation.deflate"));
+            c.illustration(left, top, include_bytes!("../../art/conversation.deflate"));
             match icon {
                 Icon::Issue | Icon::Completed | Icon::Approved => {
                     c.icon(left + 133, top + 94, 60, ACCENT, icon)

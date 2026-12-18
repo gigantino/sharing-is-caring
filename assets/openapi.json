@@ -3,7 +3,7 @@
   "info": {
     "title": "Sharing is Caring",
     "version": "1.0.0",
-    "description": "Make short links for public posts on X, Instagram, YouTube, Bluesky, GitHub, Claude and ChatGPT. Chat apps can display previews. People who open a link go to the original post.",
+    "description": "Make short links for public posts on X, Instagram, YouTube, Bluesky, GitHub, Hugging Face, Claude and ChatGPT. Chat apps can display previews. People who open a link go to the original post.",
     "license": { "name": "MIT", "identifier": "MIT" }
   },
   "servers": [{ "url": "https://sharing.sh" }],
@@ -14,7 +14,7 @@
       "post": {
         "operationId": "createSharePath",
         "summary": "Make a share path for one public post",
-        "description": "Send the original URL as plain text. This operation parses the URL without fetching the post. It drops tracking parameters and preserves start times, media selections and GitHub anchors. Keep #L21-L23 in a GitHub file URL to get ?L21-L23 in the returned path. GitHub previews stay in the original language. For translated previews, prefix the body with one or two codes from /languages.txt. For example, /sv,es/https://x.com/jack/status/20 returns /sv,es/x/jack/20. Google Translate receives the caption, answer excerpt or video title only for translated previews.",
+        "description": "Send the original URL as plain text. This operation parses the URL without fetching the post. It drops tracking parameters and preserves start times, media selections, GitHub anchors and Hugging Face viewer rows. Keep #L21-L23 in a GitHub file URL to get ?L21-L23 in the returned path. GitHub and Hugging Face repository previews stay in the original language. For translated previews, prefix the body with one or two codes from /languages.txt. For example, /sv,es/https://x.com/jack/status/20 returns /sv,es/x/jack/20. Google Translate receives the caption, answer excerpt or video title only for translated previews.",
         "requestBody": {
           "required": true,
           "content": {

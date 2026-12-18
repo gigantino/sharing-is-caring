@@ -1,5 +1,4 @@
-use super::{Link, Post, handle};
-use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
+use super::{Link, Post, handle, repository_path};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum GitHub {
@@ -50,28 +49,6 @@ fn owner(value: &str) -> bool {
 
 fn sha(value: &str) -> bool {
     (7..=40).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_hexdigit())
-}
-
-const PATH: &AsciiSet = &NON_ALPHANUMERIC
-    .remove(b'/')
-    .remove(b'-')
-    .remove(b'_')
-    .remove(b'.')
-    .remove(b'~')
-    .remove(b'@');
-
-// GitHub's file picker can encode the separators in a nested filename.
-// Validate the decoded path before building either the web or raw URL.
-fn path(raw: &str) -> Option<String> {
-    let decoded = percent_decode_str(raw).decode_utf8().ok()?;
-    if decoded.contains('\\')
-        || decoded.contains(char::is_control)
-        || decoded.split('/').any(|p| matches!(p, "" | "." | ".."))
-    {
-        return None;
-    }
-    let encoded = utf8_percent_encode(&decoded, PATH).to_string();
-    (encoded.len() <= 1500).then_some(encoded)
 }
 
 // HTTP clients don't send fragments. A share URL uses ?L5-L9 or
@@ -137,7 +114,7 @@ pub(super) fn link(
         [] if rest.is_empty() => (Profile, "", "", String::new()),
         [] => (Repository, "", "", String::new()),
         [kind @ ("blob" | "b" | "tree" | "raw"), tail @ ..] => {
-            let tail = path(&tail.join("/"))?;
+            let tail = repository_path(&tail.join("/"))?;
             match *kind {
                 "tree" => (Directory, "tree", "tree", tail),
                 "b" if !short => return None,
@@ -167,7 +144,7 @@ pub(super) fn link(
             (Commit, "commit", "c", hash.to_string())
         }
         ["compare", tail @ ..] => {
-            let range = path(&tail.join("/"))?;
+            let range = repository_path(&tail.join("/"))?;
             let (base, head) = range.split_once("...")?;
             if base.is_empty() || head.is_empty() {
                 return None;
@@ -178,7 +155,7 @@ pub(super) fn link(
             Release,
             "releases/tag",
             "releases/tag",
-            path(&tail.join("/"))?,
+            repository_path(&tail.join("/"))?,
         ),
         ["releases", "latest"] => (Release, "releases", "releases", "latest".into()),
         _ => return None,

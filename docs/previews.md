@@ -52,6 +52,21 @@ File and pull request diff previews read up to 128 KiB from GitHub. File preview
 
 The server caches the source across line selections for five minutes, or an hour for files pinned to a full commit hash. It renders and caches each PNG only when a client asks for it. Opening a share link skips both the GitHub request and the renderer. [GitHub API limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) can leave a simpler preview or just the link.
 
+## Hugging Face
+
+Paste a public `huggingface.co` or `hf.co` link into the builder. You can also replace `huggingface.co/` with `sharing.sh/hf/`.
+
+| Link | Preview |
+| --- | --- |
+| [Model](https://sharing.sh/hf/Qwen/Qwen3-8B) | Task, format, license, parameters, downloads and likes. A base model link appears when available. |
+| [Dataset](https://sharing.sh/hf/datasets/rajpurkar/squad) | Task, format, row range, downloads and a short description. **Viewer** opens the data. |
+| [Space](https://sharing.sh/hf/spaces/gradio/hello_world) | App framework, last reported status, hardware and likes. The preview leaves sleeping Spaces asleep. |
+| [Paper](https://sharing.sh/hf/papers/1706.03762) | Authors, abstract excerpt, linked projects and shortcuts to arXiv and the PDF. |
+
+Other supported links include profiles, organizations, collections, discussions, blog articles and Hub posts. A file or dataset row opens at the selection you shared. Its preview shows the repository. The builder keeps line anchors, viewer rows and explicit `?download=true` on file downloads.
+
+For repositories, the server reads public fields from the [Hub API](https://huggingface.co/docs/hub/api). [Download counts](https://huggingface.co/docs/huggingface_hub/en/package_reference/hf_api) cover the past 30 days. The renderer never downloads model weights or dataset rows. Gated models can show public details. Private or unavailable pages send readers straight to Hugging Face. Repository previews stay in the original language.
+
 ## Claude and ChatGPT
 
 Paste the public URL into the builder or insert `sharing.sh/` right after `https://`. The server supplies Discord components and X card tags. The app decides whether to display them.

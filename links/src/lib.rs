@@ -1,8 +1,11 @@
 pub mod github;
 #[cfg(test)]
 mod github_tests;
+mod huggingface;
 mod shared;
 pub use github::GitHub;
+pub use huggingface::Hub;
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 pub use shared::Share;
 
 pub const LINK_LIMIT: usize = 4096;
@@ -28,12 +31,14 @@ pub enum Post {
     Instagram(String),
     YouTube(String),
     Bluesky { actor: String, key: String },
+    HuggingFace(Hub, String),
 }
 
 impl Post {
     pub fn site(&self) -> &'static str {
         match self {
             Self::GitHub(..) => "GitHub",
+            Self::HuggingFace(..) => "Hugging Face",
             Self::Shared(share, _) => share.site(),
             Self::X(_) => "X",
             Self::Instagram(_) => "Instagram",
@@ -109,7 +114,7 @@ impl Link {
         // Keep /sv/status/20 valid for an X account named "sv".
         if let Some((prefix, path)) = input.strip_prefix('/').and_then(|s| s.split_once('/'))
             && (prefix.len() == 2 || prefix.contains(','))
-            && prefix != "gh"
+            && !matches!(prefix, "gh" | "hf")
             && !path.starts_with("status/")
             && !path.starts_with("statuses/")
             && let Some(languages) = targets(prefix)
@@ -130,7 +135,7 @@ impl Link {
             .split_once('#')
             .map_or((rest, None), |(p, f)| (p, Some(f)));
         let (path, params) = rest.split_once('?').unwrap_or((rest, ""));
-        // Keep the remaining GitHub file path in the last slot. Other
+        // Keep the remaining repository file path in the last slot. Other
         // platforms validate every component and reject embedded slashes.
         let mut parts = [""; 9];
         let mut len = 0;
@@ -165,6 +170,9 @@ impl Link {
                 fragment,
             ),
             _ if !share => None,
+            ["hf", path @ ..] if !matches!(path, ["status" | "statuses", _]) => {
+                huggingface::link(path, params, fragment)
+            }
             ["gh", path @ ..] => github::link(path, params, fragment, true),
             ["gist", path @ ..] => github::gist(path, params, fragment),
             ["x", id] => Self::x(&["status", id]),
@@ -220,6 +228,7 @@ impl Link {
         }
         let host = host.strip_prefix("www.").unwrap_or(host);
         match host {
+            "huggingface.co" | "hf.co" => huggingface::link(path, params, fragment),
             "github.com" => github::link(path, params, fragment, false),
             "raw.githubusercontent.com" => github::raw(path, params, fragment),
             "gist.github.com" => github::gist(path, params, fragment),
@@ -413,6 +422,28 @@ fn handle(s: &str, max: usize, extra: &str) -> bool {
         && s.len() <= max
         && s.chars()
             .all(|c| c.is_ascii_alphanumeric() || extra.contains(c))
+}
+
+const PATH: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'/')
+    .remove(b'-')
+    .remove(b'_')
+    .remove(b'.')
+    .remove(b'~')
+    .remove(b'@');
+
+// Repository file pickers can encode the separators in a nested filename.
+// Validate the decoded path before building either the web or raw URL.
+fn repository_path(raw: &str) -> Option<String> {
+    let decoded = percent_decode_str(raw).decode_utf8().ok()?;
+    if decoded.contains('\\')
+        || decoded.contains(char::is_control)
+        || decoded.split('/').any(|p| matches!(p, "" | "." | ".."))
+    {
+        return None;
+    }
+    let encoded = utf8_percent_encode(&decoded, PATH).to_string();
+    (encoded.len() <= 1500).then_some(encoded)
 }
 
 fn video_id(id: &str) -> bool {
