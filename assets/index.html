@@ -201,11 +201,11 @@
     </a>
   </main>
   <script type="module">
-    import { repositoryInput, linkLanguages, registerShareTool, selectLines, shareLink } from '/share.js?v=6'
+    import { repositoryInput, previewInput, registerShareTool, selectLines, shareLink } from '/share.js?v=8'
 
     const field = document.querySelector('input')
     const status = document.querySelector('output')
-    let languages = []
+    let languages = [], pending
     let prefix = location.host + '/'
     const scheme = location.protocol + '//'
     const prefixText = document.querySelector('#prefix code')
@@ -274,6 +274,7 @@
       picker.showModal()
     }
     function apply(codes) {
+      pending = codes.length && !field.value.trim() ? { text: '', languages: codes } : undefined
       selectLanguages(codes)
       picker.close()
       report()
@@ -290,17 +291,17 @@
     const range = document.querySelector('#range')
     const start = document.querySelector('#start')
     const end = document.querySelector('#end')
-    function updateInput() {
+    function updateInput(event) {
       report()
-      const repository = repositoryInput(field.value, location.origin)
+      const input = previewInput(field.value, location.origin, pending, event?.inputType)
+      pending = input.pending
+      selectLanguages(input.languages)
+      const { repository } = input
       translate.hidden = !!repository
       lines.hidden = !repository?.file
       if (repository) {
-        selectLanguages([])
         const { from, to } = repository
         lines.querySelector('span').textContent = !from ? 'Choose lines' : to ? 'Lines ' + from + '–' + to : 'Line ' + from
-      } else if (field.value.trim().startsWith(location.origin + '/')) {
-        selectLanguages(linkLanguages(field.value, location.origin))
       }
     }
     lines.onclick = () => {

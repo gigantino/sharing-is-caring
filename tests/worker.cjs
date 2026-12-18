@@ -850,7 +850,13 @@ test('GitHub selections survive editing and shortening in the browser', async t 
   const selected = selectLines(file, origin, 21, 23)
   assert.equal(selected, file + '#L21-L23')
   assert.deepEqual(repositoryInput(selected, origin), { file: true, from: '21', to: '23' })
+  for (const host of ['https://github.com:443', 'http://github.com:80', 'github.com:443']) {
+    assert.equal(repositoryInput(host + '/o/r/blob/main/a.rs', origin).file, true)
+  }
+  assert.equal(repositoryInput('https://github.com:80/o/r', origin), undefined)
   assert.equal(await shareLink(selected, origin), short + '?L21-L23')
+  assert.equal(await shareLink(selected, origin, ['sv']), undefined)
+  assert.equal(await shareLink(origin + '/sv' + short.slice(origin.length), origin), short)
   assert.equal(await shareLink(short + '?L21-L23', origin, []), short + '?L21-L23')
   assert.deepEqual(linkLanguages(short, origin), [])
   assert.equal(selectLines(short + '?L21-L23', origin, 3), short + '?L3')
@@ -1492,7 +1498,9 @@ test('card URLs accept only canonical GitHub paths and skip unsupported glyphs',
   for (const path of [
     '/card/v3/x/20.png', '/card/v3/gh/org/project/b/dev/a.js.png?L2-L1',
     '/card/v3/https://github.com/org/project.png', '/card/v3/gh/org/project.png?unused',
-    '/card/v3/gh/org/project/b/dev/a.js', '/card/v3/gh/org/project/blob/dev/a.js.png'
+    '/card/v3/gh/org/project/b/dev/a.js', '/card/v3/gh/org/project/blob/dev/a.js.png',
+    '/card/v3/xx/gh/o/r.png', '/card/v3/sv/sv/gh/o/r.png', '/card/v3/sv/gh/org/project/blob/dev/a.js.png',
+    '/card/v3/sv/hf/org/data.png', '/card/v3/sv/https://github.com/org/project.png'
   ]) {
     assert.equal((await request(path)).status, 404, path)
   }
@@ -1504,6 +1512,13 @@ test('card URLs accept only canonical GitHub paths and skip unsupported glyphs',
   assert.equal((await request('/card/v3' + file + '.png')).status, 404)
   const selected = card(discord(await (await request(file + '?L2')).text()))
   await readCard(request, selected.media.url)
+  // Previous previews advertised language-prefixed GitHub images. Their canonical path now omits it.
+  for (const code of ['sv', 'de,es']) {
+    const old = selected.media.url.replace('/v3/gh/', '/v3/' + code + '/gh/')
+    await readCard(request, old)
+    const page = card(discord(await (await request('/' + code + file + '?L2')).text()))
+    assert.equal(page.media.url, selected.media.url)
+  }
   assert.equal(calls.length, 1)
 })
 
@@ -1551,12 +1566,71 @@ test('Hugging Face URLs shorten locally and /hf/ is never a translation prefix',
   assert.equal(await shareLink(short, origin, []), short)
   assert.deepEqual(linkLanguages(short, origin), [])
   assert.equal(repositoryInput(short, origin).file, false)
+  assert.equal(repositoryInput('http://hf.co:80/org/r', origin).file, false)
+  assert.equal(repositoryInput('https://hf.co:443/org/r/blob/main/config.json', origin).file, true)
+  assert.equal(repositoryInput('https://hf.co/blog/smolagents', origin), undefined)
+  assert.equal(repositoryInput(origin + '/sv/hf/blog/smolagents', origin), undefined)
+  assert.equal(await shareLink('https://hf.co/blog/smolagents', origin, ['sv']), origin + '/sv/hf/blog/smolagents')
+  assert.equal(await shareLink(source, origin, ['sv']), undefined)
+  assert.equal(await shareLink(origin + '/sv/hf/Qwen/Qwen3-8B', origin), short)
   const file = selectLines(source + '/blob/main/config.json', origin, 5, 9)
   assert.equal(await shareLink(file, origin, []), short + '/blob/main/config.json?L5-L9')
   assert.deepEqual(repositoryInput(file, origin), { file: true, from: '5', to: '9' })
   assert.equal(await shareLink('https://huggingface.co/datasets/org/data/viewer/a/train?row=42&utm_medium=feed', origin),
     origin + '/hf/datasets/org/data/viewer/a/train?row=42')
   assert.equal(await shareLink('https://huggingface.co/spaces/org/Test_App', origin), origin + '/hf/spaces/org/Test_App')
+})
+
+test('a language chosen before the first URL never carries over to the next', async () => {
+  const { previewInput } = await import('../assets/share.js')
+  const origin = 'https://sharing.sh'
+  const first = { text: '', languages: ['es'] }
+  const blog = 'https://hf.co/blog/x'
+  const pasted = previewInput(blog, origin, first, 'insertFromPaste')
+  assert.deepEqual(pasted.languages, ['es'])
+  assert.deepEqual(previewInput(blog + 'y', origin, pasted.pending, 'insertFromPaste').languages, [])
+  for (const base of [origin, '']) {
+    assert.deepEqual(previewInput(base + '/sv/hf/blog/x', origin, first).languages, ['sv'])
+    assert.deepEqual(previewInput(base + '/sv,fr/x/jack/20', origin).languages, ['sv', 'fr'])
+    assert.deepEqual(previewInput(base + '/sv/status/20', origin, first).languages, [])
+  }
+  assert.deepEqual(previewInput('https://hf.co/o/r', origin, first).languages, [])
+  for (const type of ['insertText', 'insertCompositionText']) {
+    const typing = previewInput('https://hf.co', origin, first, type)
+    assert.deepEqual(previewInput(blog, origin, typing.pending, type).languages, ['es'])
+    assert.deepEqual(previewInput(blog, origin, typing.pending, 'insertFromPaste').languages, [])
+    assert.deepEqual(previewInput('https://x.com/demo/status/42', origin, typing.pending, type).languages, [])
+  }
+})
+
+test('Hub line controls use the repository action, never a path component', async t => {
+  serveBrowserParser(t)
+  const { repositoryInput, shareLink } = await import('../assets/share.js')
+  const origin = 'https://sharing.sh'
+  for (const repo of ['o/r', 'spaces/o/r', 'datasets/o/r', 'datasets/o/blob']) {
+    for (const action of ['raw', 'resolve', 'tree', 'blob']) {
+      const path = '/' + repo + '/' + action + '/main/blob/foo/bar'
+      const url = 'https://huggingface.co:443' + path
+      const short = origin + '/hf' + path
+      assert.equal(await shareLink(url, origin), short)
+      for (const link of [url, short]) assert.equal(repositoryInput(link, origin).file, action === 'blob', link)
+    }
+  }
+})
+
+test('Hub host names ignore case but owners named Blog or Posts are repositories', async t => {
+  serveBrowserParser(t)
+  const { repositoryInput, shareLink } = await import('../assets/share.js')
+  const origin = 'https://sharing.sh'
+  for (const owner of ['Blog', 'Posts']) {
+    const path = '/' + owner + '/model/blob/main/a.rs'
+    const url = 'https://HuggingFace.co' + path
+    const short = origin + '/hf' + path
+    assert.equal(await shareLink(url, origin), short)
+    for (const link of [url, short]) assert.equal(repositoryInput(link, origin)?.file, true, link)
+  }
+  assert.equal(repositoryInput('https://HF.co/blog/owner/post', origin), undefined)
+  assert.equal(repositoryInput('https://HF.co/posts/owner/123', origin), undefined)
 })
 
 test('Hub clicks skip all upstream work and one model lookup covers files, Slack and the PNG', async t => {

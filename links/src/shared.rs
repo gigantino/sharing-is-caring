@@ -58,6 +58,8 @@ impl Share {
             original: self.url(id),
             share_path: self.path(id),
             languages: Vec::new(),
+            file: None,
+            lines: None,
             media_index: None,
             start_seconds: None,
         })

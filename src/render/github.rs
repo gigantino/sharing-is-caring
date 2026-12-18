@@ -1,11 +1,11 @@
 use super::{
-    CARD_ROOT, Crawler, Link, Media, Metadata, Preview,
+    Crawler, Link, Media, Metadata, Preview,
     caption::{Captions, markdown},
     discord::{MAX_BYTES, container, display},
     document, excerpt,
 };
 use crate::{
-    link::{GitHub, github::Lines},
+    link::GitHub,
     providers::github::{Details, Metric, Repository, State},
 };
 use serde_json::json;
@@ -54,15 +54,6 @@ fn pull_url(url: &str) -> &str {
     url.strip_suffix("/commits")
         .or_else(|| url.strip_suffix("/checks"))
         .unwrap_or(url)
-}
-
-fn selection(url: &str) -> Option<Lines> {
-    let (_, anchor) = url.split_once('#')?;
-    if anchor.starts_with("file-") {
-        Lines::parse(&anchor[anchor.find("-L")? + 1..])
-    } else {
-        Lines::parse(anchor)
-    }
 }
 
 fn label(value: &str) -> bool {
@@ -551,16 +542,14 @@ fn snippet(link: &Link, post: &Preview, details: &Details) -> Snippet {
     details
         .code
         .as_ref()
-        .map(|code| Snippet::new(code, &post.title, selection(&link.original), budget))
+        .map(|code| Snippet::new(code, &post.title, link.lines, budget))
         .unwrap_or_default()
 }
 
 pub use image::draw;
 
 fn card_url(origin: &str, link: &Link, post: &Preview, details: &Details) -> Option<String> {
-    let path = &link.share_path;
-    let (base, query) = path.split_at(path.find('?').unwrap_or(path.len()));
-    let mut url = format!("{origin}{CARD_ROOT}{base}.png{query}");
+    let mut url = super::card_key(origin, link);
     if let Some(stats) = details.repository.as_deref() {
         // Discord caches the PNG separately. Activity links can change
         // without invalidating the artwork.

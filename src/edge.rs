@@ -77,14 +77,14 @@ mod runtime {
                 };
                 // A repository revision refreshes chat clients. All revisions
                 // still render from the same authoritative metadata here.
-                let key = url.split_once("?r=").map_or(url.as_str(), |(path, _)| path);
+                let key = render::card_key(origin, &link);
                 let namespace = match link.post {
                     Post::GitHub(crate::link::GitHub::Repository, _) => render::REPOSITORY_CARDS,
                     Post::HuggingFace(..) => render::HUB_CARDS,
                     _ => "github-cards",
                 };
                 let cache = Cache::open(namespace.into()).await;
-                if let Ok(Some(response)) = cache.get(key, false).await {
+                if let Ok(Some(response)) = cache.get(key.as_str(), false).await {
                     return Ok(response);
                 }
                 let client = Client::for_lookup(IMAGE_REQUESTS);
@@ -102,7 +102,6 @@ mod runtime {
                 headers.set("X-Content-Type-Options", "nosniff")?;
                 headers.set("Cache-Control", &format!("public, max-age={ttl}"))?;
                 if let Ok(copy) = response.cloned() {
-                    let key = key.to_owned();
                     ctx.wait_until(async move {
                         let _ = cache.put(key, copy).await;
                     });

@@ -3,12 +3,14 @@ pub mod github;
 mod github_tests;
 mod huggingface;
 mod shared;
-pub use github::GitHub;
+pub use github::{GitHub, Lines};
 pub use huggingface::Hub;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 pub use shared::Share;
 
 pub const LINK_LIMIT: usize = 4096;
+/// Maximum number of distinct translation targets in one share link.
+pub const MAX_LANGUAGES: usize = 2;
 
 #[cfg(feature = "browser")]
 #[wasm_bindgen::prelude::wasm_bindgen]
@@ -35,6 +37,20 @@ pub enum Post {
 }
 
 impl Post {
+    /// Whether a client may offer translation for this kind of preview.
+    /// The server still checks the actual content before sending any text.
+    pub fn can_translate(&self) -> bool {
+        match self {
+            Self::GitHub(..) => false,
+            Self::HuggingFace(kind, _) => matches!(kind, Hub::Post | Hub::Blog),
+            Self::Shared(..)
+            | Self::X(_)
+            | Self::Instagram(_)
+            | Self::YouTube(_)
+            | Self::Bluesky { .. } => true,
+        }
+    }
+
     pub fn site(&self) -> &'static str {
         match self {
             Self::GitHub(..) => "GitHub",
@@ -55,16 +71,27 @@ pub struct Language {
 }
 
 impl Language {
-    pub fn parse(code: &str) -> Option<Self> {
-        let line = include_str!("../../assets/languages.txt")
+    /// Translation targets in picker order, from the same list as the parser.
+    pub fn all() -> impl Iterator<Item = Self> {
+        include_str!("../../assets/languages.txt")
             .lines()
-            .find(|line| {
-                line.get(..2)
-                    .is_some_and(|key| key.eq_ignore_ascii_case(code))
-            })?;
-        let (code, name) = line.split_once(' ')?;
-        Some(Self { code, name })
+            .filter_map(|line| {
+                let (code, name) = line.split_once(' ')?;
+                Some(Self { code, name })
+            })
     }
+
+    pub fn parse(code: &str) -> Option<Self> {
+        Self::all().find(|language| language.code.eq_ignore_ascii_case(code))
+    }
+}
+
+/// The destination of a file link. Only a rendered page supports line selection.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FileKind {
+    Page,
+    Raw,
+    Download,
 }
 
 #[derive(Debug)]
@@ -73,11 +100,20 @@ pub struct Link {
     pub post: Post,
     pub original: String,
     pub share_path: String,
+    /// Like a line selection, this belongs to the link and leaves the post cache key unchanged.
+    pub file: Option<FileKind>,
+    /// A parsed line range on a file page or a named file in a gist.
+    pub lines: Option<Lines>,
     pub media_index: Option<usize>,
     pub start_seconds: Option<u32>,
 }
 
 impl Link {
+    /// A gist can display an existing selection but needs a filename to edit it.
+    pub fn can_select_lines(&self) -> bool {
+        self.file == Some(FileKind::Page)
+    }
+
     /// YouTube bounces phone browsers from www to m, and desktops back to www.
     /// Only choose a host for the click. Embeds always use the standard player.
     pub fn into_destination(self, user_agent: &str) -> String {
@@ -120,9 +156,13 @@ impl Link {
             && let Some(languages) = targets(prefix)
         {
             let mut link = Self::source(&input[1 + prefix.len()..])?;
-            link.share_path
-                .insert_str(0, &format!("/{}", prefix.to_ascii_lowercase()));
-            link.languages = languages;
+            // Older clients could attach targets to repository pages. Keep the
+            // destination working without minting aliases for untranslated previews.
+            if link.post.can_translate() {
+                link.share_path
+                    .insert_str(0, &format!("/{}", prefix.to_ascii_lowercase()));
+                link.languages = languages;
+            }
             return Some(link);
         }
         Self::source(input)
@@ -293,6 +333,8 @@ impl Link {
         };
         Some(Self {
             languages: Vec::new(),
+            file: None,
+            lines: None,
             post: Post::X(id.into()),
             original,
             share_path,
@@ -327,6 +369,8 @@ impl Link {
         }
         Some(Self {
             languages: Vec::new(),
+            file: None,
+            lines: None,
             post: Post::Instagram(code.into()),
             original,
             share_path,
@@ -359,6 +403,8 @@ impl Link {
         }
         Some(Self {
             languages: Vec::new(),
+            file: None,
+            lines: None,
             post: Post::YouTube(id),
             original,
             share_path,
@@ -383,6 +429,8 @@ impl Link {
         let share_path = format!("/b/{actor}/{key}");
         Some(Self {
             languages: Vec::new(),
+            file: None,
+            lines: None,
             post: Post::Bluesky {
                 actor,
                 key: key.to_string(),
@@ -402,13 +450,15 @@ fn reserved_path(user: &str) -> bool {
 }
 
 fn targets(prefix: &str) -> Option<Vec<Language>> {
-    let mut parts = prefix.split(',');
-    let first = Language::parse(parts.next()?)?;
-    let Some(other) = parts.next() else {
-        return Some(vec![first]);
-    };
-    let second = Language::parse(other)?;
-    (first != second && parts.next().is_none()).then(|| vec![first, second])
+    let mut languages = Vec::with_capacity(MAX_LANGUAGES);
+    for code in prefix.split(',') {
+        let language = Language::parse(code)?;
+        if languages.len() == MAX_LANGUAGES || languages.contains(&language) {
+            return None;
+        }
+        languages.push(language);
+    }
+    Some(languages)
 }
 
 fn query(params: &str, key: &str) -> Option<String> {
@@ -476,6 +526,103 @@ fn timestamp(s: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn offline_language_picker_lists_every_accepted_target_once() {
+        let options: Vec<_> = Language::all().collect();
+        assert_eq!(
+            options.len(),
+            include_str!("../../assets/languages.txt").lines().count()
+        );
+        assert!(!options.is_empty());
+        for (i, language) in options.iter().enumerate() {
+            assert!(!language.name.is_empty());
+            assert!(!options[..i].iter().any(|other| other.code == language.code));
+            let path = format!("/{}/x/jack/20", language.code.to_ascii_uppercase());
+            assert_eq!(Link::parse(&path).unwrap().languages, [*language]);
+        }
+    }
+
+    #[test]
+    fn repository_links_accept_old_language_prefixes_without_copying_them() {
+        for path in [
+            "/gh/o/r",
+            "/gh/o/r/b/main/a.rs?L2-L4",
+            "/hf/org/r",
+            "/hf/datasets/org/data",
+        ] {
+            let plain = Link::parse(path).unwrap();
+            let prefixed = Link::parse(&format!("/sv,de{path}")).unwrap();
+            assert!(prefixed.languages.is_empty(), "{path}");
+            assert_eq!(prefixed.share_path, plain.share_path);
+            assert_eq!(prefixed.original, plain.original);
+            assert_eq!(prefixed.post, plain.post);
+        }
+        let blog = Link::parse("/sv/hf/blog/smolagents").unwrap();
+        assert_eq!(blog.languages, [Language::parse("sv").unwrap()]);
+        assert_eq!(blog.share_path, "/sv/hf/blog/smolagents");
+    }
+
+    #[test]
+    fn preview_controls_follow_the_parsed_destination() {
+        use FileKind::*;
+        for (input, file, translate) in [
+            ("github.com/o/r/blob/main/a.rs#L2-L4", Some(Page), false),
+            ("raw.githubusercontent.com/o/r/main/a.rs", Some(Page), false),
+            ("github.com/o/r/pull/42/files", None, false),
+            ("github.com/o/r/tree/main/blob", None, false),
+            ("hf.co/org/blob", None, false),
+            ("hf.co/org/r/blob/main/a.rs#L2", Some(Page), false),
+            ("hf.co/datasets/org/r/raw/main/model.txt", Some(Raw), false),
+            (
+                "hf.co/spaces/org/r/resolve/dev/app.py?download=true",
+                Some(Download),
+                false,
+            ),
+            ("hf.co/org/r/tree/main/blob/dir", None, false),
+            ("hf.co/blog/smolagents", None, true),
+            ("hf.co/posts/jane/23", None, true),
+            ("/de,es/x/jack/20", None, true),
+            ("youtu.be/jNQXAC9IVRw", None, true),
+        ] {
+            let parsed = Link::parse(input).unwrap_or_else(|| panic!("{input}"));
+            let shared = Link::parse(&parsed.share_path).unwrap();
+            for link in [parsed, shared] {
+                assert_eq!(link.file, file, "{input}");
+                assert_eq!(link.post.can_translate(), translate, "{input}");
+            }
+        }
+    }
+
+    #[test]
+    fn clients_can_read_lines_and_limits_without_reparsing_the_destination() {
+        let selection = Some(Lines { first: 3, last: 8 });
+        for url in [
+            "github.com/o/r/blob/main/a.rs#L3C5-L8C2",
+            "hf.co/o/r/blob/main/a.rs#L3-L8",
+            "gist.github.com/user/abcde#file-main-rs-L3-L8",
+        ] {
+            let link = Link::parse(url).unwrap();
+            assert_eq!(link.lines, selection);
+            assert_eq!(link.can_select_lines(), !url.starts_with("gist."));
+            assert_eq!(Link::parse(&link.share_path).unwrap().lines, selection);
+        }
+        for url in [
+            "hf.co/o/r/resolve/main/file#L3-L8",
+            "hf.co/o/r/raw/main/file#L3-L8",
+        ] {
+            let link = Link::parse(url).unwrap();
+            assert_eq!(link.lines, None);
+            assert!(!link.can_select_lines());
+        }
+        let targets = Language::all()
+            .take(MAX_LANGUAGES + 1)
+            .map(|l| l.code)
+            .collect::<Vec<_>>();
+        let supported = targets[..MAX_LANGUAGES].join(",");
+        assert!(Link::parse(&format!("/{supported}/x/jack/20")).is_some());
+        assert!(Link::parse(&format!("/{}/x/jack/20", targets.join(","))).is_none());
+    }
 
     #[test]
     fn translation_only_changes_the_share_path() {

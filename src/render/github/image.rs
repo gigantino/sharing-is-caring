@@ -1,4 +1,4 @@
-use super::{GitHub, Link, Preview, Snippet, State, canvas::*, selection};
+use super::{GitHub, Link, Preview, Snippet, State, canvas::*};
 use crate::{
     link::Post,
     providers::github::{Code, Details},
@@ -82,7 +82,7 @@ pub fn draw(link: &Link, post: &Preview, avatars: &[Vec<u8>]) -> Option<Vec<u8>>
         return None;
     };
     let details = post.github.as_deref()?;
-    let selected = selection(&link.original);
+    let selected = link.lines;
     let snippet = super::snippet(link, post, details);
     if !available(kind, post, details, &snippet) {
         return None;
