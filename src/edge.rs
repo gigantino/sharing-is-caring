@@ -34,7 +34,7 @@ mod runtime {
         },
         render, share_cache_control,
     };
-    use worker::{Cache, Context, Method, Request, Response, Result};
+    use worker::{Cache, Context, Method, Request, Response, ResponseBuilder, Result};
 
     // Reserve a match and a put for metadata, plus another pair on a PNG
     // request. The remaining budget includes any upstream redirects.
@@ -117,7 +117,7 @@ mod runtime {
                     && let Some(data) = self.lookup(&media.post, origin, &ctx, None).await
                     && let Some(target) = media.url(&data)
                 {
-                    return redirect(target);
+                    return redirect(Response::builder(), target);
                 }
                 return Response::error("Media unavailable.", 404);
             }
@@ -126,25 +126,27 @@ mod runtime {
             };
             let agent = req.headers().get("User-Agent")?.unwrap_or_default();
             let crawler = Crawler::from_user_agent(&agent);
-            let mut response = if let Some(crawler) = crawler
+            let response = if crawler.is_some() {
+                share_response(crawler)?
+            } else {
+                thread_local! {
+                    static VISITOR: ResponseBuilder = share_response(None).expect("fixed share headers");
+                }
+                VISITOR.with(Clone::clone)
+            };
+            if let Some(crawler) = crawler
                 && let Some(data) = self.lookup(&link.post, origin, &ctx, None).await
             {
                 let translations = translations(&link, &data, origin, &ctx).await;
-                Response::from_html(render::page(
+                return response.from_html(render::page(
                     &link,
                     &data,
                     Some(origin),
                     crawler,
                     &translations,
-                ))?
-            } else {
-                redirect(&link.into_destination(&agent))?
-            };
-            response.headers_mut().set("Vary", "User-Agent")?;
-            response
-                .headers_mut()
-                .set("Cache-Control", share_cache_control(crawler))?;
-            Ok(response)
+                ));
+            }
+            redirect(response, &link.into_destination(&agent))
         }
     }
 
@@ -182,10 +184,17 @@ mod runtime {
         hasher.finish()
     }
 
-    fn redirect(target: &str) -> Result<Response> {
-        let mut response = Response::empty()?.with_status(307);
-        response.headers_mut().set("Location", target)?;
-        Ok(response)
+    fn share_response(crawler: Option<Crawler>) -> Result<ResponseBuilder> {
+        Response::builder()
+            .with_header("Vary", "User-Agent")?
+            .with_header("Cache-Control", share_cache_control(crawler))
+    }
+
+    fn redirect(response: ResponseBuilder, target: &str) -> Result<Response> {
+        Ok(response
+            .with_status(307)
+            .with_header("Location", target)?
+            .empty())
     }
 
     impl Sharing {

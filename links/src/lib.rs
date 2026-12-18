@@ -82,7 +82,12 @@ impl Language {
     }
 
     pub fn parse(code: &str) -> Option<Self> {
-        Self::all().find(|language| language.code.eq_ignore_ascii_case(code))
+        static LANGUAGES: std::sync::LazyLock<Vec<Language>> =
+            std::sync::LazyLock::new(|| Language::all().collect());
+        LANGUAGES
+            .iter()
+            .copied()
+            .find(|language| language.code.eq_ignore_ascii_case(code))
     }
 }
 
@@ -143,7 +148,11 @@ impl Link {
     /// Accept a full URL, a domain and path, or a path after replacing the domain.
     pub fn parse(input: &str) -> Option<Self> {
         let input = input.trim();
-        if input.len() > LINK_LIMIT || input.contains(['\\', '\r', '\n', '\t']) {
+        if input.len() > LINK_LIMIT
+            || input
+                .bytes()
+                .any(|b| matches!(b, b'\\' | b'\r' | b'\n' | b'\t'))
+        {
             return None;
         }
         // The language prefix belongs to the share link, never the source URL.
@@ -155,12 +164,13 @@ impl Link {
             && !path.starts_with("statuses/")
             && let Some(languages) = targets(prefix)
         {
-            let mut link = Self::source(&input[1 + prefix.len()..])?;
+            let (prefix, source) = input.split_at(1 + prefix.len());
+            let mut link = Self::source(source)?;
             // Older clients could attach targets to repository pages. Keep the
             // destination working without minting aliases for untranslated previews.
             if link.post.can_translate() {
-                link.share_path
-                    .insert_str(0, &format!("/{}", prefix.to_ascii_lowercase()));
+                link.share_path.insert_str(0, prefix);
+                link.share_path[..prefix.len()].make_ascii_lowercase();
                 link.languages = languages;
             }
             return Some(link);
@@ -470,8 +480,8 @@ fn query(params: &str, key: &str) -> Option<String> {
 fn handle(s: &str, max: usize, extra: &str) -> bool {
     !s.is_empty()
         && s.len() <= max
-        && s.chars()
-            .all(|c| c.is_ascii_alphanumeric() || extra.contains(c))
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || extra.as_bytes().contains(&c))
 }
 
 const PATH: &AsciiSet = &NON_ALPHANUMERIC

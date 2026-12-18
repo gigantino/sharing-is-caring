@@ -25,40 +25,36 @@ pub enum Crawler {
 
 impl Crawler {
     pub fn from_user_agent(user_agent: &str) -> Option<Self> {
-        let ua = user_agent.to_ascii_lowercase();
-        if ua.contains("bot") {
-            if ua.contains("discordbot") {
-                return Some(Self::Discord);
-            }
-            if ua.contains("slackbot") {
-                return Some(Self::Slack);
-            }
-            if [
-                "telegrambot",
-                "twitterbot",
-                "linkedinbot",
-                "teamsbot",
-                "signalbot",
-                "redditbot",
-            ]
-            .iter()
-            .any(|name| ua.contains(name))
-            {
-                return Some(Self::OpenGraph);
+        let bytes = user_agent.as_bytes();
+        let mut crawler = None;
+        for (i, byte) in bytes.iter().enumerate() {
+            let starts = |name: &str| {
+                bytes[i..]
+                    .get(..name.len())
+                    .is_some_and(|s| s.eq_ignore_ascii_case(name.as_bytes()))
+            };
+            let matched = match byte.to_ascii_lowercase() {
+                b'd' if starts("discordbot") => return Some(Self::Discord),
+                b's' if starts("slackbot") => {
+                    crawler = Some(Self::Slack);
+                    continue;
+                }
+                b's' => starts("signalbot") || starts("skypeuripreview"),
+                b't' => starts("telegrambot") || starts("twitterbot") || starts("teamsbot"),
+                b'l' => starts("linkedinbot"),
+                b'r' => starts("redditbot"),
+                b'w' => starts("whatsapp"),
+                b'f' => starts("facebookexternalhit"),
+                b'm' => starts("matrix.org") || starts("mattermost"),
+                b'e' => starts("embedly"),
+                b'b' => starts("bluesky cardyb"),
+                _ => false,
+            };
+            if matched && crawler.is_none() {
+                crawler = Some(Self::OpenGraph);
             }
         }
-        [
-            "whatsapp",
-            "facebookexternalhit",
-            "skypeuripreview",
-            "matrix.org",
-            "mattermost",
-            "embedly",
-            "bluesky cardyb",
-        ]
-        .iter()
-        .any(|name| ua.contains(name))
-        .then_some(Self::OpenGraph)
+        crawler
     }
 }
 
@@ -119,4 +115,14 @@ impl MediaRequest {
             Some(&item.image)
         }
     }
+}
+
+#[test]
+fn crawler_matching_ignores_ascii_case_and_keeps_client_priority() {
+    use Crawler::{Discord, OpenGraph, Slack};
+    let detect = Crawler::from_user_agent;
+    assert!(detect("Å TwitterBot / SlackBot / DiscordBot") == Some(Discord));
+    assert!(detect("SLACKBOT WhatsApp") == Some(Slack));
+    assert!(detect("client/1.0 bLuEsKy CaRdYb") == Some(OpenGraph));
+    assert!(detect("Mozilla/5.0 (Android) Slack/26.1").is_none());
 }

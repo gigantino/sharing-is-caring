@@ -1,5 +1,4 @@
 use super::{Client, Counts, Media, Preview, Result, cdn_url, dimensions, get};
-use scraper::{Html, Selector};
 use serde_json::Value;
 use url::Url;
 
@@ -70,15 +69,8 @@ fn media(node: &Value) -> Option<Media> {
 }
 
 fn open_graph(html: &str) -> Option<Preview> {
-    let head = html.split("</head>").next()?;
-    let head = Html::parse_document(&head[..head.floor_char_boundary(128 * 1024)]);
-    let meta = Selector::parse("meta[content]").unwrap();
-    let field = |key| {
-        head.select(&meta).find_map(|tag| {
-            let name = tag.attr("property").or_else(|| tag.attr("name"))?;
-            (name == key).then(|| tag.attr("content")).flatten()
-        })
-    };
+    let head = super::html::metadata(html, Some(128 * 1024));
+    let field = |key| head.meta.iter().find_map(|tag| tag.meta(key));
     let mut item = Media::new(field("og:image")?, CDNS)?;
     item.video = field("og:video:secure_url")
         .or_else(|| field("og:video"))

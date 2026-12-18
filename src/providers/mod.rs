@@ -1,4 +1,5 @@
 pub mod github;
+mod html;
 pub(crate) mod http;
 pub mod huggingface;
 mod instagram;

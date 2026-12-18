@@ -1,4 +1,5 @@
 use super::{Client, Details, GitHub, Preview, Result, Value, http, ticket, url};
+use crate::providers::html;
 use serde_json::json;
 
 // Anonymous API limits are shared with other traffic from the same edge.
@@ -296,31 +297,32 @@ fn issue_comment(html: &str, target: &str) -> Option<Value> {
 }
 
 fn pull_comment(html: &str, target: &str, anchor: &str) -> Option<Value> {
-    let at = html.find(&format!(r#"id="{anchor}""#))?;
-    let block = &html[html[..at].rfind("<div")?..];
-    let fragment = scraper::Html::parse_fragment(&block[..block.floor_char_boundary(16 * 1024)]);
-    let root = fragment.root_element().child_elements().next()?;
-    if root.attr("id")? != anchor || !root.value().classes().any(|c| c == "js-targetable-element") {
+    let tags = html::div(html, anchor, 16 * 1024)?;
+    if !tags.first()?.has_class("js-targetable-element") {
         return None;
     }
     let with_class = |class: &str| {
-        root.descendent_elements()
-            .find(|node| node.value().classes().any(|c| c == class))
+        tags[1..]
+            .iter()
+            .position(|tag| tag.has_class(class))
+            .map(|i| i + 1)
     };
-    let author = with_class("author")?;
+    let author = &tags[with_class("author")?];
     let name = author.attr("href")?.strip_prefix('/')?;
     if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') {
         return None;
     }
     let permalink = with_class("js-timestamp")?;
-    if permalink.attr("href")?.strip_prefix('#')? != anchor {
+    if tags[permalink].attr("href")?.strip_prefix('#')? != anchor {
         return None;
     }
-    let date = permalink.child_elements().next()?.attr("datetime")?;
+    let date = tags
+        .iter()
+        .find(|tag| tag.parent == Some(permalink))?
+        .attr("datetime")?;
     let state = if anchor.starts_with("pullrequestreview-") {
-        let header = scraper::ElementRef::wrap(author.parent()?.parent()?)?;
-        let mut words = header.text().map(str::trim);
-        words.find_map(|word| match word {
+        let header = tags[author.parent?].parent.unwrap_or(0);
+        html::text(&tags, header).find_map(|word| match word.trim() {
             "approved these changes" => Some("APPROVED"),
             "requested changes" => Some("CHANGES_REQUESTED"),
             _ => None,
@@ -328,7 +330,7 @@ fn pull_comment(html: &str, target: &str, anchor: &str) -> Option<Value> {
     } else {
         None
     };
-    let text = with_class("js-comment-body").map(|node| node.text().collect::<String>());
+    let text = with_class("js-comment-body").map(|i| html::text(&tags, i).collect::<String>());
     if text.is_none() && state.is_none() {
         return None;
     }
@@ -336,4 +338,44 @@ fn pull_comment(html: &str, target: &str, anchor: &str) -> Option<Value> {
         "html_url":target,"body_text":text,"created_at":date,"state":state,
         "user":{"login":name,"avatar_url":format!("https://avatars.githubusercontent.com/{name}?size=96")}
     }))
+}
+
+#[test]
+fn pull_comment_stays_inside_the_verified_review() {
+    let page = r#"
+        1 < 2 <br / ><svg><title/></svg>
+        <div data-id="pullrequestreview-3" class="js-targetable-element"></div>
+        <DIV CLASS='other js-targetable-element' ID='pullrequestreview-3'>
+          <header><strong><a href='/Ada-B' class='author'>Ada</a></strong> requested changes
+            <a HREF='#pullrequestreview-3' class='js-timestamp'>
+              <relative-time datetime='2026-01-02'></relative-time>
+            </a>
+          </header>
+          <div class='js-comment-body'>One <div>two <b>&amp; three</b></div><br>four</div>
+        </DIV>
+        <div class='js-comment-body'>Other</div>"#;
+    let parse = |html: &str| pull_comment(html, "target", "pullrequestreview-3");
+    let review = parse(page).unwrap();
+    assert_eq!(review["user"]["login"], "Ada-B");
+    assert_eq!(review["state"], "CHANGES_REQUESTED");
+    assert_eq!(review["created_at"], "2026-01-02");
+    assert_eq!(review["body_text"], "One two & threefour");
+    for (from, to) in [
+        ("other js-targetable-element", "not-js-targetable-element"),
+        ("#pullrequestreview-3", "#pullrequestreview-33"),
+        ("/Ada-B", "/Ada/B"),
+        ("<relative-time", "<span></span><relative-time"),
+        ("datetime", "data-datetime"),
+    ] {
+        assert!(parse(&page.replace(from, to)).is_none(), "{from}");
+    }
+    let direct = page
+        .replace("<header><strong>", "")
+        .replace("</strong>", "")
+        .replace("</header>", "");
+    assert_eq!(parse(&direct).unwrap()["state"], "CHANGES_REQUESTED");
+    let missing = page
+        .replace("requested changes", "")
+        .replacen("js-comment-body", "hidden", 1);
+    assert!(parse(&missing).is_none());
 }

@@ -485,15 +485,16 @@ async fn web_page(client: &Client, kind: Hub, key: &str) -> Result<Preview> {
         }
         return Ok(post);
     }
-    let head = scraper::Html::parse_fragment(&html);
+    let head = super::html::metadata(&html, None);
     let meta = |name| {
-        head.select(&scraper::Selector::parse(&format!("meta[property='og:{name}']")).ok()?)
-            .next()?
+        head.meta
+            .iter()
+            .find(|tag| tag.attr("property") == Some(name))?
             .attr("content")
     };
-    let title = meta("title").ok_or("missing article title")?;
-    let image = meta("image").and_then(|url| Media::new(url, &["huggingface.co"]));
-    let text = meta("description")
+    let title = meta("og:title").ok_or("missing article title")?;
+    let image = meta("og:image").and_then(|url| Media::new(url, &["huggingface.co"]));
+    let text = meta("og:description")
         .filter(|s| !s.contains("democratize artificial intelligence"))
         .unwrap_or_default();
     Ok(Preview {

@@ -1,6 +1,5 @@
 use super::{Client, Media, Preview, Result, http::get};
 use crate::link::Share;
-use scraper::{Html, Selector};
 use serde::Deserialize;
 use url::Url;
 
@@ -70,20 +69,14 @@ fn thread(data: &str) -> Option<Preview> {
 
 fn page(data: &str, kind: Share, url: &Url) -> Option<Preview> {
     // Even a small Canvas can ship almost a megabyte of scripts after the head.
-    let head = data.split_once("</head>").map_or(data, |(head, _)| head);
-    let doc = Html::parse_fragment(&head[..head.floor_char_boundary(32768)]);
-    let selector = Selector::parse("meta[content]").unwrap();
+    let head = super::html::metadata(data, Some(32 * 1024));
     let meta = |name| {
-        doc.select(&selector).find_map(|el| {
-            let key = el.attr("property").or_else(|| el.attr("name"))?;
-            let value = el.attr("content")?.trim();
-            (key == name && !value.is_empty()).then_some(value)
+        head.meta.iter().find_map(|tag| {
+            let value = tag.meta(name)?.trim();
+            (!value.is_empty()).then_some(value)
         })
     };
-    let fallback = Selector::parse("title").unwrap();
-    let title = meta("og:title")
-        .or_else(|| doc.select(&fallback).next()?.text().next())?
-        .trim();
+    let title = meta("og:title").or(head.title.as_deref())?.trim();
     let title = title.strip_prefix("ChatGPT - ").unwrap_or(title);
     if matches!(
         title,
