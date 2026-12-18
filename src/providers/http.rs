@@ -238,15 +238,44 @@ async fn request(client: &Client, url: Url, ms: u32, read: Read) -> Result<Vec<u
     Ok(request_with_count(client, url, ms, read).await?.0)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-async fn request_with_count(
+pub(super) async fn redirect_location(
     client: &Client,
     url: Url,
     ms: u32,
-    read: Read,
-) -> Result<(Vec<u8>, Option<u64>)> {
+) -> Result<Option<String>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    let (status, location) = {
+        let response = send(client, url, ms, None).await?;
+        let location = response
+            .headers()
+            .get("location")
+            .and_then(|v| std::str::from_utf8(v.as_bytes()).ok())
+            .map(str::to_owned);
+        (response.status().as_u16(), location)
+    };
+    #[cfg(target_arch = "wasm32")]
+    let (status, location) = {
+        let response = send(client, &url, ms, None).await?;
+        (
+            response.status_code(),
+            response.headers().get("Location").ok().flatten(),
+        )
+    };
+    match status {
+        301 | 302 | 303 | 307 | 308 => Ok(location),
+        403 | 408 | 429 | 500..=599 => Err("unavailable"),
+        _ => Ok(None),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn send(
+    client: &Client,
+    url: Url,
+    ms: u32,
+    header: Option<(&str, String)>,
+) -> Result<reqwest::Response> {
     let agent = agent(&url);
-    let header = read.header();
     let mut request = client
         .get(url)
         .header("User-Agent", agent)
@@ -254,7 +283,17 @@ async fn request_with_count(
     if let Some((name, value)) = header {
         request = request.header(name, value);
     }
-    let mut response = request.send().await.map_err(|_| "request failed")?;
+    request.send().await.map_err(|_| "request failed")
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn request_with_count(
+    client: &Client,
+    url: Url,
+    ms: u32,
+    read: Read,
+) -> Result<(Vec<u8>, Option<u64>)> {
+    let mut response = send(client, url, ms, read.header()).await?;
     if read.redirect(response.status().as_u16())
         && let Some(location) = response
             .headers()
@@ -283,12 +322,12 @@ async fn request_with_count(
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn request_with_count(
+async fn send(
     client: &Client,
-    url: Url,
+    url: &Url,
     ms: u32,
-    read: Read,
-) -> Result<(Vec<u8>, Option<u64>)> {
+    header: Option<(&str, String)>,
+) -> Result<worker::Response> {
     use worker::{Date, Fetch, Request, RequestInit, RequestRedirect, web_sys};
     let remaining = client.deadline.saturating_sub(Date::now().as_millis());
     if remaining == 0 {
@@ -304,16 +343,26 @@ async fn request_with_count(
     let mut init = RequestInit::new();
     init.with_redirect(RequestRedirect::Manual);
     init.headers
-        .set("User-Agent", agent(&url))
+        .set("User-Agent", agent(url))
         .map_err(|_| "header")?;
-    if let Some((name, value)) = read.header() {
+    if let Some((name, value)) = header {
         init.headers.set(name, &value).map_err(|_| "header")?;
     }
     let request = Request::new_with_init(url.as_str(), &init).map_err(|_| "request")?;
-    let mut response = Fetch::Request(request)
+    Fetch::Request(request)
         .send_with_signal(&signal)
         .await
-        .map_err(|_| "request failed")?;
+        .map_err(|_| "request failed")
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn request_with_count(
+    client: &Client,
+    url: Url,
+    ms: u32,
+    read: Read,
+) -> Result<(Vec<u8>, Option<u64>)> {
+    let mut response = send(client, &url, ms, read.header()).await?;
     if read.redirect(response.status_code())
         && let Ok(Some(location)) = response.headers().get("Location")
         && let Some((new, next)) = read.moved(&url, &location)

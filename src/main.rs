@@ -12,10 +12,10 @@ use axum::{
     response::{Html, IntoResponse, Redirect, Response},
     routing::{get, post},
 };
-use link::{Link, Post};
+use link::{Link, Post, Short};
 use moka::{Expiry, future::Cache};
 use providers::{
-    Preview,
+    Preview, ResolveError,
     translation::{self, Translations},
 };
 use reqwest::{Client, Url};
@@ -101,6 +101,23 @@ impl App {
                 ),
             },
         }
+    }
+
+    async fn parse_link(&self, input: &str) -> Result<Link, ResolveError> {
+        if let Some(link) = Link::parse(input) {
+            return Ok(link);
+        }
+        let short = Short::parse(input).ok_or(ResolveError::Invalid)?;
+        let _slot = self
+            .slots
+            .try_acquire()
+            .map_err(|_| ResolveError::Unavailable)?;
+        timeout(
+            Duration::from_secs(3),
+            providers::resolve(&self.client, &short),
+        )
+        .await
+        .unwrap_or(Err(ResolveError::Unavailable))
     }
 
     async fn translate(&self, link: &Link, preview: &Preview) -> Translations {
@@ -292,10 +309,23 @@ async fn image_card(
         .into_response())
 }
 
-async fn make_link(raw: String) -> Result<String, StatusCode> {
-    Link::parse(&raw)
-        .map(|link| link.share_path)
-        .ok_or(StatusCode::BAD_REQUEST)
+fn link_error(error: ResolveError, invalid: StatusCode) -> Response {
+    match error {
+        ResolveError::Invalid => (invalid, "Unsupported post URL.").into_response(),
+        ResolveError::Unavailable => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            [(header::CACHE_CONTROL, "no-store")],
+            "Upstream unavailable.",
+        )
+            .into_response(),
+    }
+}
+
+async fn make_link(State(app): State<Arc<App>>, raw: String) -> Response {
+    match app.parse_link(&raw).await {
+        Ok(link) => link.share_path.into_response(),
+        Err(error) => link_error(error, StatusCode::BAD_REQUEST),
+    }
 }
 
 async fn share(
@@ -304,8 +334,9 @@ async fn share(
     headers: HeaderMap,
 ) -> Response {
     let path = uri.path_and_query().unwrap().as_str();
-    let Some(link) = Link::parse(path) else {
-        return (StatusCode::NOT_FOUND, "Unsupported post URL.").into_response();
+    let link = match app.parse_link(path).await {
+        Ok(link) => link,
+        Err(error) => return link_error(error, StatusCode::NOT_FOUND),
     };
     let agent = headers
         .get(header::USER_AGENT)

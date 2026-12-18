@@ -34,6 +34,7 @@ pub enum Post {
     YouTube(String),
     Bluesky { actor: String, key: String },
     HuggingFace(Hub, String),
+    SoundCloud(String),
 }
 
 impl Post {
@@ -46,6 +47,7 @@ impl Post {
             Self::Shared(..)
             | Self::X(_)
             | Self::Instagram(_)
+            | Self::SoundCloud(_)
             | Self::YouTube(_)
             | Self::Bluesky { .. } => true,
         }
@@ -59,6 +61,7 @@ impl Post {
             Self::X(_) => "X",
             Self::Instagram(_) => "Instagram",
             Self::YouTube(_) => "YouTube",
+            Self::SoundCloud(_) => "SoundCloud",
             Self::Bluesky { .. } => "Bluesky",
         }
     }
@@ -160,31 +163,16 @@ impl Link {
 
     /// Accept a full URL, a domain and path, or a path after replacing the domain.
     pub fn parse(input: &str) -> Option<Self> {
-        let input = input.trim();
-        if input.len() > LINK_LIMIT
-            || input
-                .bytes()
-                .any(|b| matches!(b, b'\\' | b'\r' | b'\n' | b'\t'))
-        {
-            return None;
+        let (source, languages) = parse_input(input)?;
+        Some(Self::source(source)?.with_languages(languages))
+    }
+
+    pub fn with_languages(mut self, languages: Vec<Language>) -> Self {
+        if !languages.is_empty() && self.post.can_translate() {
+            self.share_path.insert_str(0, &language_prefix(&languages));
+            self.languages = languages;
         }
-        if let Some((prefix, path)) = input.strip_prefix('/').and_then(|s| s.split_once('/'))
-            && (prefix.len() == 2 || prefix.contains(','))
-            && !matches!(prefix, "gh" | "hf")
-            && !path.starts_with("status/")
-            && !path.starts_with("statuses/")
-            && let Some(languages) = targets(prefix)
-        {
-            let (prefix, source) = input.split_at(1 + prefix.len());
-            let mut link = Self::source(source)?;
-            if link.post.can_translate() {
-                link.share_path.insert_str(0, prefix);
-                link.share_path[..prefix.len()].make_ascii_lowercase();
-                link.languages = languages;
-            }
-            return Some(link);
-        }
-        Self::source(input)
+        self
     }
 
     fn source(input: &str) -> Option<Self> {
@@ -227,6 +215,9 @@ impl Link {
             _ if !share => None,
             ["hf", path @ ..] if !matches!(path, ["status" | "statuses", _]) => {
                 huggingface::link(path, params, fragment)
+            }
+            ["sc", artist, ..] if !collides_with_domain_route(artist) => {
+                Self::soundcloud(&segments[1..], params)
             }
             ["gh", path @ ..] => github::link(path, params, fragment, true),
             ["gist", path @ ..] => github::gist(path, params, fragment),
@@ -281,6 +272,12 @@ impl Link {
                 None
             };
         }
+        if matches!(
+            host,
+            "soundcloud.com" | "www.soundcloud.com" | "m.soundcloud.com"
+        ) {
+            return Self::soundcloud(path, params);
+        }
         let host = host.strip_prefix("www.").unwrap_or(host);
         match host {
             "huggingface.co" | "hf.co" => huggingface::link(path, params, fragment),
@@ -311,6 +308,37 @@ impl Link {
             },
             _ => None,
         }
+    }
+
+    fn soundcloud(parts: &[&str], params: &str) -> Option<Self> {
+        if !matches!(parts, [_, _] | [_, _, _])
+            || !parts.iter().all(|s| handle(s, 255, "-_"))
+            || secret_token(params)
+        {
+            return None;
+        }
+        let mut path = parts.join("/");
+        path.make_ascii_lowercase();
+        let (artist, item) = path.split_once('/')?;
+        const ROUTES: &str = "discover stream upload search charts you settings messages notifications
+            people tags stations pages signin signup logout apps mobile go creators pro oembed popular
+            feed stats jobs imprint terms-of-use for sets";
+        const TABS: &str = "tracks sets albums reposts likes following followers comments
+            popular-tracks spotlight recommended";
+        if ROUTES.split_ascii_whitespace().any(|route| route == artist)
+            || TABS.split_ascii_whitespace().any(|tab| tab == item)
+            || (parts.len() == 3 && !item.starts_with("sets/"))
+        {
+            return None;
+        }
+        let prefix = if collides_with_domain_route(artist) {
+            "soundcloud.com"
+        } else {
+            "sc"
+        };
+        let original = format!("https://soundcloud.com/{path}");
+        let share_path = format!("/{prefix}/{path}");
+        Some(Self::new(Post::SoundCloud(path), original, share_path))
     }
 
     fn x(path: &[&str]) -> Option<Self> {
@@ -437,6 +465,95 @@ impl Link {
     }
 }
 
+fn parse_input(input: &str) -> Option<(&str, Vec<Language>)> {
+    let input = input.trim();
+    if input.len() > LINK_LIMIT
+        || input
+            .bytes()
+            .any(|b| matches!(b, b'\\' | b'\r' | b'\n' | b'\t'))
+    {
+        return None;
+    }
+    if let Some((prefix, path)) = input.strip_prefix('/').and_then(|s| s.split_once('/'))
+        && (prefix.len() == 2 || prefix.contains(','))
+        && !matches!(prefix, "gh" | "hf" | "sc")
+        && !path.starts_with("status/")
+        && !path.starts_with("statuses/")
+        && let Some(languages) = targets(prefix)
+    {
+        return Some((&input[1 + prefix.len()..], languages));
+    }
+    Some((input, Vec::new()))
+}
+
+fn language_prefix(languages: &[Language]) -> String {
+    let mut prefix = String::new();
+    for language in languages {
+        prefix.push(if prefix.is_empty() { '/' } else { ',' });
+        prefix.push_str(language.code);
+    }
+    prefix
+}
+
+fn secret_token(params: &str) -> bool {
+    form_urlencoded::parse(params.as_bytes())
+        .any(|(key, _)| key.eq_ignore_ascii_case("secret_token"))
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum ShortKind {
+    SoundCloud,
+}
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct Short {
+    pub kind: ShortKind,
+    pub url: String,
+    pub languages: Vec<Language>,
+}
+
+impl Short {
+    pub fn parse(input: &str) -> Option<Self> {
+        let (input, languages) = parse_input(input)?;
+        let input = input.strip_prefix('/').unwrap_or(input).split('#').next()?;
+        let (path, params) = input.split_once('?').unwrap_or((input, ""));
+        let (rest, port) = match path.split_once("://") {
+            Some((scheme, rest)) if scheme.eq_ignore_ascii_case("http") => (rest, ":80"),
+            Some((scheme, rest)) if scheme.eq_ignore_ascii_case("https") => (rest, ":443"),
+            Some(_) => return None,
+            None => (path, ":443"),
+        };
+        let (host, token) = rest.split_once('/')?;
+        let host = host.strip_suffix(port).unwrap_or(host);
+        let token = token.strip_suffix('/').unwrap_or(token);
+        if !host.eq_ignore_ascii_case("on.soundcloud.com")
+            || !handle(token, 64, "-_")
+            || secret_token(params)
+        {
+            return None;
+        }
+        Some(Self {
+            kind: ShortKind::SoundCloud,
+            url: format!("https://on.soundcloud.com/{token}"),
+            languages,
+        })
+    }
+}
+
+#[cfg(feature = "browser")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn resolve_input(input: &str) -> Option<String> {
+    let short = Short::parse(input)?;
+    if short.languages.is_empty() {
+        return Some(short.url);
+    }
+    Some(format!(
+        "{}/{}",
+        language_prefix(&short.languages),
+        short.url
+    ))
+}
+
 fn collides_with_domain_route(user: &str) -> bool {
     matches!(user, "status" | "statuses" | "p" | "tv" | "reel" | "reels")
 }
@@ -526,6 +643,115 @@ fn fixture<const N: usize>(row: &str) -> [&str; N] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn soundcloud_links_round_trip_without_tracking() {
+        assert!(targets("sc").is_none());
+        for host in [
+            "https://SoundCloud.com:443",
+            "www.soundcloud.com",
+            "m.soundcloud.com",
+            "/sc",
+        ] {
+            for path in ["Forss/FlickerMood", "ArTist/SETS/Mix_1-2"] {
+                let input = format!("{host}/{path}/?utm_source=x&si=1#fragment");
+                let link = Link::parse(&input).unwrap();
+                let path = path.to_ascii_lowercase();
+                assert_eq!(link.post, Post::SoundCloud(path.clone()));
+                assert_eq!(link.original, format!("https://soundcloud.com/{path}"));
+                assert_eq!(link.share_path, format!("/sc/{path}"));
+                let translated = Link::parse(&format!("/sv,es{}", link.share_path)).unwrap();
+                assert_eq!(translated.share_path, format!("/sv,es/sc/{path}"));
+                assert_eq!(translated.post, link.post);
+            }
+        }
+        for route in ["status", "statuses"] {
+            assert_eq!(
+                Link::parse(&format!("/sc/{route}/20")).unwrap().post,
+                Post::X("20".into())
+            );
+        }
+        for route in ["p", "reel"] {
+            assert_eq!(
+                Link::parse(&format!("/sc/{route}/abc")).unwrap().post,
+                Post::Instagram("abc".into())
+            );
+        }
+        let link = Link::parse("https://soundcloud.com/status/track").unwrap();
+        assert_eq!(link.share_path, "/soundcloud.com/status/track");
+        assert_eq!(Link::parse(&link.share_path).unwrap().post, link.post);
+    }
+
+    #[test]
+    fn soundcloud_rejects_secret_links_profiles_and_invalid_paths() {
+        for path in [
+            "artist/track/s-abc",
+            "artist/sets/name/s-abc",
+            "artist/track?secret_token=abc",
+            "artist/track?secret_token=",
+            "artist/track?secret_token",
+            "artist/sets/name?utm_source=x&SECRET_TOKEN=1",
+            "artist/track?secret%5ftoken=1&secret_token=",
+            "forss",
+            "forss/tracks",
+            "forss/Sets",
+            "forss/likes",
+            "discover/sets",
+            "sets/foo",
+            "search/song",
+            "a/b/c",
+            "a/b%2Fc",
+            "a/%5C",
+            "a/b%00",
+            "a/.",
+            "../b",
+            "a//b",
+        ] {
+            for host in ["https://soundcloud.com", "/sc"] {
+                assert!(
+                    Link::parse(&format!("{host}/{path}")).is_none(),
+                    "{host}/{path}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn soundcloud_short_links_need_server_resolution() {
+        for input in [
+            "on.soundcloud.com/Ab_-1",
+            "/on.soundcloud.com/Ab_-1",
+            "http://on.soundcloud.com:80/Ab_-1",
+            " https://ON.Soundcloud.com:443/Ab_-1/?utm_source=x#fragment ",
+            "/SV,es/https://on.soundcloud.com/Ab_-1?si=x",
+        ] {
+            let short = Short::parse(input).unwrap();
+            assert_eq!(short.url, "https://on.soundcloud.com/Ab_-1");
+            assert_eq!(
+                short.languages,
+                if input.starts_with("/SV") {
+                    targets("sv,es").unwrap()
+                } else {
+                    vec![]
+                }
+            );
+            assert!(Link::parse(input).is_none());
+            assert!(destination(input, "Mozilla").is_none());
+        }
+        for input in [
+            "on.soundcloud.com/",
+            "on.soundcloud.com/a.b",
+            "on.soundcloud.com/a/b",
+            "on.soundcloud.com/a?secret_token=1",
+            "on.soundcloud.com/a?x&%53ecret_token",
+            "https://on.soundcloud.com:80/a",
+            "evil.on.soundcloud.com/a",
+            "/sv,sv/on.soundcloud.com/a",
+            &format!("on.soundcloud.com/{}", "a".repeat(65)),
+        ] {
+            assert!(Short::parse(input).is_none(), "{input}");
+        }
+    }
 
     #[test]
     fn offline_language_picker_lists_every_accepted_target_once() {

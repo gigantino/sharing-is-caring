@@ -42,7 +42,14 @@ fn word<'a>(input: &mut &'a str, stop: &str) -> Option<&'a str> {
 fn find_tag(input: &str) -> Option<usize> {
     input.match_indices('<').find_map(|(i, _)| {
         let b = *input.as_bytes().get(i + 1)?;
-        (b.is_ascii_alphabetic() || b"!/?".contains(&b)).then_some(i)
+        (b.is_ascii_alphabetic()
+            || matches!(b, b'!' | b'?')
+            || (b == b'/'
+                && input
+                    .as_bytes()
+                    .get(i + 2)
+                    .is_some_and(u8::is_ascii_alphabetic)))
+        .then_some(i)
     })
 }
 
@@ -119,6 +126,28 @@ fn next_tag<'a>(input: &mut &'a str, keep: fn(&str, &str) -> bool) -> Option<Tag
         parent: None,
         end: 0,
     })
+}
+
+pub(super) fn plain_text(mut input: &str) -> String {
+    let mut text = input[..find_tag(input).unwrap_or(input.len())].to_owned();
+    while let Some(tag) = next_tag(&mut input, |_, _| false) {
+        if !tag.self_closing
+            && (tag.name.eq_ignore_ascii_case("script") || tag.name.eq_ignore_ascii_case("style"))
+        {
+            continue;
+        }
+        if ["br", "p", "/p", "div", "/div", "li"]
+            .iter()
+            .any(|name| tag.name.eq_ignore_ascii_case(name))
+        {
+            text.push(' ');
+        }
+        text.push_str(tag.text);
+    }
+    decode_html_entities(&text)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 #[derive(Default)]
@@ -240,4 +269,14 @@ fn incomplete_tags_do_not_leak_partial_values() {
             .is_empty()
     );
     assert!(metadata(input, Some(input.len() - 1)).meta.is_empty());
+}
+
+#[test]
+fn plain_text_keeps_visible_words_and_decodes_entities() {
+    assert_eq!(
+        plain_text(
+            "  Intro<p>A&nbsp; &amp; <b>B</b><br/>C</p><script>hidden</script><script/>D <3 </3 <style>x</style>E  "
+        ),
+        "Intro A & B C D <3 </3 E"
+    );
 }

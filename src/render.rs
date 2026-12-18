@@ -133,7 +133,11 @@ pub fn page(
     let slack = crawler == Crawler::Slack;
     let social = matches!(
         link.post,
-        Post::X(_) | Post::Instagram(_) | Post::Bluesky { .. } | Post::HuggingFace(Hub::Post, _)
+        Post::X(_)
+            | Post::Instagram(_)
+            | Post::SoundCloud(_)
+            | Post::Bluesky { .. }
+            | Post::HuggingFace(Hub::Post, _)
     );
     let accent = match link.post {
         Post::GitHub(..) => 0x4493f8,
@@ -144,6 +148,7 @@ pub fn page(
         Post::YouTube(_) => 0xff0033,
         Post::Instagram(_) => 0xe1306c,
         Post::Bluesky { .. } => 0x1185fe,
+        Post::SoundCloud(_) => 0xff5500,
     };
     let media = match link.media_index {
         Some(i) => preview

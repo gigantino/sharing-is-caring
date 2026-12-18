@@ -28,10 +28,10 @@ mod runtime {
     use super::{SUBREQUEST_LIMIT, Sharing};
     use crate::{
         Crawler, LINK_LIMIT, MediaRequest,
-        link::{Link, Post},
+        link::{Link, Post, Short},
         preview_ttl,
         providers::{
-            self, Preview,
+            self, Preview, ResolveError,
             http::{Client, read_text},
             translation::{self, Translations},
         },
@@ -61,9 +61,9 @@ mod runtime {
                 };
                 return match read_text(stream, LINK_LIMIT).await {
                     Err(status) => Response::error("Invalid request body.", status),
-                    Ok(raw) => match Link::parse(&raw) {
-                        Some(link) => Response::ok(link.share_path),
-                        None => Response::error("Unsupported post URL.", 400),
+                    Ok(raw) => match parse_link(&raw).await {
+                        Ok((link, _)) => Response::ok(link.share_path),
+                        Err(error) => link_error(error, 400),
                     },
                 };
             }
@@ -119,8 +119,9 @@ mod runtime {
                 }
                 return Response::error("Media unavailable.", 404);
             }
-            let Some(link) = Link::parse(path_and_query) else {
-                return Response::error("Unsupported post URL.", 404);
+            let (link, resolved) = match parse_link(path_and_query).await {
+                Ok(result) => result,
+                Err(error) => return link_error(error, 404),
             };
             let agent = req.headers().get("User-Agent")?.unwrap_or_default();
             let crawler = Crawler::from_user_agent(&agent);
@@ -132,8 +133,10 @@ mod runtime {
                 }
                 VISITOR.with(Clone::clone)
             };
+            let client =
+                (resolved && crawler.is_some()).then(|| Client::for_lookup(PREVIEW_REQUESTS - 1));
             if let Some(crawler) = crawler
-                && let Some(data) = self.lookup(&link.post, origin, &ctx, None).await
+                && let Some(data) = self.lookup(&link.post, origin, &ctx, client.as_ref()).await
             {
                 let translations = translations(&link, &data, origin, &ctx).await;
                 return response.from_html(render::page(
@@ -145,6 +148,26 @@ mod runtime {
                 ));
             }
             redirect(response, &link.into_destination(&agent))
+        }
+    }
+
+    async fn parse_link(input: &str) -> std::result::Result<(Link, bool), ResolveError> {
+        if let Some(link) = Link::parse(input) {
+            return Ok((link, false));
+        }
+        let short = Short::parse(input).ok_or(ResolveError::Invalid)?;
+        let link = providers::resolve(&Client::for_lookup(1), &short).await?;
+        Ok((link, true))
+    }
+
+    fn link_error(error: ResolveError, invalid: u16) -> Result<Response> {
+        match error {
+            ResolveError::Invalid => Response::error("Unsupported post URL.", invalid),
+            ResolveError::Unavailable => {
+                let mut response = Response::error("Upstream unavailable.", 503)?;
+                response.headers_mut().set("Cache-Control", "no-store")?;
+                Ok(response)
+            }
         }
     }
 
@@ -211,6 +234,7 @@ mod runtime {
                 Post::HuggingFace(..) => format!("{origin}/hf/{:016x}", digest(post)),
                 Post::Shared(kind, id) => format!("{origin}{}", kind.path(id)),
                 Post::X(id) => format!("{origin}/x/{id}?extra={extra}"),
+                Post::SoundCloud(path) => format!("{origin}/sc/{path}"),
                 Post::YouTube(id) => format!("{origin}/{id}"),
                 Post::Instagram(code) => format!("{origin}/p/{code}"),
                 Post::Bluesky { actor, key } => format!("{origin}/b/{key}?actor={actor}"),

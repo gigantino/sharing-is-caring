@@ -7,7 +7,7 @@ async function load() {
   const copy = canInstall && response.clone()
   await module.default({ module_or_path: response })
   if (copy) prepareRedirects(copy).catch(() => {})
-  return module.shorten
+  return module
 }
 
 async function prepareRedirects(response) {
@@ -25,7 +25,15 @@ function getParser() {
 }
 
 export async function shorten(input) {
-  return (await getParser())(input)
+  const module = await getParser()
+  const path = module.shorten(input)
+  if (path) return path
+  const body = module.resolve_input(input)
+  if (!body) return
+  const response = await fetch('/link', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body })
+  if (response.status === 400 || response.status === 413) return
+  if (!response.ok) throw new Error('Link service unavailable')
+  return response.text()
 }
 
 if (canInstall && !navigator.connection?.saveData) getParser().catch(() => {})

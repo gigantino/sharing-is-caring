@@ -92,6 +92,124 @@ function discord(html) {
   return component.components
 }
 
+test('only clean SoundCloud app links leave the browser', async t => {
+  const { shorten, linkLanguages } = await browserParser(t)
+  const path = '/sc/forss/flickermood'
+  assert.equal(await shorten('https://soundcloud.com/Forss/Flickermood?utm_source=x'), path)
+  assert.deepEqual(linkLanguages(path, origin), [])
+  const post = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, '/link')
+    assert.equal(options.method, 'POST')
+    assert.equal(options.headers['Content-Type'], 'text/plain')
+    return new Response(path)
+  })
+  assert.equal(await shorten('https://soundcloud.com/a/sets/b'), '/sc/a/sets/b')
+  assert.equal(await shorten('https://example.org/a'), undefined)
+  assert.equal(await shorten('on.soundcloud.com/Token?secret_token'), undefined)
+  assert.equal(post.mock.callCount(), 0)
+  for (const prefix of ['', '/sv,es/']) {
+    assert.equal(await shorten(prefix + 'on.soundcloud.com/Token?utm_source=x'), path)
+    assert.equal(post.mock.calls.at(-1).arguments[1].body, prefix + 'https://on.soundcloud.com/Token')
+  }
+  post.mock.mockImplementationOnce(async () => new Response('Bad', { status: 400 }))
+  assert.equal(await shorten('on.soundcloud.com/Bad'), undefined)
+  post.mock.mockImplementationOnce(async () => new Response('Busy', { status: 503 }))
+  await assert.rejects(() => shorten('on.soundcloud.com/Busy'), /unavailable/i)
+  assert.equal(post.mock.callCount(), 4)
+})
+
+test('SoundCloud app links resolve once to a public track or playlist', async t => {
+  const target = 'https://soundcloud.com/excision/robokitty'
+  let location = target + '?utm_source=app'
+  const request = worker(t, () => new Response(null, { status: 302, headers: { location } }))
+  const token = 'on.soundcloud.com/Ab_1?utm_source=x'
+  const post = (body = token) => request('/link', { method: 'POST', body })
+  assert.equal(await (await post()).text(), '/sc/excision/robokitty')
+  await visit(request, '/' + token, target)
+  location = 'https://m.soundcloud.com/Artist/sets/Name?si=x'
+  assert.equal(await (await post('/sv,es/' + token)).text(), '/sv,es/sc/artist/sets/name')
+  assert.deepEqual(request.calls.map(url => url.href), Array(3).fill('https://on.soundcloud.com/Ab_1'))
+  for (location of [
+    target + '/s-abc', 'https://soundcloud.com/artist/sets/name/s-abc', target + '?secret_token=1',
+    'https://on.soundcloud.com/other', 'http://soundcloud.com/a/b', 'https://evil.test/a/b',
+    'https://x.com/jack/status/20', 'https://user@soundcloud.com/a/b', 'https://soundcloud.com:8080/a/b',
+    '/a/b', target + '?x=a b'
+  ]) {
+    request.calls.length = 0
+    const response = await post()
+    assert.equal(response.status, 400, location)
+    assert.equal(await response.text(), 'Unsupported post URL.')
+    assert.equal(request.calls.length, 1)
+  }
+  location = target + '/s-abc'
+  for (const agent of ['Mozilla', 'Discordbot']) {
+    request.calls.length = 0
+    const response = await request('/' + token, { headers: { 'User-Agent': agent } })
+    assert.equal(response.status, 404)
+    assert.equal(response.headers.get('Location'), null)
+    assert.equal(request.calls.length, 1)
+  }
+})
+
+test('unavailable SoundCloud redirects are never cached', async t => {
+  const request = worker(t, url => url.pathname === '/offline'
+    ? Response.error()
+    : new Response(null, { status: Number(url.pathname.slice(1)) }))
+  for (const code of [200, 302, 403, 404, 408, 429, 500, 'offline']) {
+    const body = 'on.soundcloud.com/' + code
+    const invalid = [200, 302, 404].includes(code)
+    const post = await request('/link', { method: 'POST', body })
+    const get = await request('/' + body)
+    assert.equal(post.status, invalid ? 400 : 503)
+    assert.equal(get.status, invalid ? 404 : 503)
+    if (!invalid) {
+      assert.equal(post.headers.get('Cache-Control'), 'no-store')
+      assert.equal(get.headers.get('Cache-Control'), 'no-store')
+    }
+  }
+})
+
+test('SoundCloud previews share oEmbed data across app links and chat clients', async t => {
+  const target = 'https://soundcloud.com/excision/robokitty'
+  const request = worker(t, url => {
+    if (url.hostname === 'on.soundcloud.com') {
+      return Response.redirect((url.pathname === '/missing' ? target + '-missing' : target) + '?si=x')
+    }
+    assert.equal(url.origin + url.pathname, 'https://soundcloud.com/oembed')
+    assert.equal(url.searchParams.get('format'), 'json')
+    if (url.searchParams.get('url') === target + '-missing') return new Response(null, { status: 500 })
+    assert.equal(url.searchParams.get('url'), target)
+    return Response.json({
+      title: 'RoboKitty by Excision', author_name: 'Excision',
+      description: '<p>New&nbsp;<b>release</b></p><script>hidden</script>',
+      thumbnail_url: 'https://i1.sndcdn.com/art.jpg'
+    })
+  })
+  for (const path of ['/on.soundcloud.com/Track', '/sc/excision/robokitty']) {
+    for (const agent of ['Discordbot', 'Slackbot', 'TelegramBot']) {
+      const response = await request(path, { headers: { 'User-Agent': agent } })
+      assert.equal(response.status, 200)
+      const html = await response.text()
+      assert.match(html, /og:image" content="https:\/\/i1\.sndcdn\.com\/art.jpg"/)
+      assert.match(html, /New release/)
+      assert.match(html, /#ff5500/)
+      assert.doesNotMatch(html, /RoboKitty by Excision|hidden|si=x/)
+      if (agent === 'Slackbot') {
+        assert.match(html, /og:title" content="RoboKitty"/)
+        assert.match(html, /Excision · SoundCloud/)
+      } else {
+        assert.match(html, /og:title" content="Excision"/)
+        assert.match(html, /og:description" content="RoboKitty/)
+      }
+      if (agent === 'Discordbot') assert.match(JSON.stringify(discord(html)), /RoboKitty/)
+    }
+  }
+  assert.equal(request.calls.filter(url => url.pathname === '/oembed').length, 1)
+  const fallback = await request('/on.soundcloud.com/missing')
+  assert.equal(fallback.status, 307)
+  assert.equal(fallback.headers.get('Location'), target + '-missing')
+})
+
 test('the typed counts binding gates the extra X provider', async t => {
   for (const [setting, enabled] of [['false', false], ['true', true], ['1', true]]) {
     const request = worker(t, ({ hostname: host }) => {
@@ -453,7 +571,7 @@ test('the README and API examples shorten and redirect without provider requests
   for (const [, input, path] of readme.matchAll(/^\| `(https:\/\/[^`]+)` \| \[.*?\]\(https:\/\/sharing\.sh(\/[^)]+)\)/gm)) {
     examples.push([input, path])
   }
-  assert.equal(examples.length, 13)
+  assert.equal(examples.length, 15)
   for (const [body, path] of examples) {
     const response = await request('/link', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body })
     assert.equal(response.status, 200)
@@ -680,7 +798,7 @@ test('the service worker resolves new navigation URLs locally with the same targ
     headers: { 'Content-Type': 'application/wasm' }
   })
   for (const path of [
-    '/x/20', '/x/jack/20', '/sv,es/x.com/jack/status/20?s=19', '/x/sam/123/v1',
+    '/sc/forss/flickermood', '/x/20', '/x/jack/20', '/sv,es/x.com/jack/status/20?s=19', '/x/sam/123/v1',
     '/sv/jNQXAC9IVRw?t=5', '/https://youtu.be/jNQXAC9IVRw?si=a&t=1m5s',
     '/b/bsky.app/3n4dna47nzk2g', '/p/CmUv48DLvxd?i=2',
     '/www.instagram.com/reel/Dg4LBFxBQFx/?cnvx=discard',
@@ -698,7 +816,8 @@ test('the service worker resolves new navigation URLs locally with the same targ
   assert.equal(reads, 2)
   assert.equal(network.mock.callCount(), 1)
   assert.equal(await (await open('/example.org/a')).text(), 'fallback')
-  assert.equal(network.mock.callCount(), 2)
+  assert.equal(await (await open('/on.soundcloud.com/Token')).text(), 'fallback')
+  assert.equal(network.mock.callCount(), 3)
 })
 
 test('first clicks use the final X and YouTube URLs without any post or translation lookup', async t => {

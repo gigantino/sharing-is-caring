@@ -10,7 +10,7 @@ mod youtube;
 
 pub use x::X;
 
-use crate::link::{Link, Post};
+use crate::link::{LINK_LIMIT, Link, Post, Short, ShortKind};
 use http::{Client, get};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -148,6 +148,43 @@ async fn get_json(client: &Client, endpoint: &str, params: &[(&str, &str)]) -> R
     serde_json::from_str(&get(client, url).await?).map_err(|_| "invalid JSON")
 }
 
+#[derive(Debug)]
+pub enum ResolveError {
+    Invalid,
+    Unavailable,
+}
+
+pub async fn resolve(client: &Client, short: &Short) -> std::result::Result<Link, ResolveError> {
+    use ResolveError::{Invalid, Unavailable};
+    let url = Url::parse(&short.url).map_err(|_| Invalid)?;
+    let location = http::redirect_location(client, url, 2500)
+        .await
+        .map_err(|_| Unavailable)?
+        .ok_or(Invalid)?;
+    if location.len() > LINK_LIMIT
+        || location.contains(|c: char| c.is_whitespace() || c.is_control())
+    {
+        return Err(Invalid);
+    }
+    let target = Url::parse(&location).map_err(|_| Invalid)?;
+    if target.scheme() != "https"
+        || target.port().is_some()
+        || !target.username().is_empty()
+        || target.password().is_some()
+    {
+        return Err(Invalid);
+    }
+    let link = Link::parse(&location).ok_or(Invalid)?;
+    match (short.kind, target.host_str(), &link.post) {
+        (
+            ShortKind::SoundCloud,
+            Some("soundcloud.com" | "m.soundcloud.com"),
+            Post::SoundCloud(_),
+        ) => Ok(link.with_languages(short.languages.clone())),
+        _ => Err(Invalid),
+    }
+}
+
 pub async fn fetch(client: &Client, post: &Post, x: &X) -> Result<Preview> {
     let preview = match post {
         Post::HuggingFace(kind, path) => return huggingface::fetch(client, *kind, path).await,
@@ -156,6 +193,16 @@ pub async fn fetch(client: &Client, post: &Post, x: &X) -> Result<Preview> {
         Post::Instagram(code) => return instagram::fetch(client, code).await,
         Post::X(id) => return x.fetch(client, id).await,
         Post::YouTube(id) => return youtube::fetch(client, id).await,
+        Post::SoundCloud(path) => {
+            let target = format!("https://soundcloud.com/{path}");
+            let data = get_json(
+                client,
+                "https://soundcloud.com/oembed",
+                &[("format", "json"), ("url", &target)],
+            )
+            .await?;
+            soundcloud(&data)
+        }
         Post::Bluesky { actor, key } => {
             let uri = format!("at://{actor}/app.bsky.feed.post/{key}");
             let data = get_json(
@@ -168,6 +215,50 @@ pub async fn fetch(client: &Client, post: &Post, x: &X) -> Result<Preview> {
         }
     };
     preview.ok_or("missing post")
+}
+
+fn soundcloud(data: &Value) -> Option<Preview> {
+    let raw = data["title"].as_str()?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let (title, track) = match data["author_name"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(artist) => {
+            let track = raw
+                .strip_suffix(&format!(" by {artist}"))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(raw);
+            (artist, track)
+        }
+        None => (raw, ""),
+    };
+    let mut text = track.to_owned();
+    if let Some(desc) = data["description"].as_str().map(html::plain_text)
+        && !desc.is_empty()
+        && desc != title
+        && desc != track
+    {
+        if !track.is_empty() {
+            text.push_str("\n\n");
+        }
+        text.push_str(&crate::render::excerpt(&desc, 400, 4));
+    }
+    let image = data["thumbnail_url"].as_str().and_then(|url| {
+        let mut item = Media::new(url, &["sndcdn.com"])?;
+        item.alt = if track.is_empty() { title } else { track }.to_owned();
+        Some(item)
+    });
+    Some(Preview {
+        title: title.into(),
+        text,
+        media: image.into_iter().collect(),
+        ..Preview::default()
+    })
 }
 
 fn array(value: &Value) -> impl Iterator<Item = &Value> {
@@ -282,6 +373,28 @@ fn bluesky(data: &Value) -> Option<Preview> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn soundcloud_uses_the_artist_and_public_artwork() {
+        let data = json!({
+            "title": "Flickermood by Forss", "author_name": " Forss ",
+            "description": "<p>From&nbsp;the <a href='url'>album</a></p> Soulhack",
+            "thumbnail_url": "https://i1.sndcdn.com/art.jpg"
+        });
+        let preview = soundcloud(&data).unwrap();
+        assert_eq!(preview.title, "Forss");
+        assert_eq!(preview.text, "Flickermood\n\nFrom the album Soulhack");
+        assert_eq!(preview.media[0].image, "https://i1.sndcdn.com/art.jpg");
+        assert_eq!(preview.media[0].alt, "Flickermood");
+
+        let playlist = soundcloud(&json!({"title":"Set by Guest", "author_name":"Host", "description":"Set by Guest", "thumbnail_url":"https://evil.test/image"})).unwrap();
+        assert_eq!(playlist.text, "Set by Guest");
+        assert!(playlist.media.is_empty());
+        let unnamed = soundcloud(&json!({"title":"Mix", "thumbnail_url":"https://soundcloud.com/images/fb_placeholder.png"})).unwrap();
+        assert_eq!(unnamed.title, "Mix");
+        assert!(unnamed.text.is_empty() && unnamed.media.is_empty());
+        assert!(soundcloud(&json!({"title":" "})).is_none());
+    }
 
     #[test]
     fn bluesky_record_with_media() {

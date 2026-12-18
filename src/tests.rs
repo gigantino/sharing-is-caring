@@ -142,6 +142,29 @@ async fn media_route_only_serves_existing_items() {
 }
 
 #[tokio::test]
+async fn soundcloud_only_needs_a_slot_for_short_links() {
+    let app = Arc::new(App::new(None));
+    let _slots = app.slots.try_acquire_many(32).unwrap();
+    let target = "https://soundcloud.com/forss/flickermood";
+    let post =
+        |url| router(app.clone()).oneshot(Request::post("/link").body(Body::from(url)).unwrap());
+    assert_eq!(post("on.soundcloud.com/").await.unwrap().status(), 400);
+    let response = post(target).await.unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(body(response).await, "/sc/forss/flickermood");
+    let click = get_path(&app, "/sc/forss/flickermood", "Mozilla").await;
+    assert_eq!(click.status(), 307);
+    assert_eq!(click.headers()[header::LOCATION], target);
+    for response in [
+        post("on.soundcloud.com/token").await.unwrap(),
+        get_path(&app, "/on.soundcloud.com/token", "Mozilla").await,
+    ] {
+        assert_eq!(response.status(), 503);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    }
+}
+
+#[tokio::test]
 async fn link_builder_and_redirect_agree_on_timestamps() {
     let app = Arc::new(App::new(None));
     let request = Request::post("/link")
