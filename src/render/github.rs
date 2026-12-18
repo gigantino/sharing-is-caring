@@ -144,7 +144,15 @@ pub(super) fn page(
     };
     let image = origin
         .filter(|_| image::available(kind, post, details, &snippet))
-        .and_then(|origin| card_url(origin, link, post, details))
+        .and_then(|origin| {
+            card_url(
+                super::Layout::for_crawler(crawler),
+                origin,
+                link,
+                post,
+                details,
+            )
+        })
         .map(|url| Media {
             image: url,
             video: None,
@@ -546,10 +554,16 @@ fn snippet(link: &Link, post: &Preview, details: &Details) -> Snippet {
         .unwrap_or_default()
 }
 
-pub use image::draw;
+pub(super) use image::draw;
 
-fn card_url(origin: &str, link: &Link, post: &Preview, details: &Details) -> Option<String> {
-    let mut url = super::card_key(origin, link);
+fn card_url(
+    layout: super::Layout,
+    origin: &str,
+    link: &Link,
+    post: &Preview,
+    details: &Details,
+) -> Option<String> {
+    let mut url = layout.key(origin, link);
     if let Some(stats) = details.repository.as_deref() {
         // Discord caches the PNG separately. Activity links can change
         // without invalidating the artwork.

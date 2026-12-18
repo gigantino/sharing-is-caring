@@ -75,9 +75,9 @@
     button[type=submit] { background: var(--violet); padding: 14px 22px; color: white; white-space: nowrap }
     button[type=submit]:hover { background: #4034be }
     svg { width: 1.1em; height: 1.1em; flex: none }
-    .tools { min-height: 38px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 4px }
+    .tools { display: grid; grid-template-columns: auto 1fr; grid-template-rows: minmax(calc(1lh + 16px), auto); align-items: center; column-gap: 8px; padding: 0 4px; font-size: .92rem }
     button[hidden] { display: none }
-    #translate, #lines { font-size: .92rem; padding: 8px; color: var(--muted); white-space: nowrap }
+    #translate, #lines { grid-area: 1 / 1; padding: 8px; color: var(--muted); white-space: nowrap }
     #lines:hover, #translate:hover, #translate.active { background: #e4e6ff; color: #4034be }
     #translate .arrow { width: .85em }
     dialog { color: var(--ink); width: min(390px, 94vw); text-align: left; padding: 24px; border: 2px solid; border-radius: 20px; box-shadow: 0 5px var(--ink) }
@@ -94,10 +94,11 @@
     #range input { display: block; margin-top: 4px; font-size: 1rem; border: 1px solid #acacca; border-radius: 10px }
     #range input:focus { outline: 3px solid #c3bdff }
     #range button[type=submit], #apply { background: var(--violet); color: white; min-width: 90px }
-    output { display: block; min-height: 1lh; font-size: .92rem; color: var(--violet); font-weight: 600 }
+    output { grid-area: 1 / 2; justify-self: end; min-height: 1lh; color: var(--violet); font-weight: 600 }
     output.error { color: #a42c46 }
-    .examples { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 6px; color: var(--muted); margin: 6px auto 0; font-size: .9rem }
-    .examples button { padding: 10px 8px; gap: 6px }
+    .examples { display: grid; grid-template-columns: repeat(6, auto); align-items: center; justify-content: center; gap: 0 4px; color: var(--muted); margin: 6px auto 0; font-size: .9rem }
+    .examples span { grid-column: 1 / -1 }
+    .examples button { padding: 10px 6px; gap: 6px; white-space: nowrap }
     .examples button:hover { color: var(--violet); background: #e4e6ff }
     .shortcut { margin-top: 22px; font-size: .94rem }
     .shortcut code { overflow-wrap: anywhere; font-size: .95em }
@@ -105,19 +106,20 @@
     #prefix:hover { background: #d7d9ff }
     .source { display: inline-flex; gap: 6px; align-items: center; margin-top: 24px; padding: 8px; color: var(--muted); font-size: .86rem; text-decoration: none }
     .source:hover, .source:focus-visible { color: var(--violet); text-decoration: underline; text-underline-offset: 3px }
-    @media (max-width: 350px) {
-      output { min-height: 2lh }
+    @media (max-width: 700px) {
+      .examples { grid-template-columns: repeat(3, auto) }
     }
     @media (max-width: 560px) {
       p { font-size: 1rem }
       main > form { flex-direction: column; align-items: stretch; margin-top: 28px }
       .examples { gap: 0 2px }
-      .examples span { width: 100% }
-      .examples button { padding: 10px 6px; font-size: .84rem }
-      .tools { flex-direction: column; gap: 0; min-height: 60px; justify-content: flex-end }
+      .examples button { font-size: .84rem }
+      .tools { grid-template-columns: 1fr; justify-items: center }
+      output { grid-area: 2 / 1; justify-self: center }
     }
-    @media (max-width: 445px) {
-      .examples { max-width: 280px }
+    @media (max-width: 350px) {
+      .examples { grid-template-columns: repeat(2, auto) }
+      output { min-height: 2lh }
     }
   </style>
 </head>
@@ -186,6 +188,9 @@
       <button data-link="https://github.com/anomalyco/thorn/blob/dev/cli/ui.blood#L21-L23">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7l-5 5 5 5m10-10 5 5-5 5m-3-13-4 16"/></svg>GitHub
       </button>
+      <button data-link="https://huggingface.co/Qwen/Qwen4-35B-A3B">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 1 18 0M9 9h.01M15 9h.01M9 13q3 3 6 0M2 16l4 2-1-4c3 0 3 4 5 5v3H6l-4-3zm20 0-4 2 1-4c-3 0-3 4-5 5v3h4l4-3z"/></svg>Hugging Face
+      </button>
     </div>
     <p class="shortcut">
       Already in chat? Insert
@@ -195,7 +200,7 @@
       </button>
       after <code id="scheme">https://</code>
     </p>
-    <a class="source" href="https://github.com/notes-supply/sharing-is-caring">
+    <a class="source" href="https://github.com/notes-supply/sharing-is-caring" target="_blank" rel="noopener" aria-label="Source on GitHub (opens in a new tab)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5m-3-13-4 16"/></svg>
       Source on GitHub
     </a>

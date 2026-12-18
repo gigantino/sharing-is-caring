@@ -17,8 +17,12 @@ function index(value) {
 
 for (const name of readdirSync(here).filter(name => name.endsWith('.svg'))) {
   const input = execFileSync('rsvg-convert', ['--width', '1080', '--background-color', 'black', name], { cwd: here })
-  const mask = execFileSync('magick', ['-', '-filter', 'Triangle', '-resize', '360x216', '-colorspace', 'Gray', '-depth', '8', 'gray:-'], { input })
-  if (mask.length !== 360 * 216) throw new Error('Unexpected image dimensions for ' + name)
+  const mask = execFileSync('magick', [
+    '-', '-trim', '+repage', '-resize', '720x624>', '-gravity', 'center',
+    '-background', 'black', '-extent', '720x624', '-filter', 'Triangle',
+    '-resize', '240x208', '-colorspace', 'Gray', '-depth', '8', 'gray:-'
+  ], { input })
+  if (mask.length !== 240 * 208) throw new Error('Unexpected image dimensions for ' + name)
   const target = new URL(name.replace('.svg', '.deflate'), out)
   writeFileSync(target, deflateRawSync(mask.map(index), { level: 9 }))
 }

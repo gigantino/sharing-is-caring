@@ -1,5 +1,5 @@
 use super::super::{canvas::*, count, highlights};
-use super::{Details, PAD, Preview, right_edge, summary::wrap};
+use super::{Details, PAD, Preview, summary::wrap};
 use crate::providers::github::{Language, Metric, Repository};
 
 pub(super) const MINT: u32 = 0x66e0c3;
@@ -63,27 +63,17 @@ fn header(c: &mut Canvas, cover: Cover, bottom: i32) {
     c.glow(1040, bottom);
     c.icon(PAD, 73, 45, WHITE, Icon::Github);
     c.text(PAD + 64, 73, sans(35, LIGHT), cover.owner);
-    let badge = sans(31, ACCENT);
-    let width = badge.width("Repository") + 104;
-    let left = right_edge(c.height) - width;
-    c.round(left, 39, width, 68, 34, TINT);
-    c.icon(left + 26, 73, 34, ACCENT, Icon::Repo);
-    c.text(left + 76, 73, badge, "Repository");
+    let badge = c.badge("Repository", Some(Icon::Repo));
     c.text(PAD - 2, 194, cover.title, cover.name);
     for (i, line) in cover.lines.iter().enumerate() {
         c.text(PAD, 288 + 51 * i as i32, sans(37, LIGHT), line);
     }
-    let top = (bottom + 96 - ART_HEIGHT) / 2;
-    c.illustration(
-        right_edge(c.height) - ART_WIDTH + 16,
-        top,
-        include_bytes!("../../art/repo.deflate"),
-    );
-    c.rect(PAD, bottom, right_edge(c.height) - PAD, 2, RULE);
+    c.illustration(&badge, bottom, include_bytes!("../../art/repo.deflate"));
+    c.rect(PAD, bottom, c.right - PAD, 2, RULE);
 }
 
 fn metrics(c: &mut Canvas, stats: &Repository, avatars: &[Vec<u8>], top: i32) {
-    let right = right_edge(c.height);
+    let right = c.right;
     let space = if avatars.is_empty() { 0 } else { 184 };
     let width = right - PAD - space;
     let cols = highlights(stats).count() as i32;
@@ -111,7 +101,7 @@ fn distribution(c: &mut Canvas, items: &[Language], y: i32) {
     let name = sans(34, LIGHT);
     let end = c.text(PAD, y, name, &name.fit(&first.name, 400, false));
     let left = c.text(end + 18, y, sans(34, GREY), &first.percentage()) + 50;
-    let width = right_edge(c.height) - left;
+    let width = c.right - left;
     let total: i32 = items.iter().map(|l| i32::from(l.tenths)).sum();
     if total == 0 {
         return;
@@ -140,12 +130,17 @@ fn distribution(c: &mut Canvas, items: &[Language], y: i32) {
     }
 }
 
-pub(super) fn draw(cover: Option<Cover>, stats: &Repository, avatars: &[Vec<u8>]) -> Canvas {
+pub(super) fn draw(
+    layout: Layout,
+    cover: Option<Cover>,
+    stats: &Repository,
+    avatars: &[Vec<u8>],
+) -> Canvas {
     let top = cover
         .as_ref()
         .map_or(0, |h| 316 + 51 * h.lines.len() as i32);
     let height = top + if stats.languages.is_empty() { 207 } else { 310 };
-    let mut c = Canvas::new(height, MINT);
+    let mut c = Canvas::new(layout, height, MINT);
     if let Some(heading) = cover {
         header(&mut c, heading, top);
     }
@@ -175,7 +170,7 @@ mod tests {
                 .collect(),
             ..Default::default()
         };
-        let png = draw(None, &stats, &[]).png().unwrap();
+        let png = draw(Layout::Full, None, &stats, &[]).png().unwrap();
         let mut reader = png::Decoder::new(Cursor::new(png)).read_info().unwrap();
         let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
         reader.next_frame(&mut pixels).unwrap();

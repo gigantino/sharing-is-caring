@@ -58,7 +58,7 @@ Paste a public `huggingface.co` or `hf.co` link into the builder. You can also r
 
 | Link | Preview |
 | --- | --- |
-| [Model](https://sharing.sh/hf/Qwen/Qwen3-8B) | Task, format, license, parameters, downloads and likes. A base model link appears when available. |
+| [Model](https://sharing.sh/hf/Qwen/Qwen4-35B-A3B) | Task, format, license, parameters, downloads and likes. A base model link appears when available. |
 | [Dataset](https://sharing.sh/hf/datasets/rajpurkar/squad) | Task, format, row range, downloads and a short description. **Viewer** opens the data. |
 | [Space](https://sharing.sh/hf/spaces/gradio/hello_world) | App framework, last reported status, hardware and likes. The preview leaves sleeping Spaces asleep. |
 | [Paper](https://sharing.sh/hf/papers/1706.03762) | Authors, abstract excerpt, linked projects and shortcuts to arXiv and the PDF. |

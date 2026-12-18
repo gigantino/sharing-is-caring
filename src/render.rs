@@ -24,17 +24,48 @@ const TITLE_BYTES: usize = 70;
 
 // Discord caches images separately from the page. Bump this when the layout
 // changes so even an existing share link can advertise the new artwork.
-const CARD_ROOT: &str = "/card/v3";
+const CARD_ROOT: &str = "/card/v4";
 
-/// One image key for old language-prefixed links and the canonical preview.
-pub fn card_key(origin: &str, link: &Link) -> String {
-    let path = &link.share_path;
-    let (base, query) = path.split_at(path.find('?').unwrap_or(path.len()));
-    format!("{origin}{CARD_ROOT}{base}.png{query}")
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Layout {
+    Full,
+    Gallery,
 }
 
-pub fn card_link(path: &str) -> Option<Link> {
+impl Layout {
+    fn for_crawler(crawler: Crawler) -> Self {
+        if crawler == Crawler::Discord {
+            Self::Gallery
+        } else {
+            Self::Full
+        }
+    }
+
+    fn prefix(self) -> &'static str {
+        match self {
+            Self::Full => "",
+            Self::Gallery => "/discord",
+        }
+    }
+
+    fn key(self, origin: &str, link: &Link) -> String {
+        let path = &link.share_path;
+        let (base, query) = path.split_at(path.find('?').unwrap_or(path.len()));
+        format!("{origin}{CARD_ROOT}{}{base}.png{query}", self.prefix())
+    }
+}
+
+pub struct CardRequest {
+    pub link: Link,
+    layout: Layout,
+}
+
+pub fn card_link(path: &str) -> Option<CardRequest> {
     let path = path.strip_prefix(CARD_ROOT)?;
+    let (layout, path) = match path.strip_prefix(Layout::Gallery.prefix()) {
+        Some(rest) if rest.starts_with('/') => (Layout::Gallery, rest),
+        _ => (Layout::Full, path),
+    };
     let (base, query) = path.split_at(path.find('?').unwrap_or(path.len()));
     let version = query.strip_prefix("?r=");
     let query = if let Some(tag) = version {
@@ -66,21 +97,26 @@ pub fn card_link(path: &str) -> Option<Link> {
         }
     }
     match &link.post {
-        Post::GitHub(GitHub::Repository, _) => Some(link),
-        Post::GitHub(..) if version.is_none() => Some(link),
+        Post::GitHub(GitHub::Repository, _) => {}
+        Post::GitHub(..) if version.is_none() => {}
         // All selections in the same Hub revision use a single PNG.
-        Post::HuggingFace(Hub::Blog | Hub::Post, _) => None,
-        Post::HuggingFace(kind, key) if canonical == format!("/hf/{}{key}", kind.prefix()) => {
-            Some(link)
-        }
-        _ => None,
+        Post::HuggingFace(Hub::Blog | Hub::Post, _) => return None,
+        Post::HuggingFace(kind, key) if canonical == format!("/hf/{}{key}", kind.prefix()) => {}
+        _ => return None,
     }
+    Some(CardRequest { link, layout })
 }
 
-pub fn card_image(link: &Link, post: &Preview, avatars: &[Vec<u8>]) -> Option<Vec<u8>> {
-    match link.post {
-        Post::HuggingFace(..) => huggingface::draw(post, post.hub.as_deref()?),
-        _ => github::draw(link, post, avatars),
+impl CardRequest {
+    pub fn key(&self, origin: &str) -> String {
+        self.layout.key(origin, &self.link)
+    }
+
+    pub fn image(&self, post: &Preview, avatars: &[Vec<u8>]) -> Option<Vec<u8>> {
+        match self.link.post {
+            Post::HuggingFace(..) => huggingface::draw(self.layout, post, post.hub.as_deref()?),
+            _ => github::draw(self.layout, &self.link, post, avatars),
+        }
     }
 }
 

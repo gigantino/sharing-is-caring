@@ -72,12 +72,13 @@ mod runtime {
             }
 
             if path.starts_with("/card/") {
-                let Some(link) = render::card_link(path_and_query) else {
+                let Some(card) = render::card_link(path_and_query) else {
                     return Response::error("Unknown card.", 404);
                 };
                 // A repository revision refreshes chat clients. All revisions
                 // still render from the same authoritative metadata here.
-                let key = render::card_key(origin, &link);
+                let link = &card.link;
+                let key = card.key(origin);
                 let namespace = match link.post {
                     Post::GitHub(crate::link::GitHub::Repository, _) => render::REPOSITORY_CARDS,
                     Post::HuggingFace(..) => render::HUB_CARDS,
@@ -92,7 +93,7 @@ mod runtime {
                     return Response::error("Post unavailable.", 404);
                 };
                 let avatars = providers::github::avatars(&client, &post).await;
-                let Some(png) = render::card_image(&link, &post, &avatars) else {
+                let Some(png) = card.image(&post, &avatars) else {
                     return Response::error("Image unavailable.", 404);
                 };
                 let ttl = preview_ttl(&link.post, Some(&post));

@@ -1,11 +1,9 @@
 use super::super::{canvas::*, date};
 use super::{
-    Code, Details, FOOTER, GitHub, HEADER, PAD, Preview, State, changes, file_header, repo,
-    right_edge, theme,
+    Code, Details, FOOTER, GitHub, HEADER, PAD, Preview, State, changes, file_header, repo, theme,
 };
 
-const ART_GAP: i32 = 6;
-const TEXT_WIDTH: i32 = right_edge(0) - PAD;
+const ART_GAP: i32 = 36;
 
 pub(super) fn wrap(text: &str, style: Style, width: i32, max: usize) -> Vec<String> {
     let mut lines = Vec::new();
@@ -100,14 +98,13 @@ fn illustrate(
     kind: GitHub,
     details: &Details,
     icon: Icon,
+    badge: Badge,
     bottom: i32,
     right: i32,
 ) {
-    let left = right_edge(c.height) - ART_WIDTH;
-    if right + ART_GAP > left {
+    if right + ART_GAP > badge.center - ART_WIDTH / 2 {
         return;
     }
-    let top = (bottom + 108 - ART_HEIGHT) / 2;
     let layer: &[u8] = match kind {
         GitHub::Profile => include_bytes!("../../art/profile.deflate"),
         GitHub::Release => include_bytes!("../../art/release.deflate"),
@@ -116,14 +113,20 @@ fn illustrate(
         }
         GitHub::Pull if details.state.is_some() => include_bytes!("../../art/pull.deflate"),
         GitHub::Issue | GitHub::Discussion | GitHub::Pull => {
-            c.illustration(left, top, include_bytes!("../../art/conversation.deflate"));
+            c.illustration(
+                &badge,
+                bottom,
+                include_bytes!("../../art/conversation.deflate"),
+            );
+            let x = badge.center - 34;
+            let y = (bottom + 107) / 2 - 15;
             match icon {
                 Icon::Issue | Icon::Completed | Icon::Approved => {
-                    c.icon(left + 133, top + 94, 60, ACCENT, icon)
+                    c.icon(x - 30, y, 60, ACCENT, icon)
                 }
                 _ => {
                     for dx in [-26, 0, 26] {
-                        c.dot(left + 163 + dx, top + 94, 7, ACCENT);
+                        c.dot(x + dx, y, 7, ACCENT);
                     }
                 }
             }
@@ -131,7 +134,7 @@ fn illustrate(
         }
         _ => return,
     };
-    c.illustration(left, top, layer);
+    c.illustration(&badge, bottom, layer);
 }
 
 fn facts(c: &mut Canvas, details: &Details) {
@@ -155,7 +158,7 @@ fn facts(c: &mut Canvas, details: &Details) {
         };
         let label = sans(29, LIGHT);
         let gap = if x == PAD { 0 } else { 72 };
-        let room = right_edge(c.height) - x - gap - 46;
+        let room = c.right - x - gap - 46;
         if room < 86 {
             break;
         }
@@ -168,13 +171,13 @@ fn facts(c: &mut Canvas, details: &Details) {
     }
 }
 
-fn directory(post: &Preview, details: &Details, text: &str) -> Canvas {
+fn directory(layout: Layout, post: &Preview, details: &Details, text: &str) -> Canvas {
     let count = text.lines().count();
     let columns = if count > 6 { 2 } else { 1 };
     let rows = count.div_ceil(columns).max(1);
-    let mut c = Canvas::new(HEADER + FOOTER + 60 + rows as i32 * 68, 0x7dbaff);
+    let mut c = Canvas::new(layout, HEADER + FOOTER + 60 + rows as i32 * 68, 0x7dbaff);
     file_header(&mut c, details, &post.title, false, None);
-    let width = (right_edge(c.height) - PAD) / columns as i32;
+    let width = (c.right - PAD) / columns as i32;
     for (i, file) in text.lines().enumerate() {
         let x = PAD + (i / rows) as i32 * width;
         let y = HEADER + 64 + (i % rows) as i32 * 68;
@@ -191,11 +194,18 @@ fn directory(post: &Preview, details: &Details, text: &str) -> Canvas {
     c
 }
 
-pub(super) fn draw(kind: GitHub, post: &Preview, details: &Details, anchor: &str) -> Canvas {
+pub(super) fn draw(
+    layout: Layout,
+    kind: GitHub,
+    post: &Preview,
+    details: &Details,
+    anchor: &str,
+) -> Canvas {
     if let Some(Code::Directory(text)) = &details.code {
-        return directory(post, details, text);
+        return directory(layout, post, details, text);
     }
-    let (icon, badge) = badge(kind, details, anchor, &post.title);
+    let text_width = layout.right(0) - PAD;
+    let (icon, label) = badge(kind, details, anchor, &post.title);
     let color = theme(kind, details, &post.title);
     let owner = if details.repo.is_empty() {
         "GitHub"
@@ -204,12 +214,12 @@ pub(super) fn draw(kind: GitHub, post: &Preview, details: &Details, anchor: &str
     };
     let title = post.title.as_str();
     let name = sans(if title.chars().count() > 40 { 56 } else { 64 }, WHITE);
-    let mut heading = wrap(title, name, TEXT_WIDTH, 3);
+    let mut heading = wrap(title, name, text_width, 3);
     if heading.len() == 1
-        && name.width(title) > TEXT_WIDTH - ART_WIDTH - ART_GAP
+        && name.width(title) > text_width - ART_WIDTH - ART_GAP
         && title.contains(' ')
     {
-        let short = wrap(title, name, TEXT_WIDTH - ART_WIDTH - ART_GAP, 2);
+        let short = wrap(title, name, text_width - ART_WIDTH - ART_GAP, 2);
         if short.len() == 2 && short.join(" ") == title {
             heading = short;
         }
@@ -220,7 +230,7 @@ pub(super) fn draw(kind: GitHub, post: &Preview, details: &Details, anchor: &str
     let branch = details.branches.as_ref();
     let text_style = sans(34, LIGHT);
     let body = if kind == GitHub::Profile {
-        wrap(&post.text, text_style, TEXT_WIDTH, 3)
+        wrap(&post.text, text_style, text_width, 3)
     } else {
         vec![]
     };
@@ -236,23 +246,23 @@ pub(super) fn draw(kind: GitHub, post: &Preview, details: &Details, anchor: &str
             24 + body.len() as i32 * 50
         };
     let height = (content_end + 60).max(396) + if has_footer { FOOTER } else { 0 };
-    let mut c = Canvas::new(height, color);
+    let mut c = Canvas::new(layout, height, color);
     c.glow(820, height.min(420));
-    let label = sans(30, ACCENT);
-    let w = label.width(badge) + 106;
-    let left = right_edge(height) - w;
-    c.round(left, 40, w, 68, 34, TINT);
-    c.icon(left + 26, 74, 34, ACCENT, icon);
-    c.text(left + 76, 74, label, badge);
+    let badge = c.badge(label, Some(icon));
     let context = match details.context.as_str() {
         "GitHub" | "Release" | "Compare" | "Commit" => "",
         context => context,
     };
     let caption = sans(31, GREY);
     let context = caption.fit(context, 420, false);
-    let x = repo(&mut c, owner, 74, left - PAD - 95 - caption.width(&context));
+    let x = repo(
+        &mut c,
+        owner,
+        73,
+        badge.left - PAD - 95 - caption.width(&context),
+    );
     if !context.is_empty() {
-        c.text(x + 24, 74, caption, &format!("·  {context}"));
+        c.text(x + 24, 73, caption, &format!("·  {context}"));
     }
     let mut right = PAD;
     for row in &heading {
@@ -268,12 +278,12 @@ pub(super) fn draw(kind: GitHub, post: &Preview, details: &Details, anchor: &str
             PAD + 47,
             lower,
             label,
-            &label.fit(handle, TEXT_WIDTH - 48, false),
+            &label.fit(handle, text_width - 48, false),
         );
         right = right.max(x);
         if let Some(day) = post.published.and_then(date) {
             let date = format!("  ·  {day}");
-            if label.width(&date) + x <= right_edge(height) {
+            if label.width(&date) + x <= c.right {
                 right = right.max(c.text(x, lower, label, &date));
             }
         }
@@ -282,7 +292,7 @@ pub(super) fn draw(kind: GitHub, post: &Preview, details: &Details, anchor: &str
         let y = lower + 88;
         let name = mono(29, ACCENT);
         let base = name.fit(base, 420, true);
-        let head = name.fit(head, TEXT_WIDTH - 152 - name.width(&base), true);
+        let head = name.fit(head, text_width - 152 - name.width(&base), true);
         c.icon(PAD, y, 32, ACCENT, Icon::Branch);
         let end = c.text(PAD + 46, y, name, &base);
         c.icon(end + 24, y, 34, GREY, Icon::ArrowLeft);
@@ -297,6 +307,7 @@ pub(super) fn draw(kind: GitHub, post: &Preview, details: &Details, anchor: &str
         kind,
         details,
         icon,
+        badge,
         height - if has_footer { FOOTER } else { 0 },
         right,
     );
@@ -315,7 +326,7 @@ mod tests {
     fn multi_line_titles_keep_their_words_and_balance_the_last_line() {
         let title = "Avoid redundant logic when reconciling multiple sibling fibers on the critical path (#438661)";
         let style = sans(56, WHITE);
-        let width = TEXT_WIDTH;
+        let width = Layout::Gallery.right(0) - PAD;
         let lines = wrap(title, style, width, 3);
         assert_eq!(lines.join(" "), title);
         assert!(lines.iter().all(|line| style.width(line) <= width));

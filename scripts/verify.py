@@ -37,7 +37,7 @@ def verify():
             raise SystemExit(f"{path} returned the wrong content type")
         return data
 
-    check("/", 200, mime="text/html")
+    home = check("/", 200, mime="text/html")
     check("/healthz", 200, expected=b"ok\n")
     check("/x.com/jack/status/20?ref=discard", 307, location="https://x.com/jack/status/20")
     check("/link", 200, body="https://youtu.be/jNQXAC9IVRw?si=discard&t=5", expected=b"/jNQXAC9IVRw?t=5")
@@ -45,10 +45,13 @@ def verify():
     check("/link", 200, body="https://github.com/anomalyco/thorn/blob/dev/cli%2Fui.blood#L21-L23",
           expected=code.encode())
     check(code, 307, location="https://github.com/anomalyco/thorn/blob/dev/cli/ui.blood#L21-L23")
-    model = "/hf/Qwen/Qwen3-8B"
-    check("/link", 200, body="https://huggingface.co/Qwen/Qwen3-8B?utm_source=chat",
-          expected=model.encode())
-    check(model, 307, location="https://huggingface.co/Qwen/Qwen3-8B")
+    model_id = "Qwen/Qwen4-35B-A3B"
+    model = f"/hf/{model_id}"
+    source = f"https://huggingface.co/{model_id}"
+    if f'data-link="{source}"'.encode() not in home:
+        raise SystemExit("Missing Hugging Face example")
+    check("/link", 200, body=f"{source}?utm_source=chat", expected=model.encode())
+    check(model, 307, location=source)
     check("/languages.txt", 200, mime="text/plain")
     check("/link", 200, body="/sv,es/https://x.com/jack/status/20?s=19", expected=b"/sv,es/x/jack/20")
     check("/sv,es/x/jack/20", 307, location="https://x.com/jack/status/20")
@@ -70,10 +73,11 @@ def verify():
                 or 'property="og:site_name" content="@jack · X"'.encode() not in page
                 or b"discord:component-embed" in page):
             raise SystemExit("/x/jack/20 has the wrong Slack preview")
-        image = "/card/v3/gh/anomalyco/thorn/b/dev/cli/ui.blood.png?L21-L23"
         repo = "/gh/notes-supply/sharing-is-caring"
-        card = f"/card/v3{repo}.png"
-        for agent in ("Discordbot/2.0", slack):
+        images = []
+        for agent, root in (("Discordbot/2.0", "/card/v4/discord"), (slack, "/card/v4")):
+            image = f"{root}/gh/anomalyco/thorn/b/dev/cli/ui.blood.png?L21-L23"
+            card = f"{root}{repo}.png"
             page = check(repo, 200, agent=agent, mime="text/html")
             version = re.search(re.escape(card.encode()) + rb"\?r=[0-9a-f]{16}", page)
             if not version or not all(token in page for token in (b"commits", b"open PR", b"Rust ")):
@@ -84,12 +88,12 @@ def verify():
             if agent == "Discordbot/2.0" and b"[README](" not in page:
                 raise SystemExit("Missing GitHub README shortcut")
             page = check(model, 200, agent=agent, mime="text/html")
-            version = re.search(rb"/card/v3/hf/Qwen/Qwen3-8B\.png\?r=[0-9a-f]{16}", page)
+            version = re.search(re.escape(f"{root}{model}.png".encode()) + rb"\?r=[0-9a-f]{16}", page)
             if not version or b"parameters" not in page or b"downloads" not in page:
                 raise SystemExit(f"{agent} preview lost the Hugging Face model stats")
-            if agent == "Discordbot/2.0" and b"[Community](https://huggingface.co/Qwen/Qwen3-8B/discussions)" not in page:
+            if agent == "Discordbot/2.0" and f"[Community]({source}/discussions)".encode() not in page:
                 raise SystemExit("Missing Hugging Face community shortcut")
-            model_image = version.group().decode()
+            images.extend((image, repo_image, version.group().decode()))
             page = check(code, 200, agent=agent, mime="text/html")
             if (image.encode() not in page or "Lines 21–23".encode() not in page
                     or (b"discord:component-embed" in page) != (agent == "Discordbot/2.0")):
@@ -99,7 +103,7 @@ def verify():
                 raise SystemExit(f"{agent} preview has no timestamped YouTube player URL")
             if b"discord:component-embed" in page:
                 raise SystemExit("YouTube preview contains a gallery instead of the player")
-        for path in (image, repo_image, model_image):
+        for path in images:
             if not check(path, 200, mime="image/png").startswith(b"\x89PNG\r\n\x1a\n"):
                 raise SystemExit(f"{path} returned an invalid image")
         print("Verified GitHub and Hugging Face cards, X previews and YouTube player metadata for Discord and Slack.")

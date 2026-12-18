@@ -1,5 +1,6 @@
 //! Small indexed canvas for unfurls. One byte per pixel, including glyph edges.
 //! Fonts and glyph masks are local. Only a requested PNG allocates a canvas.
+pub(super) use super::Layout;
 use ab_glyph::{Font, FontRef, PxScale};
 use std::{collections::HashMap, sync::OnceLock};
 
@@ -11,15 +12,13 @@ pub const PAD: i32 = 52;
 // Discord sizes one gallery image to 600 × 350 but crops it to the
 // container's inner width (566 px). Taller cards already fit. Only the
 // background, rules and line highlights should run into the cropped area.
-pub const fn right_edge(height: i32) -> i32 {
-    let visible = 566 * height / 350;
-    let narrowest = WIDTH * 566 / 600;
-    if visible < narrowest {
-        narrowest - PAD
-    } else if visible < WIDTH {
+impl Layout {
+    pub fn right(self, height: i32) -> i32 {
+        let visible = match self {
+            Self::Full => WIDTH,
+            Self::Gallery => (566 * height / 350).clamp(WIDTH * 566 / 600, WIDTH),
+        };
         visible - PAD
-    } else {
-        WIDTH - PAD
     }
 }
 
@@ -42,8 +41,8 @@ pub const DIM: Ink = 191;
 pub const RULE: Ink = 2;
 const GLOW: Ink = 192;
 pub const TINT: Ink = GLOW + 27;
-pub const ART_WIDTH: i32 = 360;
-pub const ART_HEIGHT: i32 = 216;
+pub const ART_WIDTH: i32 = 240;
+pub const ART_HEIGHT: i32 = 208;
 pub const MARK: i32 = 42;
 
 fn mix(color: u32, n: u32, max: u32) -> [u8; 3] {
@@ -263,17 +262,24 @@ fn shade(bg: Ink, ink: Ink, alpha: u8) -> Ink {
     base + ((ink - base) * alpha + under * (15 - alpha) + 7) / 15
 }
 
+pub struct Badge {
+    pub left: i32,
+    pub center: i32,
+}
+
 pub struct Canvas {
     pub height: i32,
+    pub right: i32,
     pixels: Vec<u8>,
     palette: Vec<u8>,
     glyphs: HashMap<(Face, i32, char), Mask>,
 }
 
 impl Canvas {
-    pub fn new(height: i32, accent: u32) -> Self {
+    pub fn new(layout: Layout, height: i32, accent: u32) -> Self {
         Self {
             height,
+            right: layout.right(height),
             pixels: vec![BG; (WIDTH * height) as usize],
             palette: palette(accent),
             glyphs: HashMap::new(),
@@ -317,7 +323,23 @@ impl Canvas {
         }
     }
 
-    pub fn illustration(&mut self, left: i32, top: i32, compressed: &[u8]) {
+    pub fn badge(&mut self, label: &str, icon: Option<Icon>) -> Badge {
+        let font = sans(32, ACCENT);
+        let content = font.width(label) + if icon.is_some() { 50 } else { 0 };
+        let width = (content + 60).max(184);
+        let left = self.right - width;
+        let center = left + width / 2;
+        self.round(left, 39, width, 68, 34, TINT);
+        let mut x = center - content / 2;
+        if let Some(icon) = icon {
+            self.icon(x, 73, 34, ACCENT, icon);
+            x += 50;
+        }
+        self.text(x, 73, font, label);
+        Badge { left, center }
+    }
+
+    pub fn illustration(&mut self, badge: &Badge, bottom: i32, compressed: &[u8]) {
         // These are precomputed palette indices, independent of the card's accent.
         let mut mask = vec![0; (ART_WIDTH * ART_HEIGHT) as usize];
         let size = miniz_oxide::inflate::decompress_slice_iter_to_slice(
@@ -328,6 +350,8 @@ impl Canvas {
         )
         .expect("embedded illustration");
         debug_assert_eq!(size, mask.len());
+        let left = badge.center - ART_WIDTH / 2;
+        let top = (bottom + 107 - ART_HEIGHT) / 2;
         let start = (top * WIDTH + left) as usize;
         for (row, line) in self.pixels[start..]
             .chunks_mut(WIDTH as usize)
@@ -495,8 +519,48 @@ mod tests {
     use super::*;
 
     #[test]
+    fn badges_and_artwork_share_a_center_in_the_visible_frame() {
+        let art = std::fs::read_dir("src/render/art")
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "deflate"))
+            .map(|path| std::fs::read(path).unwrap())
+            .collect::<Vec<_>>();
+        assert!(!art.is_empty());
+        for (layout, height, visible) in [
+            (Layout::Full, 586, 1280),
+            (Layout::Gallery, 586, 1207),
+            (Layout::Gallery, 760, 1229),
+            (Layout::Gallery, 820, 1280),
+        ] {
+            let mut canvas = Canvas::new(layout, height, 0xffcb58);
+            for (label, icon) in [("Model", None), ("Repository", Some(Icon::Repo))] {
+                canvas.pixels.fill(BG);
+                let badge = canvas.badge(label, icon);
+                let row = canvas.pixels.chunks_exact(WIDTH as usize).nth(73).unwrap();
+                let left = row.iter().position(|&p| p != BG).unwrap();
+                let right = row.iter().rposition(|&p| p != BG).unwrap();
+                assert_eq!(visible - right - 1, PAD as usize);
+                for mask in &art {
+                    canvas.pixels.fill(BG);
+                    canvas.illustration(&badge, 400, mask);
+                    let mut bounds = (WIDTH as usize, 0);
+                    for row in canvas.pixels.chunks_exact(WIDTH as usize) {
+                        if let Some(start) = row.iter().position(|&p| p != BG) {
+                            bounds.0 = bounds.0.min(start);
+                            bounds.1 = bounds.1.max(row.iter().rposition(|&p| p != BG).unwrap());
+                        }
+                    }
+                    assert!(bounds.0 < bounds.1 && bounds.1 < visible);
+                    assert!((bounds.0 + bounds.1).abs_diff(left + right) <= 2);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn every_language_mark_is_visible() {
-        let mut c = Canvas::new(100, 0x66e0c3);
+        let mut c = Canvas::new(Layout::Full, 100, 0x66e0c3);
         for name in include_str!("art/languages.txt").lines() {
             c.pixels.fill(BG);
             assert!(c.language(0, 50, name));
@@ -515,7 +579,7 @@ mod tests {
 
     #[test]
     fn rounded_badges_blend_into_the_background_without_a_dark_rim() {
-        let mut canvas = Canvas::new(68, 0xb390ff);
+        let mut canvas = Canvas::new(Layout::Full, 68, 0xb390ff);
         let background = GLOW + 13;
         canvas.pixels.fill(background);
         canvas.round(0, 0, 216, 68, 34, TINT);

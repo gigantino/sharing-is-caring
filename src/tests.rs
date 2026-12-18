@@ -352,8 +352,13 @@ async fn github_images_use_the_configured_origin_and_have_a_separate_bounded_cac
         )
         .await;
     let selection = format!("{file}?L2");
-    let path = format!("/card/v3{file}.png?L2");
-    for agent in ["Discordbot", "Slackbot-LinkExpanding", "Twitterbot"] {
+    let path = format!("/card/v4/discord{file}.png?L2");
+    let full = format!("/card/v4{file}.png?L2");
+    for (agent, path) in [
+        ("Discordbot", &path),
+        ("Slackbot-LinkExpanding", &full),
+        ("Twitterbot", &full),
+    ] {
         let html = body(get_path(&app, &selection, agent).await).await;
         assert!(html.contains(&format!(
             "property=\"og:image\" content=\"https://share.example{path}\""
@@ -362,7 +367,7 @@ async fn github_images_use_the_configured_origin_and_have_a_separate_bounded_cac
         assert!(html.contains("Line 2 of 3"));
         assert!(!html.contains("fn hello()"));
     }
-    assert!(app.cards.get(&selection).await.is_none());
+    assert!(app.cards.get(&path).await.is_none());
     let response = get_path(&app, &path, "Mozilla/5.0").await;
     assert_eq!(response.headers()[header::CONTENT_TYPE], "image/png");
     assert_eq!(
@@ -395,13 +400,17 @@ async fn github_images_use_the_configured_origin_and_have_a_separate_bounded_cac
         .filter(|row| row[0] != 0 && row[0] != row[800])
         .count();
     assert!(highlighted > 24);
+    let uncropped = get_path(&app, &full, "Slack-ImgProxy").await;
+    let full_image = to_bytes(uncropped.into_body(), 256 * 1024).await.unwrap();
+    assert_ne!(image, full_image);
     app.cache.invalidate(&key).await;
-    assert_eq!(app.cards.get(&selection).await.unwrap().png, image);
+    assert_eq!(app.cards.get(&path).await.unwrap().png, image);
+    assert_eq!(app.cards.get(&full).await.unwrap().png, full_image);
     let hit = get_path(&app, &path, "Slack-ImgProxy").await;
     assert_eq!(to_bytes(hit.into_body(), 256 * 1024).await.unwrap(), image);
     assert!(!app.cache.contains_key(&key));
     assert_eq!(
-        get_path(&app, "/card/v3/x/20.png", "Discordbot")
+        get_path(&app, "/card/v4/x/20.png", "Discordbot")
             .await
             .status(),
         StatusCode::NOT_FOUND

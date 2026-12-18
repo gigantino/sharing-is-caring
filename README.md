@@ -11,7 +11,7 @@ The shortener runs in your browser. It strips tracking parameters like `si`, `s`
 | `https://www.instagram.com/p/CmUv48DLvxd/?igsh=abc&img_index=2` | [sharing.sh/p/CmUv48DLvxd?i=2](https://sharing.sh/p/CmUv48DLvxd?i=2) |
 | `https://bsky.app/profile/bsky.app/post/3n4dna47nzk2g` | [sharing.sh/b/bsky.app/3n4dna47nzk2g](https://sharing.sh/b/bsky.app/3n4dna47nzk2g) |
 | `https://github.com/anomalyco/thorn/blob/dev/cli/ui.blood#L21-L23` | [sharing.sh/gh/anomalyco/thorn/b/dev/cli/ui.blood?L21-L23](https://sharing.sh/gh/anomalyco/thorn/b/dev/cli/ui.blood?L21-L23) |
-| `https://huggingface.co/Qwen/Qwen3-8B` | [sharing.sh/hf/Qwen/Qwen3-8B](https://sharing.sh/hf/Qwen/Qwen3-8B) |
+| `https://huggingface.co/Qwen/Qwen4-35B-A3B` | [sharing.sh/hf/Qwen/Qwen4-35B-A3B](https://sharing.sh/hf/Qwen/Qwen4-35B-A3B) |
 
 The [GitHub example](docs/previews.md#github) highlights three lines of code. Click the link to open the same selection on GitHub. Share a [repository](https://sharing.sh/gh/notes-supply/sharing-is-caring) for its stats and language breakdown, a pull request for its status, or **Files changed** for a diff.
 

@@ -177,7 +177,8 @@ pub(super) fn page(
         (HUB_CARDS, &post.title, details).hash(&mut hash);
         Media {
             image: format!(
-                "{origin}{CARD_ROOT}/hf/{}{key}.png?r={:016x}",
+                "{origin}{CARD_ROOT}{}/hf/{}{key}.png?r={:016x}",
+                Layout::for_crawler(crawler).prefix(),
                 hub.prefix(),
                 hash.finish()
             ),
@@ -270,14 +271,13 @@ fn title_lines(title: &str, room: i32) -> (Style, Vec<&str>) {
     )
 }
 
-pub(super) fn draw(post: &Preview, details: &Details) -> Option<Vec<u8>> {
+pub(super) fn draw(layout: Layout, post: &Preview, details: &Details) -> Option<Vec<u8>> {
     if !available(post, details) {
         return None;
     }
     const LOGO: &[u8] = include_bytes!("art/huggingface.bin");
     let Theme { label, accent, art } = theme(details.kind);
-    let right = right_edge(0);
-    let room = right - PAD - 320;
+    let room = layout.right(0) - PAD - 320;
     let (title, lines) = title_lines(&post.title, room);
     let mut rows = vec![];
     let fact = sans(36, LIGHT);
@@ -300,21 +300,18 @@ pub(super) fn draw(post: &Preview, details: &Details) -> Option<Vec<u8>> {
     let mut y = if lines.len() > 1 { 174 } else { 194 };
     let bottom = (y + (lines.len() as i32 - 1) * 71 + rows.len() as i32 * 53 + 98).max(362);
     let height = bottom + if details.stats.is_empty() { 0 } else { 188 };
-    let mut c = Canvas::new(height, accent);
+    let mut c = Canvas::new(layout, height, accent);
     c.glow(1040, bottom);
     c.mark::<{ 52 * 52 }>(PAD - 3, 73, 48, &LOGO[..48], &LOGO[48..]);
-    let badge = sans(32, ACCENT);
-    let w = badge.width(label) + 60;
-    c.round(right - w, 39, w, 68, 34, TINT);
-    c.text(right - w + 30, 73, badge, label);
+    let badge = c.badge(label, None);
     let owner = sans(35, LIGHT);
     c.text(
         PAD + 66,
         73,
         owner,
-        &owner.fit(&details.owner, right - w - PAD - 100, false),
+        &owner.fit(&details.owner, badge.left - PAD - 100, false),
     );
-    c.illustration(right - ART_WIDTH + 22, (bottom + 109 - ART_HEIGHT) / 2, art);
+    c.illustration(&badge, bottom, art);
     for line in lines {
         c.text(PAD - 2, y, title, &title.fit(line, room, false));
         y += 71;
@@ -324,8 +321,8 @@ pub(super) fn draw(post: &Preview, details: &Details) -> Option<Vec<u8>> {
         y += 53;
     }
     if !details.stats.is_empty() {
-        c.rect(PAD, bottom, right - PAD, 2, RULE);
-        let cell = (right - PAD + 30) / 3;
+        c.rect(PAD, bottom, c.right - PAD, 2, RULE);
+        let cell = (c.right - PAD + 30) / 3;
         for (i, (label, value)) in details.stats.iter().take(3).enumerate() {
             let x = PAD + i as i32 * cell;
             let number = sans(55, WHITE);

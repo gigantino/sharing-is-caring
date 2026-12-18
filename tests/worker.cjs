@@ -867,7 +867,7 @@ test('GitHub selections survive editing and shortening in the browser', async t 
 
 function card(parts) {
   const item = parts.find(p => p.type === 12)?.items[0]
-  assert.ok(item?.media.url.startsWith('https://sharing.sh/card/v3/'))
+  assert.ok(item?.media.url.startsWith('https://sharing.sh/card/v4/discord/'))
   assert.ok(item.description.length > 0 && item.description.length <= 1024)
   return item
 }
@@ -905,7 +905,7 @@ test('one bounded source fetch feeds Discord selections, Slack and the full file
   const html = await (await request('/github.com/test/repo/blob/dev/cli%2Fmy_file.blood?L3-L5')).text()
   const parts = discord(html)
   const item = card(parts)
-  assert.equal(item.media.url, 'https://sharing.sh/card/v3' + file + '.png?L3-L5')
+  assert.equal(item.media.url, 'https://sharing.sh/card/v4/discord' + file + '.png?L3-L5')
   assert.ok(parts.at(-1).content.includes('[cli/my_file.blood](' + target + ')'))
   assert.ok(parts.at(-1).content.includes('[Raw](https://raw.githubusercontent.com/test/repo/dev/cli/my_file.blood)'))
   assert.ok(parts.at(-1).content.includes('[Blame](https://github.com/test/repo/blame/dev/cli/my_file.blood#L3-L5)'))
@@ -920,7 +920,7 @@ test('one bounded source fetch feeds Discord selections, Slack and the full file
   const slack = await (await request(file + '?L1', slackbot)).text()
   assert.match(slack, /twitter:description" content="namespace sample;"/)
   assert.doesNotMatch(slack, /hello|discord:component-embed/)
-  const lineOne = 'https://sharing.sh/card/v3' + file + '.png?L1'
+  const lineOne = 'https://sharing.sh/card/v4' + file + '.png?L1'
   assert.ok(slack.includes('name="twitter:image" content="' + lineOne + '"'))
   assert.notDeepEqual(await readCard(request, lineOne), png)
   const full = card(discord(await (await request('/sv' + file)).text()))
@@ -1073,7 +1073,9 @@ test('one repository lookup feeds the compact image, activity links, alt text an
   const slack = await (await request(path, slackbot)).text()
   assert.match(slack, /Rust 80\.4%/)
   assert.match(slack, /12345 commits/)
-  assert.ok(slack.includes(item.media.url))
+  const full = item.media.url.replace('/discord/', '/')
+  assert.ok(slack.includes(full))
+  assert.notDeepEqual(await readCard(request, full), png)
   assert.doesNotMatch(slack, /discord:component-embed/)
   assert.deepEqual(calls.sort(), ['/owner/my_repo', '/owner/my_repo/_sidebar/contributors', '/owner/my_repo/_sidebar/languages'])
 })
@@ -1107,7 +1109,7 @@ test('only an uncached repository image asks for up to three contributor portrai
   assert.match(card(parts).description, /o\/r · 5 stars · 2 forks · 4 contributors .*Go 100%\nA small project/)
   assert.equal(parts[1].content, '[42 commits](https://github.com/o/r/commits)')
   assert.equal(calls.length, 3)
-  for (const url of [card(parts).media.url, 'https://sharing.sh/card/v3/gh/o/cold.png']) {
+  for (const url of [card(parts).media.url, 'https://sharing.sh/card/v4/gh/o/cold.png']) {
     // The second image arrives at an edge without cached metadata.
     calls.length = 0
     const png = await readCard(request, url)
@@ -1194,8 +1196,8 @@ test('repository sidebars recover independently, and a complete chart replaces a
   const png = await readCard(healthy, full.media.url)
   assert.ok(png.readUInt32BE(20) > old.readUInt32BE(20))
   assert.deepEqual(await readCard(healthy, partial.media.url), png)
-  assert.equal((await healthy('/card/v3/gh/o/r.png?r=invalid')).status, 404)
-  assert.equal((await healthy('/card/v3/gh/o/r/b/main/a.rs.png?r=1234567890abcdef')).status, 404)
+  assert.equal((await healthy('/card/v4/gh/o/r.png?r=invalid')).status, 404)
+  assert.equal((await healthy('/card/v4/gh/o/r/b/main/a.rs.png?r=1234567890abcdef')).status, 404)
   assert.deepEqual(api.slice(2), ['/repos/o/r/contributors?per_page=3'])
   assert.deepEqual(avatars, ['/u/42'])
 })
@@ -1248,7 +1250,7 @@ test('REST recovery separates issues from PRs and respects the tighter cold PNG 
   await readCard(request, item.media.url, 60)
   assert.equal(calls.length, 7)
   calls.length = 0
-  await readCard(request, 'https://sharing.sh/card/v3/gh/other/repo.png', 60)
+  await readCard(request, 'https://sharing.sh/card/v4/gh/other/repo.png', 60)
   assert.equal(calls.length, 5)
 })
 
@@ -1283,7 +1285,7 @@ test('a private repository never gets a card, even when a sidebar responds', asy
     ? Response.json({ contributorCount: 4 })
     : new Response('<meta property="og:url" content="https://github.com/o/r"><meta name="octolytics-dimension-repository_public" content="false">'))
   assert.equal((await request('/gh/o/r')).status, 307)
-  assert.equal((await request('/card/v3/gh/o/r.png')).status, 404)
+  assert.equal((await request('/card/v4/gh/o/r.png')).status, 404)
 })
 
 test('public GitHub pages use their own content and omit private Gists', async t => {
@@ -1496,11 +1498,12 @@ test('card URLs accept only canonical GitHub paths and skip unsupported glyphs',
     return new Response('const key = "你好世界";\nnext();')
   })
   for (const path of [
-    '/card/v3/x/20.png', '/card/v3/gh/org/project/b/dev/a.js.png?L2-L1',
-    '/card/v3/https://github.com/org/project.png', '/card/v3/gh/org/project.png?unused',
-    '/card/v3/gh/org/project/b/dev/a.js', '/card/v3/gh/org/project/blob/dev/a.js.png',
-    '/card/v3/xx/gh/o/r.png', '/card/v3/sv/sv/gh/o/r.png', '/card/v3/sv/gh/org/project/blob/dev/a.js.png',
-    '/card/v3/sv/hf/org/data.png', '/card/v3/sv/https://github.com/org/project.png'
+    '/card/v4/discord/discord/gh/o/r.png', '/card/v4/discord/sv/hf/org/data.png',
+    '/card/v4/x/20.png', '/card/v4/gh/org/project/b/dev/a.js.png?L2-L1',
+    '/card/v4/https://github.com/org/project.png', '/card/v4/gh/org/project.png?unused',
+    '/card/v4/gh/org/project/b/dev/a.js', '/card/v4/gh/org/project/blob/dev/a.js.png',
+    '/card/v4/xx/gh/o/r.png', '/card/v4/sv/sv/gh/o/r.png', '/card/v4/sv/gh/org/project/blob/dev/a.js.png',
+    '/card/v4/sv/hf/org/data.png', '/card/v4/sv/https://github.com/org/project.png'
   ]) {
     assert.equal((await request(path)).status, 404, path)
   }
@@ -1509,12 +1512,12 @@ test('card URLs accept only canonical GitHub paths and skip unsupported glyphs',
   const native = discord(await (await request(file)).text())
   assert.ok(!native.some(p => p.type === 12))
   assert.match(native[1].content, /你好世界/)
-  assert.equal((await request('/card/v3' + file + '.png')).status, 404)
+  assert.equal((await request('/card/v4' + file + '.png')).status, 404)
   const selected = card(discord(await (await request(file + '?L2')).text()))
   await readCard(request, selected.media.url)
   // Previous previews advertised language-prefixed GitHub images. Their canonical path now omits it.
   for (const code of ['sv', 'de,es']) {
-    const old = selected.media.url.replace('/v3/gh/', '/v3/' + code + '/gh/')
+    const old = selected.media.url.replace('/discord/gh/', '/discord/' + code + '/gh/')
     await readCard(request, old)
     const page = card(discord(await (await request('/' + code + file + '?L2')).text()))
     assert.equal(page.media.url, selected.media.url)
@@ -1654,8 +1657,8 @@ test('Hub clicks skip all upstream work and one model lookup covers files, Slack
     assert.equal(click.headers.get('Location'), target + file)
     assert.equal(await click.text(), '')
   }
-  assert.equal((await request('/card/v3' + path + '/tree/main.png')).status, 404)
-  assert.equal((await request('/card/v3' + path + '.png?r=nope')).status, 404)
+  assert.equal((await request('/card/v4' + path + '/tree/main.png')).status, 404)
+  assert.equal((await request('/card/v4' + path + '.png?r=nope')).status, 404)
   assert.deepEqual(calls, [])
   const parts = discord(await (await request('/huggingface.co/Qwen/Qwen3-8B')).text())
   const image = card(parts)
@@ -1665,14 +1668,17 @@ test('Hub clicks skip all upstream work and one model lookup covers files, Slack
   assert.ok(parts.at(-1).content.startsWith('[Model card](' + target + ')'))
   assert.ok(parts.at(-1).content.includes('[Community](' + target + '/discussions)'))
   assert.ok(parts.at(-1).content.includes('[Base model](' + target + '-Base)'))
-  assert.match(image.media.url, /^https:\/\/sharing\.sh\/card\/v3\/hf\/Qwen\/Qwen3-8B\.png\?r=[0-9a-f]{16}$/)
+  assert.match(image.media.url, /^https:\/\/sharing\.sh\/card\/v4\/discord\/hf\/Qwen\/Qwen3-8B\.png\?r=[0-9a-f]{16}$/)
   const png = await readCard(request, image.media.url)
   assert.deepEqual(await readCard(request, image.media.url), png)
   const download = discord(await (await request(path + file)).text())
   assert.equal(card(download).media.url, image.media.url)
   assert.ok(download.at(-1).content.includes('[Download file](' + target + file + ')'))
   const slack = await (await request(path, slackbot)).text()
-  assert.ok(slack.includes('name="twitter:image" content="' + image.media.url + '"'))
+  const full = image.media.url.replace('/discord/', '/')
+  assert.ok(slack.includes('name="twitter:image" content="' + full + '"'))
+  assert.notDeepEqual(await readCard(request, full), png)
+  assert.deepEqual(await readCard(request, image.media.url), png)
   assert.doesNotMatch(slack, /discord:component-embed/)
   assert.equal(calls.length, 1)
   assert.equal(calls[0].origin + calls[0].pathname, 'https://huggingface.co/api/models/Qwen/Qwen3-8B')
@@ -1776,7 +1782,7 @@ test('Hub collections omit private items, profiles handle 404s and unsupported s
   assert.match(card(await preview('Acme')).description, /Organization · Acme Inc.*42 datasets/s)
   const text = JSON.stringify(await preview('spaces/lab/test'))
   assert.match(text, /測試空間/)
-  assert.doesNotMatch(text, /card\/v3/)
+  assert.doesNotMatch(text, /card\/v4/)
 })
 
 test('Hub posts embed only public media and blog posts keep their own covers', async t => {

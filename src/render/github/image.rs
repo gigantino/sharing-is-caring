@@ -77,7 +77,12 @@ pub(super) fn available(
         }
 }
 
-pub fn draw(link: &Link, post: &Preview, avatars: &[Vec<u8>]) -> Option<Vec<u8>> {
+pub(in super::super) fn draw(
+    layout: Layout,
+    link: &Link,
+    post: &Preview,
+    avatars: &[Vec<u8>],
+) -> Option<Vec<u8>> {
     let Post::GitHub(kind, ref path) = link.post else {
         return None;
     };
@@ -90,12 +95,18 @@ pub fn draw(link: &Link, post: &Preview, avatars: &[Vec<u8>]) -> Option<Vec<u8>>
     let anchor = path.split_once('#').map_or("", |(_, anchor)| anchor);
     let canvas = match &details.code {
         _ if let Some(stats) = details.repository.as_deref() => {
-            repository::draw(cover(post, details), stats, avatars)
+            repository::draw(layout, cover(post, details), stats, avatars)
         }
-        Some(Code::Source { .. } | Code::Patch { .. }) => {
-            editor::draw(kind, post, details, &snippet, selected.is_some(), anchor)?
-        }
-        _ => summary::draw(kind, post, details, anchor),
+        Some(Code::Source { .. } | Code::Patch { .. }) => editor::draw(
+            layout,
+            kind,
+            post,
+            details,
+            &snippet,
+            selected.is_some(),
+            anchor,
+        )?,
+        _ => summary::draw(layout, kind, post, details, anchor),
     };
     canvas.png()
 }
@@ -121,7 +132,7 @@ fn file_header(
     patch: bool,
     snippet: Option<&Snippet>,
 ) {
-    let inner = right_edge(canvas.height) - PAD;
+    let inner = canvas.right - PAD;
     canvas.glow(740, HEADER);
     let label = sans(32, GREY);
     let context = label.fit(&details.context, 540, false);
@@ -170,7 +181,7 @@ fn file_header(
         file = leaf;
     }
     let right = canvas.text(start, 123, name, file);
-    let room = right_edge(canvas.height) - right.max(x);
+    let room = canvas.right - right.max(x);
     if let (Some(Code::Source { text, .. }), Some(snippet)) = (&details.code, snippet) {
         editor::minimap(canvas, room, text, snippet);
     }

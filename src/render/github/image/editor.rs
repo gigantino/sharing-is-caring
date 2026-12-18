@@ -1,7 +1,6 @@
 use super::super::{canvas::*, code, highlight};
 use super::{
-    Code, Details, FOOTER, GitHub, HEADER, PAD, Preview, Snippet, changes, file_header, right_edge,
-    theme,
+    Code, Details, FOOTER, GitHub, HEADER, PAD, Preview, Snippet, changes, file_header, theme,
 };
 
 // A miniature of this file, centred on the shared selection.
@@ -10,7 +9,7 @@ pub(super) fn minimap(c: &mut Canvas, room: i32, text: &str, snippet: &Snippet) 
         return;
     }
     let width = (room - PAD).min(392);
-    let left = right_edge(c.height) - width;
+    let left = c.right - width;
     let count = snippet.text.split('\n').count();
     let start = snippet
         .first
@@ -31,7 +30,7 @@ pub(super) fn minimap(c: &mut Canvas, room: i32, text: &str, snippet: &Snippet) 
         let line = &s[..s.floor_char_boundary(92)];
         let cells = highlight::line(line, snippet.syntax);
         let mut x = left + 18;
-        let end = right_edge(c.height) - 10;
+        let end = c.right - 10;
         for chunk in cells.chunk_by(|a, b| a.1 == b.1 && (a.0 == ' ') == (b.0 == ' ')) {
             let w = (chunk.len() as i32 * 4).min(end - x);
             if chunk[0].0 != ' ' {
@@ -176,6 +175,7 @@ fn reflow(lines: Vec<Row>, cols: usize) -> Vec<Row> {
 }
 
 pub(super) fn draw(
+    layout: Layout,
     kind: GitHub,
     post: &Preview,
     details: &Details,
@@ -221,7 +221,7 @@ pub(super) fn draw(
     // Wrapping and scaling can only make the image taller, so this is a
     // conservative width before we know the exact count of visual rows.
     let shortest = HEADER + FOOTER + 60 + lines.len() as i32 * (min * 3 / 2 + 3);
-    let width = right_edge(shortest) - start;
+    let width = layout.right(shortest) - start;
     let longest = lines
         .iter()
         .filter(|r| r.kind != Line::Context)
@@ -242,7 +242,7 @@ pub(super) fn draw(
     rows.truncate(max);
     let padding = if rows.len() < 4 { 68 } else { 30 };
     let height = HEADER + padding * 2 + step * rows.len() as i32 + FOOTER;
-    let mut canvas = Canvas::new(height, theme(kind, details, &post.title));
+    let mut canvas = Canvas::new(layout, height, theme(kind, details, &post.title));
     file_header(&mut canvas, details, name, patch, Some(snippet));
     for (i, row) in rows.iter().enumerate() {
         let top = HEADER + padding + i as i32 * step;
@@ -339,8 +339,8 @@ pub(super) fn draw(
         };
     }
     let label = sans(29, if selected { ACCENT } else { GREY });
-    let right = label.fit(&right, right_edge(height) - x - 48, false);
-    let end = right_edge(height) - label.width(&right);
+    let right = label.fit(&right, canvas.right - x - 48, false);
+    let end = canvas.right - label.width(&right);
     if patch && end - x > MARK + 48 {
         canvas.language(end - MARK - 16, y, code::syntax(name).1);
     }

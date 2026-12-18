@@ -290,16 +290,16 @@ async fn image_card(
     OriginalUri(uri): OriginalUri,
 ) -> Result<impl IntoResponse, StatusCode> {
     let path = uri.path_and_query().unwrap().as_str();
-    let link = render::card_link(path).ok_or(StatusCode::NOT_FOUND)?;
+    let request = render::card_link(path).ok_or(StatusCode::NOT_FOUND)?;
     let card = app
         .cards
-        .optionally_get_with(link.share_path.clone(), async {
-            let data = app.lookup(&link.post).await?;
-            let ttl = preview_ttl(&link.post, Some(&data));
+        .optionally_get_with(request.key(""), async {
+            let data = app.lookup(&request.link.post).await?;
+            let ttl = preview_ttl(&request.link.post, Some(&data));
             let _slot = app.slots.try_acquire().ok()?;
             let avatars = providers::github::avatars(&app.client, &data).await;
             tokio::task::spawn_blocking(move || {
-                render::card_image(&link, &data, &avatars).map(|png| Card {
+                request.image(&data, &avatars).map(|png| Card {
                     png: png.into(),
                     ttl,
                 })
