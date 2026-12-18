@@ -32,7 +32,8 @@ test('the browser parser shortens URLs without sending them to the Worker', asyn
   assert.deepEqual(calls.map(url => url.pathname.split('/').pop()), ['links_bg.wasm'])
 })
 
-function worker(t, upstream, counts = 'false') {
+function worker(t, upstream, counts = 'false', setup) {
+  const init = setup ? `(${setup})();\n` : ''
   const calls = []
   function handler(req) {
     const url = new URL(req.url)
@@ -48,7 +49,7 @@ function worker(t, upstream, counts = 'false') {
         manifest: {
           mainModule: 'index.js',
           modules: {
-            'index.js': { type: 'esm', contents: readFileSync('build/index.js', 'utf8') },
+            'index.js': { type: 'esm', contents: init + readFileSync('build/index.js', 'utf8') },
             'index_bg.wasm': { type: 'wasm', contents: readFileSync('build/index_bg.wasm') }
           }
         },
@@ -686,6 +687,42 @@ test('the timestamped player still works when YouTube withholds stats', async t 
   assert.ok(html.includes('property="og:title" content="The video"'))
   assert.ok(html.includes('property="og:video:url" content="https://www.youtube.com/embed/jNQXAC9IVRw?start=5"'))
   assert.doesNotMatch(html, /likes|views|discord:component-embed/)
+})
+
+test('YouTube stops reading the watch page at the split player closing tag', async t => {
+  function mockYouTube() {
+    const { promise, resolve } = Promise.withResolvers()
+    globalThis.fetch = async req => {
+      if (new URL(req.url).pathname === '/oembed') {
+        return Response.json({ title: await promise, thumbnail_url: 'https://i.ytimg.com/thumbnail.jpg' })
+      }
+      if (req.url !== 'https://www.youtube.com/watch?v=jNQXAC9IVRw' || req.headers.has('Range')) {
+        resolve('Unexpected watch request')
+        return new Response(null, { status: 400 })
+      }
+      const chunks = [
+        'x'.repeat(900_000) + '</script>var ytInitialPlay',
+        'erResponse = {"videoDetails":{"videoId":"jNQXAC9IVRw","viewCount":321,',
+        '"shortDescription":"Watch this"},"microformat":{"playerMicroformatRenderer":{"likeCount":"14"}}};</sc',
+        'RiPt>'
+      ]
+      return new Response(new ReadableStream({
+        pull(controller) {
+          if (chunks.length) return controller.enqueue(new TextEncoder().encode(chunks.shift()))
+          resolve('Read past the player')
+          controller.enqueue(new Uint8Array(2 ** 20))
+          controller.close()
+        },
+        cancel() { resolve('Cancelled') }
+      }, { highWaterMark: 0 }))
+    }
+  }
+  const request = worker(t, () => assert.fail(), 'false', mockYouTube)
+  const response = await request('/jNQXAC9IVRw')
+  assert.equal(response.status, 200)
+  const html = await response.text()
+  assert.ok(html.includes('property="og:title" content="Cancelled · 321 views · 14 likes"'))
+  assert.match(html, /Watch this/)
 })
 
 test('Discord and Slack share one YouTube lookup and get separate timestamped players', async t => {
