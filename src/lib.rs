@@ -91,6 +91,9 @@ pub fn preview_ttl(post: &link::Post, preview: Option<&providers::Preview>) -> u
     if preview.fallback {
         return 60;
     }
+    if preview.research.is_some() {
+        return 1800;
+    }
     if preview
         .github
         .as_deref()

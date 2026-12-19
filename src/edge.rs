@@ -284,6 +284,9 @@ mod runtime {
             image_client: Option<&Client>,
         ) -> Option<Preview> {
             let key = match post {
+                Post::Research(..) | Post::HuggingFace(crate::link::Hub::Paper, _) => {
+                    format!("{origin}/research-v1/{:016x}", digest(post))
+                }
                 Post::GitHub(crate::link::GitHub::Repository, _) => {
                     format!("{origin}/repository-v3/{:016x}", digest(post))
                 }

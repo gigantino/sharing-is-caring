@@ -1,6 +1,6 @@
 # Sharing is Caring
 
-> Turn a public X, Instagram, YouTube, Bluesky, Reddit, SoundCloud, GitHub, Hugging Face, Claude or ChatGPT URL into a short link with a preview for Discord, Slack or Telegram. People who click the link go to the original post.
+> Turn a public paper, archive item or post on X, Instagram, YouTube, Bluesky, Reddit, SoundCloud, GitHub, Hugging Face, Claude or ChatGPT into a short link with a preview for Discord, Slack or Telegram. People who click the link go to the original site.
 
 In a browser with WebMCP, call `create_share_link` with `{"url":"https://x.com/jack/status/20"}`. The result contains the complete link in `url`. This leaves the clipboard unchanged.
 
@@ -16,9 +16,13 @@ For GitHub, keep line ranges and comment anchors in the input. The API converts 
 
 For Hugging Face, send the public Hub URL, such as `https://huggingface.co/Qwen/Qwen4-35B-A3B`. Keep the `/datasets/`, `/spaces/` or `/papers/` path when present. File and row links preview the repository and open the selection. Repository previews stay in the original language.
 
+For [papers and archive items](/index.md#papers-and-archive-items), send a public arXiv, alphaXiv, PubMed, PubMed Central, doi.org, bioRxiv, medRxiv, OpenReview or Internet Archive details URL. Keep the version, PDF page or section. For example, `https://www.alphaxiv.org/abs/2601.22040` becomes `https://sharing.sh/alpha/2601.22040`.
+
+To read a record, send the share path as plain text to `POST https://sharing.sh/preview`. Use `research.abstract`, `research.authors` and `research.citation` for the full available text, author list and plain-text citation. The Discord card may show an excerpt. An Internet Archive description appears in `research.abstract`. Some records omit fields. HTTP 404 means no preview is available and the share link still works.
+
 For an app, use the public Claude Artifact or the homepage of the published ChatGPT Site on `name.account.chatgpt.site`. Shared ChatGPT conversations and Canvas links open the original, but may show a generic preview when hosted on Cloudflare. If the server can read a public chat, the preview can include the first answer. Do not send private chat or editor links.
 
-Only request a translation when the user asks for one. Choose one or two [language codes](/languages.txt) in display order. In WebMCP pass `"languages":["sv","es"]`. For HTTP, send `/sv,es/https://x.com/jack/status/20` to get `/sv,es/x/jack/20`. Google Translate receives the public caption, answer excerpt or YouTube title when a chat requests a translated preview. If translation is unavailable the original appears.
+Only request a translation when the user asks for one. Choose one or two [language codes](/languages.txt) in display order. In WebMCP pass `"languages":["sv","es"]`. For HTTP, send `/sv,es/https://x.com/jack/status/20` to get `/sv,es/x/jack/20`. Google Translate receives the public caption, abstract, description, answer excerpt or title when a translated preview needs it. Long translations may cover only an excerpt. If translation is unavailable the original appears.
 
 HTTP 400 means the link is missing or unsupported. HTTP 413 means the body exceeds 4,096 bytes. A valid path does not guarantee that the post is public or still available.
 

@@ -128,6 +128,20 @@ fn next_tag<'a>(input: &mut &'a str, keep: fn(&str, &str) -> bool) -> Option<Tag
     })
 }
 
+pub(super) fn explainer(mut input: &str) -> Option<String> {
+    if !input.contains("<video ") {
+        return None;
+    }
+    while let Some(tag) = next_tag(&mut input, |name, key| {
+        name == "video" && matches!(key, "src" | "aria-label")
+    }) {
+        if tag.name == "video" && tag.attr("aria-label") == Some("Video explainer") {
+            return tag.attr("src").map(String::from);
+        }
+    }
+    None
+}
+
 pub(super) fn find_href<T>(mut input: &str, find: impl Fn(&str) -> Option<T>) -> Option<T> {
     while let Some(tag) = next_tag(&mut input, |name, key| {
         name.eq_ignore_ascii_case("a") && key.eq_ignore_ascii_case("href")

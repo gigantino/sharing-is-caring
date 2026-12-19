@@ -160,10 +160,14 @@ pub(super) fn page(
         })
         .collect::<Vec<_>>()
         .join(" · ");
-    let text = introduction(
-        &post.text,
-        if crawler == Crawler::Slack { 620 } else { 400 },
-    );
+    let text = if hub == Hub::Paper {
+        &post.text
+    } else {
+        &introduction(
+            &post.text,
+            if crawler == Crawler::Slack { 620 } else { 400 },
+        )
+    };
     let summary = [facts.as_str(), stats.as_str()]
         .into_iter()
         .filter(|s| !s.is_empty())
@@ -203,10 +207,21 @@ pub(super) fn page(
                     parts.push(display(markdown(&summary)));
                 }
             }
+            let footer = display(actions(link, hub, key, details));
             if !text.is_empty() {
-                parts.push(display(markdown(&text)));
+                let body = if hub == Hub::Paper {
+                    let mut frame = parts.clone();
+                    frame.extend([display(String::new()), footer.clone()]);
+                    let budget = MAX_BYTES.saturating_sub(container(frame, accent).len());
+                    super::research::abstract_text(text, budget)
+                } else {
+                    markdown(text)
+                };
+                if !body.is_empty() {
+                    parts.push(display(body));
+                }
             }
-            parts.push(display(actions(link, hub, key, details)));
+            parts.push(footer);
             container(parts, accent)
         })
         .filter(|s| s.len() <= MAX_BYTES);

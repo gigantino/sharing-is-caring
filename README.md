@@ -1,6 +1,6 @@
 # <img src="assets/icon.svg" width="42" alt=""> Sharing is Caring
 
-Paste a public post, video, GitHub link or Hugging Face URL into [sharing.sh](https://sharing.sh/). Copy the short link into Discord, Slack or Telegram to preview the post. Clicking it opens the original.
+Paste a public post, paper, video, GitHub link or Hugging Face URL into [sharing.sh](https://sharing.sh/). Copy the short link into Discord, Slack or Telegram to preview it. Clicking it opens the original.
 
 Use **Discord preview** to check the card before sending it. **Copy link** and **Share** prepare the preview in the background. Each action sends the clean public path to sharing.sh. Pasting alone keeps the URL in the browser on sharing.sh.
 
@@ -20,6 +20,9 @@ The shortener runs in your browser. It strips tracking parameters like `si`, `s`
 | `https://soundcloud.com/forss/flickermood` | [sharing.sh/sc/forss/flickermood](https://sharing.sh/sc/forss/flickermood) |
 | `https://github.com/anomalyco/thorn/blob/dev/cli/ui.blood#L21-L23` | [sharing.sh/gh/anomalyco/thorn/b/dev/cli/ui.blood?L21-L23](https://sharing.sh/gh/anomalyco/thorn/b/dev/cli/ui.blood?L21-L23) |
 | `https://huggingface.co/Qwen/Qwen4-35B-A3B` | [sharing.sh/hf/Qwen/Qwen4-35B-A3B](https://sharing.sh/hf/Qwen/Qwen4-35B-A3B) |
+| `https://www.alphaxiv.org/abs/2601.22040` | [sharing.sh/alpha/2601.22040](https://sharing.sh/alpha/2601.22040) |
+
+For [papers and archive items](assets/index.md#papers-and-archive-items), open **Discord preview** and choose **Full record** to read the full abstract or description and see all authors listed by the source. Use **Copy citation** for a plain-text reference. The card fits as much of the abstract as it can alongside publication details and links to the PDF, code or full text. When alphaXiv provides a video overview, Discord can play it inline.
 
 Share public SoundCloud tracks and playlists only. For `on.soundcloud.com` and Reddit `/r/.../s/...` app links, the server follows one redirect to find the original.
 

@@ -5,7 +5,7 @@ const { test } = require('node:test')
 const { Miniflare } = require('miniflare')
 
 const origin = 'https://sharing.sh'
-const parserPath = '/pkg/links_bg.wasm?v=2'
+const parserPath = '/pkg/links_bg.wasm?v=3'
 
 async function browserParser(t) {
   const calls = []
@@ -1677,7 +1677,7 @@ test('the README and API examples shorten and redirect without provider requests
   for (const [, input, path] of readme.matchAll(/^\| `(https:\/\/[^`]+)` \| \[.*?\]\(https:\/\/sharing\.sh(\/[^)]+)\)/gm)) {
     examples.push([input, path])
   }
-  assert.equal(examples.length, 17)
+  assert.equal(examples.length, 27)
   for (const [body, path] of examples) {
     const response = await request('/link', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body })
     assert.equal(response.status, 200)
@@ -2922,7 +2922,7 @@ test('Hub dataset, Space, paper and discussion cards keep their own facts, links
     '/api/spaces/lab/test': { private: false, id: 'lab/test', sdk: 'gradio', visibility: 'public',
       cardData: { title: 'Try me', short_description: 'Draw a flower </script>.' }, runtime: { stage: 'SLEEPING', errorMessage: 'debug output' } },
     '/api/papers/1706.03762': { title: 'Attention Is All You Need', id: '1706.03762', authors: [{ name: 'Author' }, { name: 'Hidden', hidden: true }],
-      publishedAt: '2017-06-12', summary: 'A new approach to machine translation outperforms previous methods on two well-known evaluation tasks. The score was 28.4 on the first task. ' + 'More details '.repeat(50), upvotes: 257 },
+      publishedAt: '2017-06-12', summary: 'The score was 28.4 on the first task. ' + 'More details '.repeat(90) + 'Final finding.', upvotes: 257 },
     '/api/models/lab/test/discussions/5': { title: 'Better examples', num: 5, status: 'open', repo: { name: 'lab/test' },
       author: { name: 'Alex' }, events: [{ type: 'comment', data: { hidden: true, latest: { raw: 'hidden body' } } }] }
   }
@@ -2943,7 +2943,7 @@ test('Hub dataset, Space, paper and discussion cards keep their own facts, links
     assert.match(JSON.stringify(parts), body)
     assert.doesNotMatch(html, /debug output|Hidden|hidden body|See the full description/)
     assert.ok(parts.at(-1).content.startsWith('['))
-    if (path.startsWith('papers/')) assert.ok(parts[1].content.endsWith('28.4 on the first task.'))
+    if (path.startsWith('papers/')) assert.equal(parts[1].content, fixtures['/api/' + path].summary)
     assert.equal(html.split('</script>').length, 2)
     assert.ok(parts.at(-1).content.includes('https://huggingface.co/' + path))
     images.push(await readCard(request, image.media.url))
@@ -2951,6 +2951,24 @@ test('Hub dataset, Space, paper and discussion cards keep their own facts, links
   assert.equal(new Set(images.map(png => png.toString('base64'))).size, images.length)
   assert.deepEqual(request.calls.map(url => url.origin + url.pathname),
     Object.keys(fixtures).map(path => 'https://huggingface.co' + path))
+})
+
+test('Hub papers keep the full abstract in metadata and use the remaining Discord bytes', async t => {
+  const summary = '日本語 "A < B" *results* </script> '.repeat(120) + 'Final finding.'
+  const request = worker(t, () => Response.json({
+    id: '2411.12345', title: 'Paper', summary, upvotes: 42, numTotalModels: 5
+  }))
+  const path = '/hf/papers/2411.12345'
+  const html = await (await request(path)).text()
+  const parts = discord(html)
+  assert.match(card(parts).description, /5 models · 42 upvotes/)
+  assert.ok(parts[1].content.endsWith('…'))
+  assert.ok(Buffer.byteLength(html.match(/<script id="discord:component-embed"[^>]*>(.*?)<\/script>/)[1]) > 2850)
+  assert.match(parts.at(-1).content, /arxiv.org\/pdf\/2411.12345/)
+  assert.equal(html.split('</script>').length, 2)
+  for (const page of [html, await (await request(path, slackbot)).text()]) {
+    assert.match(page, /property="og:description" content="[^"]*Final finding\."/)
+  }
 })
 
 test('Hub aliases follow one move within the same API and inaccessible pages fail closed', async t => {
@@ -3028,4 +3046,352 @@ test('Hub posts embed only public media and blog posts keep their own covers', a
   const blog = await (await request('/hf/blog/example')).text()
   assert.ok(blog.includes('https://huggingface.co/blog/assets/cover.png'))
   assert.ok(blog.includes('A new model'))
+})
+
+test('research cards show the original abstract and the matching alphaXiv overview video', async t => {
+  const title = 'A study of how to retain a complete and unusually long paper title in a research preview'
+  const body = 'Context and observations. '.repeat(49) + 'Final sentence.'
+  const mp4 = 'https://explainers.assets.alphaxiv.org/' + 'a'.repeat(64) + '.mp4'
+  const request = worker(t, url => {
+    const id = url.pathname.split('/').pop()
+    if (url.hostname === 'arxiv.org') {
+      return new Response(`<head><meta name="citation_arxiv_id" content="${id}">
+        <meta name="citation_title" content="${title}">
+        <meta name="citation_author" content="Lee, Ana">
+        <meta name="citation_date" content="2026/01/29">
+        <meta name="citation_abstract" content="${body}"></head>`)
+    }
+    assert.equal(url.hostname, 'www.alphaxiv.org')
+    const video = id === '1706.03762' ? mp4 : mp4.replace('assets.alphaxiv.org', 'assets.alphaxiv.org.example.com')
+    return new Response(`<head><meta property="og:url" content="https://www.alphaxiv.org/abs/${id}">
+      <meta property="og:image" content="https://api.alphaxiv.org/open-graph/v1/paper/${id}.png?v=2">
+      <meta property="og:description" content="Short summary"></head>
+      <video src="${video}" aria-label="Video explainer"></video>`)
+  })
+  await visit(request, '/alpha/overview/1706.03762', 'https://www.alphaxiv.org/overview/1706.03762')
+  await visit(request, '/arxiv/pdf/1706.03762v1?page=8', 'https://arxiv.org/pdf/1706.03762v1#page=8')
+  assert.equal(request.calls.length, 0)
+  const html = await (await request('/alpha/1706.03762')).text()
+  const parts = discord(html)
+  assert.ok(parts[0].content.includes(title))
+  assert.match(parts[0].content, /Ana Lee[\s\S]*29 Jan 2026/)
+  assert.equal(parts.find(p => p.type === 12).items[0].media.url, mp4)
+  assert.ok(parts.some(p => p.content?.includes(body)))
+  assert.match(parts.at(-1).content, /\[PDF\].*\[arXiv\]/)
+  assert.ok(html.includes('property="og:video" content="' + mp4 + '"'))
+  assert.match(html, /property="og:image" content="https:\/\/api\.alphaxiv\.org\//)
+  const { research } = await (await request('/preview', { method: 'POST', body: '/alpha/overview/1706.03762' })).json()
+  assert.equal(research.abstract, body)
+  assert.equal(research.source, 'https://www.alphaxiv.org/overview/1706.03762')
+  assert.ok(research.citation.includes(title))
+  assert.equal(request.calls.length, 2)
+  const still = await (await request('/arxiv/2601.22040')).text()
+  assert.doesNotMatch(still, /example\.com|og:video|Short summary/)
+  assert.match(discord(still).find(p => p.type === 12).items[0].media.url, /2601\.22040\.png/)
+  const slack = await (await request('/arxiv/2601.22040', slackbot)).text()
+  assert.ok(slack.includes(title) && slack.includes(body))
+})
+
+test('long PubMed abstracts use the available Discord space and remain complete in the builder and metadata', async t => {
+  const long = '先行研究と結果. '.repeat(280) + 'Final section.'
+  const request = worker(t, url => {
+    assert.equal(url.hostname, 'www.ebi.ac.uk')
+    assert.match(url.searchParams.get('query'), /37063989|PMC10090872/)
+    return Response.json({ resultList: { result: [{
+      id: '37063989', pmid: '37063989', pmcid: 'PMC10090872', source: 'MED',
+      title: 'What did we learn?', authorList: { author: [{ firstName: 'Alex', lastName: 'Lee' }] },
+      journalTitle: 'Example Research', pubYear: '2021', citedByCount: 34, hasPDF: 'Y', doi: '10.1234/abc',
+      abstractText: '<h4>Aim</h4>Read &lt;carefully&gt;.<h4>Results</h4>' + long
+    }] } })
+  })
+  for (const [path, url] of [['/pubmed/37063989', 'https://pubmed.ncbi.nlm.nih.gov/37063989/'], ['/pmc/PMC10090872', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC10090872/']]) {
+    const html = await (await request(path)).text()
+    const parts = discord(html)
+    assert.match(parts[0].content, /Alex Lee[\s\S]*Example Research[\s\S]*34 citations/)
+    assert.ok(parts[1].content.includes('Results: 先行研究'))
+    assert.ok(Buffer.byteLength(parts[1].content) > 2000)
+    assert.ok(parts[1].content.endsWith('… [Full abstract](' + url + ')'))
+    assert.match(parts.at(-1).content, /\[PDF\].*\[DOI\]/)
+    assert.ok(html.includes(long))
+    const { research } = await (await request('/preview', { method: 'POST', body: path })).json()
+    assert.equal(research.abstract, 'Aim: Read <carefully>.\nResults: ' + long)
+    assert.match(research.citation, /Alex Lee\. What did we learn\? Example Research\. 2021\. https:\/\/doi.org\/10.1234\/abc/)
+  }
+})
+
+test('PubMed combines matching NCBI records during Europe PMC outages', async t => {
+  const request = worker(t, url => {
+    if (url.hostname === 'www.ebi.ac.uk') return new Response('', { status: 503 })
+    if (url.hostname === 'eutils.ncbi.nlm.nih.gov') return Response.json({ result: { 42: {
+      uid: '42', title: 'Paper', authors: [{ name: 'Author TL' }], fulljournalname: 'Journal',
+      pubtype: ['Systematic Review'], articleids: [{ idtype: 'doi', value: '10.1098/rsos.221550' }]
+    } } })
+    assert.equal(url.hostname, 'www.ncbi.nlm.nih.gov')
+    return Response.json([{ source: 'PubMed', documents: [{ id: '42', passages: [
+      { infons: { type: 'title' }, text: 'Paper' }, { infons: { type: 'abstract' }, text: 'All the findings.' }
+    ] }] }])
+  })
+  const parts = discord(await (await request('/pubmed/42')).text())
+  assert.match(parts[0].content, /Author TL[\s\S]*Systematic Review[\s\S]*Journal/)
+  assert.match(parts[1].content, /All the findings/)
+  assert.match(parts[2].content, /doi\.org\/10.1098/)
+})
+
+test('DOI records preserve JATS abstracts and use only matching data for missing fields', async t => {
+  const request = worker(t, url => {
+    if (url.hostname === 'api.crossref.org') {
+      const doi = url.pathname.slice('/works/'.length)
+      return Response.json({ message: {
+        DOI: doi, title: ['Example'], 'container-title': ['Journal'], issued: { 'date-parts': [[2023, 4]] },
+        author: [{ given: 'T', family: 'Lee' }], 'is-referenced-by-count': 2, 'reference-count': 23,
+        abstract: doi.endsWith('full') ? '<jats:p>Here is <jats:italic>everything</jats:italic>.</jats:p>' : ''
+      } })
+    }
+    assert.equal(url.hostname, 'www.ebi.ac.uk')
+    return Response.json({ resultList: { result: [{ title: 'Example', doi: '10.1234/other', abstractText: 'Wrong body.' }] } })
+  })
+  const parts = discord(await (await request('/doi/10.1234/full')).text())
+  assert.match(parts[0].content, /T Lee[\s\S]*Apr 2023[\s\S]*2 citations · 23 references/)
+  assert.match(parts[1].content, /Here is everything\./)
+  assert.equal(request.calls.length, 1)
+  assert.doesNotMatch(await (await request('/doi/10.1234/missing')).text(), /Wrong body/)
+})
+
+test('DataCite software and versioned preprints retain the requested edition', async t => {
+  const request = worker(t, url => {
+    if (url.hostname === 'api.crossref.org') return new Response('', { status: 404 })
+    if (url.hostname === 'api.datacite.org') return Response.json({ data: { attributes: {
+      doi: '10.5281/zenodo.3727209', titles: [{title: 'Project'}], publisher: 'Zenodo',
+      types: { resourceTypeGeneral: 'Software' }, descriptions: [{ descriptionType: 'Abstract', description: 'Release notes.' }], version: '2.1'
+    } } })
+    assert.equal(url.hostname, 'api.biorxiv.org')
+    const server = url.pathname.split('/')[2]
+    return Response.json({ collection: ['1','2'].map(version => ({
+      server, doi: '10.1101/2019.12.19.881896', version, title: 'Edition ' + version,
+      authors: 'Jim; Jane', abstract: 'Results ' + version, published: '10.1234/published'
+    })) })
+  })
+  const software = discord(await (await request('/doi/10.5281/zenodo.3727209')).text())
+  assert.match(software[0].content, /Software[\s\S]*Zenodo[\s\S]*Version 2.1/)
+  assert.match(software[1].content, /Release notes/)
+  for (const server of ['biorxiv','medrxiv']) {
+    const path = '/' + server + '/10.1101/2019.12.19.881896'
+    const html = await (await request(path + 'v1.full.pdf')).text()
+    assert.match(discord(html)[1].content, /Results 1/)
+    assert.match(html, /Published version/)
+    assert.doesNotMatch(html, /Edition 2/)
+    assert.match(discord(await (await request(path)).text())[1].content, /Results 2/)
+  }
+})
+
+test('Internet Archive links offer only available formats and public OpenReview notes keep the abstract', async t => {
+  const request = worker(t, url => {
+    if (url.hostname === 'archive.org') {
+      const identifier = url.pathname.split('/').pop()
+      return Response.json({ metadata: {
+        identifier, title: 'Book', creator: ['Alice', 'Bob'], imagecount: '201', description: ['One', 'Two'],
+        'access-restricted-item': identifier === 'limited' ? 'true' : 'false'
+      }, files: [
+        { name: 'book.pdf', format: 'Text PDF' }, { name: 'private.epub', format: 'EPUB', private: 'true' },
+        { name: '../elsewhere', format: 'DjVuTXT' }
+      ] })
+    }
+    const id = url.searchParams.get('id')
+    if (url.hostname === 'api2.openreview.net' && id === 'legacy') return Response.json({ notes: [] })
+    const content = { title: 'Review', authors: ['Ana'], abstract: 'Paper body.', pdf: '/pdf?id=' + id }
+    return Response.json({ notes: [{ id, readers: [id === 'unavailable' ? 'private' : 'everyone'],
+      content: id === 'legacy' ? content : Object.fromEntries(Object.entries(content).map(([k, value]) => [k, {value}]))
+    }] })
+  })
+  const parts = discord(await (await request('/archive/book')).text())
+  assert.match(parts[0].content, /Alice, Bob[\s\S]*201 scans/)
+  assert.equal(parts[1].content, 'One\n\nTwo')
+  assert.equal(parts.at(-1).content, '[PDF](https://archive.org/download/book/book.pdf)')
+  assert.doesNotMatch(await (await request('/archive/limited')).text(), /download\//)
+  for (const id of ['legacy', 'example']) {
+    assert.match(discord(await (await request('/openreview/' + id)).text())[1].content, /Paper body/)
+  }
+  const unavailable = await request('/openreview/unavailable')
+  assert.equal(unavailable.status, 307)
+  assert.equal(unavailable.headers.get('Location'), 'https://openreview.net/forum?id=unavailable')
+})
+
+test('research cards give both translations and the original abstract space in Discord', async t => {
+  const abstract = 'English source text. '.repeat(84).trim()
+  const request = worker(t, url => {
+    if (url.hostname === 'translate.googleapis.com') {
+      assert.equal(url.searchParams.get('q'), abstract)
+      return Response.json([[[url.searchParams.get('tl') === 'sv' ? 'Svenska ord. '.repeat(150) : 'Otro idioma. '.repeat(150)]]])
+    }
+    assert.equal(url.hostname, 'api.crossref.org')
+    return Response.json({message: {DOI: '10.1234/long', title: ['Test'], abstract}})
+  })
+  const html = await (await request('/sv,es/doi/10.1234/long')).text()
+  assert.match(discord(html)[1].content, /Svenska ord[\s\S]*Otro idioma[\s\S]*Original\nEnglish source text[\s\S]*Full abstract/)
+  assert.ok(html.includes(abstract))
+})
+
+test('pinned papers never borrow an unversioned abstract from alphaXiv', async t => {
+  const request = worker(t, url => {
+    if (url.hostname === 'arxiv.org') return new Response('', { status: 503 })
+    return new Response(`<head>
+      <meta name="citation_arxiv_id" content="1706.03762">
+      <meta name="citation_pdf_url" content="https://pdfs.assets.alphaxiv.org/1706.03762v1.pdf">
+      <meta name="citation_title" content="Early title">
+      <script type="application/ld+json">{"@type":"ScholarlyArticle","citation":{"identifier":"1706.03762"},"abstract":"Later results"}</script></head>`)
+  })
+  const response = await request('/alpha/1706.03762v1')
+  assert.equal(response.status, 307)
+  assert.equal(response.headers.get('Location'), 'https://www.alphaxiv.org/abs/1706.03762v1')
+  assert.equal((await request('/alpha/1706.03762')).status, 200)
+})
+
+test('citations identify the selected revision even with a published DOI', async t => {
+  const request = worker(t, url => {
+    if (url.hostname === 'www.alphaxiv.org') return new Response('', {status: 404})
+    if (url.hostname === 'arxiv.org') return new Response(`<head>
+      <meta name="citation_arxiv_id" content="1706.03762v1">
+      <meta name="citation_title" content="Example">
+      <meta name="citation_doi" content="10.1234/other">
+      <meta name="citation_abstract" content="First edition"></head>`)
+    return Response.json({ collection: ['1', '2'].map(version => ({
+      server: 'medrxiv', doi: '10.1101/2020.09.09.20191205', version, title: 'Paper', abstract: 'Edition ' + version
+    })) })
+  })
+  for (const [path, url] of [
+    ['/arxiv/pdf/1706.03762v1?page=8', 'https://arxiv.org/abs/1706.03762v1'],
+    ['/medrxiv/10.1101/2020.09.09.20191205v1.full', 'https://www.medrxiv.org/content/10.1101/2020.09.09.20191205v1'],
+    ['/medrxiv/10.1101/2020.09.09.20191205v2', 'https://www.medrxiv.org/content/10.1101/2020.09.09.20191205v2']
+  ]) {
+    const { research } = await (await request('/preview', { method: 'POST', body: path })).json()
+    assert.ok(research.citation.endsWith(url), research.citation)
+    assert.ok(research.resources.some(([label]) => label === 'DOI'))
+  }
+})
+
+test('an original language request keeps a long abstract intact', async t => {
+  const abstract = 'Each observation. '.repeat(124) + 'Final sentence.'
+  const request = worker(t, url => {
+    if (url.hostname === 'translate.googleapis.com') return Response.json([[], null, 'en'])
+    return Response.json({message: {DOI: '10.1234/paper', title: ['Test'], abstract}})
+  })
+  const html = await (await request('/en/doi/10.1234/paper')).text()
+  assert.equal(discord(html)[1].content, '**Abstract**\n' + abstract)
+  assert.equal(request.calls.length, 2)
+})
+
+test('DOI enrichment keeps publication notices alongside the matching abstract', async t => {
+  const notices = ['Retracted Publication', 'Retraction of Publication', 'Expression of Concern', 'Published Erratum']
+  const request = worker(t, url => {
+    if (url.hostname === 'api.crossref.org') return Response.json({message: {
+      DOI: url.pathname.slice('/works/'.length), title: ['Paper'], type: 'journal-article'
+    }})
+    const doi = url.searchParams.get('query').split('"')[1]
+    return Response.json({resultList: {result: [{
+      doi, title: 'Paper', abstractText: 'Summary.', pubTypeList: {pubType: ['Journal Article', notices[doi.at(-1)]]}
+    }]}})
+  })
+  for (const [index, notice] of notices.entries()) {
+    const path = '/doi/10.1234/notice' + index
+    const {research} = await (await request('/preview', {method: 'POST', body: path})).json()
+    assert.equal(research.abstract, 'Summary.')
+    assert.equal(research.publication_type, notice)
+    assert.ok(research.citation.includes('[' + notice + ']'))
+    assert.ok(discord(await (await request(path)).text())[0].content.includes(notice))
+  }
+})
+
+test('pinned papers use only version-specific titles and authors', async t => {
+  const request = worker(t, url => url.hostname === 'arxiv.org'
+    ? new Response(`<head><meta property="og:url" content="https://arxiv.org/abs/1706.03762v1">
+      <meta property="og:title" content="Early title"><meta property="og:description" content="First edition"></head>`)
+    : new Response(`<head><meta name="citation_arxiv_id" content="1706.03762">
+      <meta name="citation_pdf_url" content="https://pdfs.assets.alphaxiv.org/1706.03762v1.pdf">
+      <script type="application/ld+json">{"@type":"ScholarlyArticle","citation":{"identifier":"1706.03762"},
+      "headline":"Later title","author":[{"name":"New author"}]}</script></head>`))
+  const {research} = await (await request('/preview', {method: 'POST', body: '/alpha/1706.03762v1'})).json()
+  assert.equal(research.title, 'Early title')
+  assert.deepEqual(research.authors, [])
+  assert.doesNotMatch(research.citation, /New author|Later title/)
+})
+
+test('the full record and citation retain retraction notices', async t => {
+  const request = worker(t, () => Response.json({resultList: {result: [{
+    source: 'PMC', pmcid: 'PMC7', title: 'Test paper', abstractText: 'Summary.',
+    pubTypeList: {pubType: ['Journal Article', 'Retracted Publication']}
+  }]}}))
+  const {research} = await (await request('/preview', {method: 'POST', body: '/pmc/PMC7'})).json()
+  assert.equal(research.kind, 'PubMed Central')
+  assert.equal(research.publication_type, 'Retracted Publication')
+  assert.match(research.citation, /Retracted Publication/)
+})
+
+test('abstract lookups retry failed requests but cache confirmed empty results', async t => {
+  const request = worker(t, url => {
+    if (url.hostname === 'api.crossref.org') return Response.json({message: {DOI: '10.1234/empty', title: ['No abstract yet']}})
+    if (url.hostname === 'www.ebi.ac.uk' && url.searchParams.get('query').startsWith('EXT_ID')) {
+      return Response.json({resultList: {result: [{id: '42', pmid: '42', source: 'MED', title: 'No abstract yet'}]}})
+    }
+    if (url.hostname === 'www.ebi.ac.uk' && url.searchParams.get('query') === 'PMCID:PMC7') {
+      return Response.json({resultList: {result: [{pmcid: 'PMC7', title: 'No abstract available'}]}})
+    }
+    if (url.pathname.endsWith('/PMC7/unicode')) return new Response(
+      '[Error] : No result can be found. <BR><HR><B> - https://www.ncbi.nlm.nih.gov/research/bionlp/RESTful/',
+      {headers: {'Content-Type': 'text/html'}}
+    )
+    return new Response('', {status: 503})
+  }, () => {
+    const open = caches.open.bind(caches)
+    caches.open = async name => {
+      const cache = await open(name)
+      const put = cache.put.bind(cache)
+      cache.put = (key, response) => response.headers.get('cache-control') === 'public, max-age=60'
+        ? Promise.resolve()
+        : put(key, response)
+      return cache
+    }
+  })
+  for (const path of ['/doi/10.1234/empty', '/pubmed/42']) {
+    const before = request.calls.length
+    for (let n = 0; n < 2; n++) assert.match((await (await request(path)).text()), /No abstract yet/)
+    assert.equal(request.calls.length - before, 4)
+  }
+  const before = request.calls.length
+  for (let n = 0; n < 2; n++) assert.match(await (await request('/pmc/PMC7')).text(), /No abstract available/)
+  assert.equal(request.calls.length - before, 2)
+})
+
+test('BioC alone retains the PMC front matter and orders numbered authors', async t => {
+  const request = worker(t, url => {
+    if (url.hostname !== 'www.ncbi.nlm.nih.gov') return new Response('', {status: 503})
+    return Response.json([{source: 'PMC', documents: [{id: '7', passages: [
+      {infons: {type: 'front', 'article-id_pmc': '7', 'article-id_pmid': '42', 'article-id_doi': '10.1234/abc',
+        year: '2021', name_10: 'surname:Lee;given-names:Alex', name_2: 'surname:Han;given-names:Pat'}, text: 'Example'},
+      {infons: {type: 'abstract'}, text: 'The result.'}
+    ]}]}])
+  })
+  const {research} = await (await request('/preview', {method: 'POST', body: '/pmc/PMC7'})).json()
+  assert.deepEqual(research.authors, ['Pat Han', 'Alex Lee'])
+  assert.equal(research.date, '2021')
+  assert.ok(research.citation.endsWith('https://doi.org/10.1234/abc'))
+  assert.deepEqual(research.resources[0], ['PubMed', 'https://pubmed.ncbi.nlm.nih.gov/42/'])
+})
+
+test('research cards link the source for bracketed titles and keep structured JATS headings', async t => {
+  const request = worker(t, () => Response.json({message: {
+    DOI: '10.1234/structured', title: ['[Observations A_B].'],
+    abstract: '<jats:title>Abstract:</jats:title><jats:sec><jats:title>Background</jats:title><jats:p>Here.</jats:p></jats:sec>' +
+      '<jats:sec><jats:title>Methods</jats:title><jats:p>Measure <jats:italic>x</jats:italic>.</jats:p></jats:sec>'
+  }}))
+  const parts = discord(await (await request('/doi/10.1234/structured')).text())
+  assert.ok(parts[0].content.startsWith('## \\[Observations A\\_B\\].\n-# [DOI](https://doi.org/10.1234/structured)'))
+  assert.equal(parts[1].content, '**Abstract**\nBackground: Here.\nMethods: Measure x.')
+})
+
+test('citations refer to the record and clicks keep the selected page', async t => {
+  const request = worker(t, () => Response.json({metadata: {identifier: 'book', title: 'Book'}}))
+  const path = '/archive/book/page/n3/mode/2up'
+  const {research} = await (await request('/preview', {method: 'POST', body: path})).json()
+  assert.equal(research.source, 'https://archive.org/details/book/page/n3/mode/2up')
+  assert.ok(research.citation.endsWith('https://archive.org/details/book'))
 })

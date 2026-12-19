@@ -148,7 +148,7 @@ impl App {
             .get_with(post.clone(), async {
                 let _slot = self.slots.try_acquire().ok()?;
                 let result = timeout(
-                    Duration::from_secs(4),
+                    Duration::from_millis(providers::lookup_timeout_ms(post)),
                     providers::fetch(&self.client, post, &self.x),
                 )
                 .await

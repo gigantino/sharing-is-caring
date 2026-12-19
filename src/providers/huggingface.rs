@@ -62,7 +62,11 @@ impl Details {
     fn preview(self, title: &str, text: &str) -> Option<Preview> {
         (!title.trim().is_empty()).then(|| Preview {
             title: excerpt(title, 320, 1),
-            text: excerpt(text, 800, 8),
+            text: if matches!(self.kind, Kind::Paper) {
+                text.replace('\n', " ")
+            } else {
+                excerpt(text, 800, 8)
+            },
             hub: Some(Box::new(self)),
             ..Preview::default()
         })
@@ -251,10 +255,7 @@ fn paper(data: &Value) -> Option<Preview> {
     card.number("Models", &data["numTotalModels"]);
     card.number("Spaces", &data["numTotalSpaces"]);
     card.number("Upvotes", &data["upvotes"]);
-    card.preview(
-        string(&data["title"]),
-        &string(&data["summary"]).replace('\n', " "),
-    )
+    card.preview(string(&data["title"]), string(&data["summary"]))
 }
 
 fn collection(data: &Value) -> Option<Preview> {

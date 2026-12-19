@@ -2,10 +2,12 @@ pub mod github;
 #[cfg(test)]
 mod github_tests;
 mod huggingface;
+mod research;
 mod shared;
 pub use github::{GitHub, Lines};
 pub use huggingface::Hub;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
+pub use research::{Research, doi_path};
 pub use shared::Share;
 
 pub const LINK_LIMIT: usize = 4096;
@@ -36,6 +38,7 @@ pub enum Post {
     HuggingFace(Hub, String),
     SoundCloud(String),
     Reddit(String),
+    Research(Research, String),
 }
 
 impl Post {
@@ -49,6 +52,7 @@ impl Post {
             | Self::X(_)
             | Self::Instagram(_)
             | Self::Reddit(_)
+            | Self::Research(..)
             | Self::SoundCloud(_)
             | Self::YouTube(_)
             | Self::Bluesky { .. } => true,
@@ -65,6 +69,7 @@ impl Post {
             Self::YouTube(_) => "YouTube",
             Self::Reddit(_) => "Reddit",
             Self::SoundCloud(_) => "SoundCloud",
+            Self::Research(site, _) => site.site(),
             Self::Bluesky { .. } => "Bluesky",
         }
     }
@@ -258,6 +263,9 @@ impl Link {
             ["p" | "reel" | "reels" | "tv", _] | [_, "p" | "reel" | "reels" | "tv", _] => {
                 Self::instagram(segments, params)
             }
+            ["abs" | "html" | "pdf", _, ..] => research::short("arxiv", segments, params, fragment),
+            ["overview", _, ..] => research::short("alpha", segments, params, fragment),
+            [alias, tail @ ..] => research::short(alias, tail, params, fragment),
             _ => None,
         }
     }
@@ -328,7 +336,7 @@ impl Link {
                 ["canvas", "shared", id] => Share::Canvas.link(id),
                 _ => None,
             },
-            _ => None,
+            _ => research::platform(host, path, params, fragment),
         }
     }
 

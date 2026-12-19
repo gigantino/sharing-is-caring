@@ -3,6 +3,7 @@ mod html;
 pub(crate) mod http;
 pub mod huggingface;
 mod instagram;
+pub mod research;
 mod shared;
 pub mod soundcloud;
 pub mod translation;
@@ -16,6 +17,15 @@ use http::{Client, get};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use url::Url;
+
+pub fn lookup_timeout_ms(post: &Post) -> u64 {
+    match post {
+        Post::Research(crate::link::Research::Archive, _) => 6500,
+        #[cfg(target_arch = "wasm32")]
+        Post::X(_) => 6500,
+        _ => 4000,
+    }
+}
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Preview {
@@ -45,6 +55,8 @@ pub struct Preview {
     pub github: Option<Box<github::Details>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hub: Option<Box<huggingface::Details>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub research: Option<Box<research::Details>>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -219,6 +231,7 @@ pub async fn resolve(client: &Client, short: &Short) -> std::result::Result<Link
 
 pub async fn fetch(client: &Client, post: &Post, x: &X) -> Result<Preview> {
     let preview = match post {
+        Post::Research(kind, id) => return research::fetch(client, *kind, id).await,
         Post::HuggingFace(kind, path) => return huggingface::fetch(client, *kind, path).await,
         Post::GitHub(kind, path) => return github::fetch(client, *kind, path).await,
         Post::Shared(kind, id) => return shared::fetch(client, *kind, id).await,
