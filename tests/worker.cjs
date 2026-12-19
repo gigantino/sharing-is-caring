@@ -372,13 +372,49 @@ test('SoundCloud shows plays, credits and release facts without losing artwork o
   }
   assert.doesNotMatch(html, /example.com|Buy it|2018|0:30/)
   assert.equal(parts.find(p => p.items).items[0].media.url, 'https://i1.sndcdn.com/cover.jpg')
-  assert.deepEqual((await (await request('/preview', { method: 'POST', body: path })).json()).component.components, parts)
+  const preview = await (await request('/preview', { method: 'POST', body: path })).json()
+  assert.deepEqual(preview.component.components, parts)
+  assert.equal(preview.discord_message, [
+    '**Excision** · 4:10 · Timestamp 1:23 · From Codename X · Dubstep · Explicit',
+    '-# Released 3 Feb 2015 · Test Recordings · Written by J. Abel',
+    '1.4M plays · 32.9K likes · 3.8K reposts · 404 comments',
+    'https://soundcloud.com/excision/robokitty#t=1:23'
+  ].join('\n'))
+  assert.doesNotMatch(html, /discord_message/)
   const slack = await (await request('/sc/excision/robokitty', slackbot)).text()
   assert.match(slack, /Codename X/)
   assert.match(slack, /1.4M plays/)
   assert.doesNotMatch(slack, /From 1:23/)
   assert.match(html, /1,405,540 plays/)
   assert.equal(request.calls.length, 2)
+})
+
+test('a SoundCloud message cannot add mentions, markup or another playable link', async t => {
+  const request = worker(t, url => {
+    if (url.pathname === '/oembed') return Response.json({
+      title: 'Song', author_name: 'DJ **@everyone** <@1234> discord.gg/example'
+    })
+    return new Response('<script>window.__sc_hydration = ' + JSON.stringify([{ hydratable: 'sound', data: {
+      sharing: 'public', permalink_url: url.href, genre: '@here', label_name: 'Label [test]',
+      likes_count: 1
+    }}]) + ';</script>')
+  })
+  const { discord_message: message } = await (await request('/preview', { method: 'POST', body: '/sc/dj/song' })).json()
+  assert.doesNotMatch(message, /@|<|>|discord\.gg|Label \[test\]/)
+  assert.match(message, /1 like\nhttps:\/\/soundcloud\.com\/dj\/song$/)
+})
+
+test('SoundCloud messages drop linked credits without dropping names with slashes', async t => {
+  const request = worker(t, url => {
+    if (url.pathname === '/oembed') return Response.json({ title: 'Song', author_name: 'AC/DC.' })
+    return new Response('<script>window.__sc_hydration = ' + JSON.stringify([{ hydratable: 'sound', data: {
+      sharing: 'public', permalink_url: url.href, genre: 'House', label_name: 'www.example.org',
+      display_date: '2021-08-03T00:00:00Z',
+      publisher_metadata: { album_title: 'example.org/release', writer_composer: 'discord.gg/invite' }
+    }}]) + ';</script>')
+  })
+  const { discord_message } = await (await request('/preview', { method: 'POST', body: '/sc/dj/song' })).json()
+  assert.equal(discord_message, '**AC/DC.** · House\n-# Posted 3 Aug 2021\nhttps://soundcloud.com/dj/song')
 })
 
 test('SoundCloud tracklists link public songs in order, keep original numbering and use the first available cover', async t => {
@@ -409,6 +445,7 @@ test('SoundCloud tracklists link public songs in order, keep original numbering 
   assert.match(text, /Posted 3 Aug 2021/)
   assert.doesNotMatch(html, /Private|hidden|SHHH|Leak|Wrong|plays|comments/)
   assert.equal(parts.find(p => p.items).items[0].media.url, 'https://i1.sndcdn.com/artworks-123-t500x500.jpg')
+  assert.equal((await (await request('/preview', { method: 'POST', body: path })).json()).discord_message, undefined)
   assert.match(await (await request(path, slackbot)).text(), /Night Sky/)
   assert.equal(request.calls.length, 2)
 })

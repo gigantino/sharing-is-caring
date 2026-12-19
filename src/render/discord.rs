@@ -252,6 +252,54 @@ fn label(s: &str) -> bool {
             .all(|c| c.len_utf8() < 4 && (c.is_alphanumeric() || " .-'’/_@".contains(c)))
 }
 
+pub(super) fn track_message(link: &Link, preview: &Preview) -> Option<String> {
+    if !matches!(&link.post, Post::SoundCloud(path) if !path.contains("/sets/")) {
+        return None;
+    }
+    let music = preview.music.as_deref()?;
+    let mut links = linkify::LinkFinder::new();
+    links.url_must_have_scheme(false);
+    let field = |s: &str| {
+        let text = s
+            .replace('@', "＠")
+            .replace(['<', '>'], "")
+            .split(" · ")
+            .filter(|part| {
+                !links.links(part).any(|link| {
+                    let url = link.as_str();
+                    url.contains('/') || url.to_ascii_lowercase().starts_with("www.")
+                })
+            })
+            .collect::<Vec<_>>()
+            .join(" · ");
+        markdown(&text)
+    };
+    let mut heading = Vec::new();
+    if let Some(artist) = &preview.handle {
+        let artist = field(&excerpt(artist, 100, 1));
+        if !artist.is_empty() {
+            heading.push(format!("**{artist}**"));
+        }
+    }
+    if let Some((_, duration)) = music.summary.split_once(" · ") {
+        heading.push(duration.into());
+    }
+    if let Some(start) = link.start_seconds {
+        heading.push(format!("Timestamp {}", crate::link::playback_time(start)));
+    }
+    heading.push(field(&music.facts));
+    heading.retain(|part| !part.is_empty());
+    let mut lines = vec![heading.join(" · ")];
+    let credits = field(&music.credits);
+    if !credits.is_empty() {
+        lines.push(format!("-# {credits}"));
+    }
+    lines.push(counts_line(&link.post, &preview.counts, compact));
+    lines.retain(|line| !line.is_empty());
+    lines.push(link.original.clone());
+    Some(lines.join("\n"))
+}
+
 fn music_footer(details: &Details, stats: &str) -> String {
     let mut footer = stats.to_owned();
     if let Some(profile) = &details.profile {

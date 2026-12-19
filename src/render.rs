@@ -270,7 +270,7 @@ pub fn page(
                 preview.handle.as_ref().unwrap_or(&preview.title).as_str(),
             )
         });
-    document(
+    let page = document(
         link,
         crawler,
         origin,
@@ -285,7 +285,15 @@ pub fn page(
             avatar,
             component,
         },
-    )
+    );
+    if crawler == Crawler::Preview
+        && let Some(message) = discord::track_message(link, preview)
+        && let Ok(mut data) = serde_json::from_str::<serde_json::Value>(&page)
+    {
+        data["discord_message"] = message.into();
+        return data.to_string();
+    }
+    page
 }
 
 struct Metadata<'a> {

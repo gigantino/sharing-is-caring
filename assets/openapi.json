@@ -29,7 +29,14 @@
             "description": "Preview for the link builder.",
             "content": {
               "application/json": {
-                "schema": { "type": "object", "required": ["component"], "properties": { "component": { "type": "object" } } }
+                "schema": {
+                  "type": "object",
+                  "required": ["component"],
+                  "properties": {
+                    "component": { "type": "object" },
+                    "discord_message": { "type": "string", "description": "For SoundCloud tracks, a Discord message with credits, available counts and the original track link for playback." }
+                  }
+                }
               }
             }
           },
