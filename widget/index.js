@@ -1,4 +1,5 @@
 import puppeteer from '@cloudflare/puppeteer'
+import { remotePost } from './script.js'
 
 const widget = 'https://platform.twitter.com/embed/Tweet.html?id='
 const allowedDomains = ['platform.twitter.com', 'cdn.syndication.twimg.com', 'abs.twimg.com']
@@ -28,6 +29,9 @@ export default {
     const id = new URL(request.url).searchParams.get('id')
     if (request.method !== 'GET' || !/^[1-9][0-9]{0,19}$/.test(id) || request.url !== widget + id) {
       return new Response(null, { status: 400 })
+    }
+    if (process.env.NODE_ENV !== 'development' && typeof env.BROWSER?.script === 'function') {
+      return remotePost(env, ctx, id, request.url, allowedDomains)
     }
     const { success } = await env.LAUNCHES.limit({ key: 'widget' })
     if (!success) return new Response(null, { status: 429 })

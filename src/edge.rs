@@ -239,7 +239,7 @@ mod runtime {
                 Post::GitHub(..) => format!("{origin}/github/{:016x}", digest(post)),
                 Post::HuggingFace(..) => format!("{origin}/hf/{:016x}", digest(post)),
                 Post::Shared(kind, id) => format!("{origin}{}", kind.path(id)),
-                Post::X(id) => format!("{origin}/x/{id}?widget=1"),
+                Post::X(id) => format!("{origin}/x/{id}?widget=2"),
                 Post::Reddit(id) => format!("{origin}/rd/{id}"),
                 Post::SoundCloud(path) => format!("{origin}/sc/{path}"),
                 Post::YouTube(id) => format!("{origin}/{id}"),
@@ -268,6 +268,9 @@ mod runtime {
                 && repo.avatar_ids.len() > usize::from(client.remaining())
             {
                 client.release_reservation();
+                return entry;
+            }
+            if matches!(post, Post::X(_)) && entry.as_ref().is_none_or(|p| p.text_fallback) {
                 return entry;
             }
             let ttl = preview_ttl(post, entry.as_ref());

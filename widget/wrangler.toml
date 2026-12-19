@@ -11,3 +11,8 @@ binding = "BROWSER"
 name = "LAUNCHES"
 namespace_id = "2134009075"
 simple = { limit = 10, period = 60 }
+
+[[ratelimits]]
+name = "STATELESS"
+namespace_id = "2134009076"
+simple = { limit = 10, period = 60 }
