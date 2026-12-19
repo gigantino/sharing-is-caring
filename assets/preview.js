@@ -6,12 +6,12 @@ export function preview(path) {
     method: 'POST', body: path, keepalive: true, credentials: 'omit', referrerPolicy: 'no-referrer'
   }).then(async response => {
     if (!response.ok) return
-    const { component } = await response.json()
-    if (component?.type === 17 && component.components?.length) return component
+    const data = await response.json()
+    if (data.component?.type === 17 && data.component.components?.length) return data
   }).catch(() => undefined)
   recent = { path, request, expires: Date.now() + 30000 }
-  request.then(component => {
-    if (!component && recent?.request === request) recent = undefined
+  request.then(data => {
+    if (!data && recent?.request === request) recent = undefined
   })
   return request
 }

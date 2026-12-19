@@ -8,7 +8,7 @@
   <link rel="manifest" href="/app.webmanifest">
   <link rel="modulepreload" href="/share.js?v=8">
   <link rel="modulepreload" href="/shorten.js">
-  <link rel="modulepreload" href="/preview.js">
+  <link rel="modulepreload" href="/preview.js?v=2">
   <title>Sharing is Caring | Link previews for Discord, Slack and Telegram</title>
   <meta name="description" content="Share posts, reels, videos, GitHub links and Hugging Face models with previews in Discord, Slack and Telegram. Each short link opens the original.">
   <link rel="canonical" href="https://sharing.sh/">
@@ -114,6 +114,18 @@
     #sample header button:hover { background: #efedff }
     #sample footer { margin-top: 16px; gap: 8px; justify-content: end }
     #sample .copy { color: white }
+    #format:not([hidden]) { display: flex; padding: 4px; background: #efedff; border-radius: 12px; margin-bottom: 12px }
+    #format label { flex: auto; position: relative; margin: 0; padding: 9px 2px; border-radius: 9px; color: var(--muted); text-align: center; cursor: pointer }
+    #format input { width: auto; margin: 0 4px; accent-color: var(--violet) }
+    #format label:has(input) input { position: absolute; opacity: 0; inset: 0; margin: 0; width: 100%; height: 100%; cursor: pointer }
+    #format label:has(:checked) { color: #4034be; background: white; box-shadow: 0 1px 4px #22224824 }
+    #format label:has(:focus-visible) { outline: 2px solid var(--violet) }
+    #post, #sample.player #content, #sample.player #link-actions { display: none }
+    #sample.player #post { display: block }
+    #post p { margin: 0 0 12px }
+    #post textarea { display: block; width: 100%; field-sizing: content; max-height: 45svh; background: #242429; color: #e4e4e8; font: .94rem/1.5 system-ui, sans-serif; border: 0; border-left: 4px solid #ff5500; border-radius: 9px; padding: 14px; resize: vertical }
+    #post footer { align-items: center; flex-wrap: wrap }
+    #post [role=status] { font-size: .9rem; color: var(--muted) }
     #content { border-radius: 9px; color: var(--muted); overflow: auto; overscroll-behavior: contain }
     #content:not(:has(article)) { padding: 26px 8px; text-align: center; background: #f4f5ff }
     .discord, .discord .byline > div { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr) }
@@ -236,8 +248,20 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
         </button>
       </header>
+      <div id="format" role="radiogroup" aria-label="Discord format" hidden>
+        <label><input type="radio" name="format" id="card" checked>Link card</label>
+        <label><input type="radio" name="format" id="player">SoundCloud player</label>
+      </div>
       <div id="content" role="status"></div>
-      <footer>
+      <div id="post">
+        <p>Paste the whole message into Discord. The original link lets Discord add a player for supported tracks.</p>
+        <textarea aria-label="Discord message" readonly rows="7" spellcheck="false"></textarea>
+        <footer>
+          <span role="status"></span>
+          <button type="button" class="copy">Copy for Discord</button>
+        </footer>
+      </div>
+      <footer id="link-actions">
         <button type="button" class="share" hidden>Share</button>
         <button type="button" class="copy">Copy link</button>
       </footer>
@@ -296,7 +320,7 @@
   </main>
   <script type="module">
     import { repositoryInput, previewInput, registerShareTool, selectLines, shareLink } from '/share.js?v=8'
-    import { preview, previewCard } from '/preview.js'
+    import { preview, previewCard } from '/preview.js?v=2'
 
     const field = document.querySelector('input')
     const status = document.querySelector('output')
@@ -466,7 +490,24 @@
       event.preventDefault()
       useLink(link => send(link, false))
     }
-    sample.querySelector('.copy').onclick = () => useLink(link => send(link, false))
+    sample.querySelector('#link-actions .copy').onclick = () => useLink(link => send(link, false))
+    const format = document.querySelector('#format')
+    format.onchange = () => sample.classList.toggle('player', document.querySelector('#player').checked)
+    const message = sample.querySelector('textarea')
+    const feedback = sample.querySelector('#post [role=status]')
+    sample.querySelector('#post .copy').onclick = async () => {
+      const text = message.value
+      if (!text) return
+      try {
+        await navigator.clipboard.writeText(text)
+        if (message.value === text) feedback.textContent = 'Message copied.'
+      } catch {
+        if (message.value !== text) return
+        message.focus()
+        message.select()
+        feedback.textContent = 'Copy the selected message.'
+      }
+    }
     if (navigator.share) {
       for (const button of document.querySelectorAll('.share')) {
         button.hidden = false
@@ -474,14 +515,30 @@
       }
     }
     sample.querySelector('header button').onclick = () => sample.close()
-    sample.onclose = () => content.replaceChildren()
+    sample.onclose = () => {
+      if (sample.open) return
+      content.replaceChildren()
+      message.value = ''
+    }
     document.querySelector('#preview').onclick = () => useLink(async (link, request) => {
+      sample.classList.remove('player')
+      document.querySelector('#card').checked = true
+      format.hidden = true
+      message.value = ''
+      feedback.textContent = ''
       content.textContent = 'Loading preview…'
       sample.showModal()
-      const component = await request
+      const data = await request
       if (!sample.open || link !== resolved) return
-      if (component) content.replaceChildren(previewCard(component))
-      else content.textContent = 'Preview unavailable. You can still copy this link.'
+      if (!data) {
+        content.textContent = 'Preview unavailable. You can still copy this link.'
+        return
+      }
+      content.replaceChildren(previewCard(data.component))
+      if (data.discord_message) {
+        message.value = data.discord_message
+        format.hidden = false
+      }
     })
     if (location.hash.startsWith('#share=')) {
       field.value = new URLSearchParams(location.hash.slice(1)).get('share')

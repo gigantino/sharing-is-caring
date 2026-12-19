@@ -9,8 +9,8 @@ test('copy and the Discord viewer reuse one preview without sending the original
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ component }))
   const first = preview(path)
   assert.equal(preview(path), first)
-  assert.deepEqual(await first, component)
-  assert.deepEqual(await preview(path), component)
+  assert.deepEqual(await first, { component })
+  assert.deepEqual(await preview(path), { component })
   assert.equal(fetch.mock.callCount(), 1)
   const [url, options] = fetch.mock.calls[0].arguments
   assert.equal(url, '/preview')
@@ -20,6 +20,19 @@ test('copy and the Discord viewer reuse one preview without sending the original
   assert.equal(options.keepalive, true)
   await preview('/x/jack/20')
   assert.equal(fetch.mock.callCount(), 2)
+})
+
+test('one preview supplies both the SoundCloud card and its Discord message', async t => {
+  const { preview } = await import('../assets/preview.js')
+  const result = {
+    component: { type: 17, components: [{ type: 10, content: 'Flickermood' }] },
+    discord_message: '**Forss** · 3:33\nhttps://soundcloud.com/forss/flickermood'
+  }
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(result))
+  const path = '/sc/forss/flickermood'
+  assert.deepEqual(await preview(path), result)
+  assert.equal((await preview(path)).discord_message, result.discord_message)
+  assert.equal(fetch.mock.callCount(), 1)
 })
 
 test('temporary errors leave the next preview free to retry', async t => {
