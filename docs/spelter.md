@@ -2,17 +2,15 @@
 
 The [Worker](../src/edge.rs) implements `Fetch` on `Sharing`. Its
 `site` method selects the Rust build, browser link parser, public assets
-and request limits. The [X preview code](../src/providers/x.rs) owns
-the [FxTwitter settings](self-hosting.md#settings). `Sharing::default()`
-leaves both off. [The sharing.sh stack](../spelter.rs) enables full previews.
-The same types supply the native deployment settings and the values
-decoded for each request.
+and request limits. The [X preview code](../src/providers/x.rs) declares
+the `X_WIDGET` service binding. It points to the private
+[`sharing-is-caring-x` Worker](../widget/index.js) in the same account.
 
 [Spelter](https://github.com/OneNoted/spelter) discovers [spelter.rs](../spelter.rs).
 That file selects the application, stack name, production domain and shared
 state database. The deploy feature keeps the provider out of the Worker.
 [wrangler.toml](../wrangler.toml) is for standalone Wrangler deployments.
-Spelter reads its local and production settings from Rust.
+Spelter reads its production settings from Rust.
 
 The production stage, `prod`, owns two resources.
 
@@ -25,28 +23,25 @@ Other stages have separate Worker names and no public domain. Deploying
 one still creates a real Cloudflare resource. To host your own copy,
 use [Wrangler](cloudflare.md) or the [standalone server](self-hosting.md).
 
-## What happens on a push
+## Deploy the two Workers
 
 The [Sharing workflow](../.github/workflows/deploy.yml) builds and tests
-pull requests without production credentials. Pushes to `main` and manual
-runs on `main` also deploy. A separate runner checks out a pinned version
-of Spelter, downloads the release from the same run and checks the commit
-is still current. Production deployments run one at a time.
+pull requests without production credentials. Its pinned publisher only
+accepts plain text bindings. It rejects a release containing `X_WIDGET`,
+so publishing this stack requires a separate reviewed deployment.
+Use the [maintainer checks](#maintainer-checks) to confirm the account
+and plan before deploying.
 
-The publisher checks the destination, file digests and binding names and
-types embedded in the final Wasm. Its [Lean 4 policy](https://github.com/OneNoted/spelter/tree/master/crates/spelter-cloudflare/proof)
-checks the public bindings, locked production plan and proposed upload. It can allow
-one in-place Worker update with the domain unchanged. The proof covers
-that decision. Review the application code and workflow independently.
+Deploy the private Worker with Wrangler before the first site deployment
+and whenever its code or configuration changes. It has no public route.
+Spelter manages the site and domain.
 
-The workflow compares both modules and all public assets with the live bytes.
-Some regions receive a [Cloudflare Web Analytics](https://developers.cloudflare.com/web-analytics/get-started/)
-beacon. The check allows that single insertion before `</body>` and
-compares every original HTML byte. After deployment, a fresh runner tests
-the public endpoints without production credentials.
-A domain change, replacement or new resource binding requires a separate
-reviewed deployment. When updating Spelter, pin the same commit in
-[Cargo.toml](../Cargo.toml) and the workflow, then update the lockfile.
+```sh
+npm run deploy:widget
+cargo spelter plan --stage prod
+cargo spelter deploy --stage prod
+python3 scripts/verify.py --previews
+```
 
 The GitHub `production` environment is limited to `main`. Its Cloudflare
 token is scoped to the existing app Worker. A separate
@@ -59,11 +54,8 @@ Serving a request to sharing.sh does not query deployment state.
 
 Install the [Worker build tools](cloudflare.md#build-and-test). Run
 `npm run dev` for the local site or `npm run test:dev` for a temporary
-server and HTTP checks. Spelter generates a local Wrangler configuration
-from the same site, without the production domain or D1 state. Edits to
-Rust sources and `spelter.rs` rebuild the stack and Worker. A failed
-build leaves the previous handler serving. Inspect the generated config
-paths with `npm run dev -- --prepare`.
+server and HTTP checks. Wrangler runs the local Workers together because
+Spelter’s local site command accepts only plain text bindings.
 
 These commands also run without Cloudflare credentials. Use a new
 directory for each release.
@@ -108,8 +100,8 @@ depends on the client and the original platform.
 
 ## Recovery
 
-Revert a bad change on `main` to build and deploy the previous code.
-For a transient failure, rerun the workflow on the current head. After a
+Revert a bad change on `main` and deploy the previous code as above.
+For a transient failure, check the plan before retrying. After a
 hard interruption, confirm the prior runner has stopped, then follow
 [Spelter’s lock recovery steps](https://github.com/OneNoted/spelter/tree/master/state-worker#failure-and-recovery).
 Check drift and the plan before retrying.

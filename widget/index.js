@@ -1,0 +1,43 @@
+import puppeteer from '@cloudflare/puppeteer'
+
+const widget = 'https://platform.twitter.com/embed/Tweet.html?id='
+const allowedDomains = ['platform.twitter.com', 'cdn.syndication.twimg.com', 'abs.twimg.com']
+
+async function readPost(env, ctx, id, signal) {
+  const browser = await puppeteer.launch(env.BROWSER, { guardrails: { allowedDomains } })
+  try {
+    signal.throwIfAborted()
+    const page = await browser.newPage()
+    const [response] = await Promise.all([
+      page.waitForResponse(r => r.url().startsWith('https://cdn.syndication.twimg.com/tweet-result?'), { signal }),
+      page.goto(widget + id, { waitUntil: 'domcontentloaded', signal }).then(navigation => {
+        if (!navigation?.ok()) throw Error('Widget unavailable')
+      })
+    ])
+    if (!response.ok()) return new Response(null, { status: 502 })
+    const tweet = await response.json()
+    if (tweet?.id_str !== id || tweet.user?.protected) return new Response(null, { status: 404 })
+    return Response.json(tweet)
+  } finally {
+    ctx.waitUntil(browser.close())
+  }
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const id = new URL(request.url).searchParams.get('id')
+    if (request.method !== 'GET' || !/^[1-9][0-9]{0,19}$/.test(id) || request.url !== widget + id) {
+      return new Response(null, { status: 400 })
+    }
+    const { success } = await env.LAUNCHES.limit({ key: 'widget' })
+    if (!success) return new Response(null, { status: 429 })
+
+    const signal = AbortSignal.timeout(5000)
+    const result = readPost(env, ctx, id, signal).catch(() => new Response(null, { status: 502 }))
+    ctx.waitUntil(result)
+    return Promise.race([
+      result,
+      new Promise(resolve => signal.addEventListener('abort', () => resolve(new Response(null, { status: 504 }))))
+    ])
+  }
+}

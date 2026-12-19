@@ -238,12 +238,22 @@ async fn discovery_files_use_the_configured_origin_and_example() {
 }
 
 #[test]
+fn retry_x_text_fallbacks_early() {
+    let post = Post::X("20".into());
+    let preview = Preview {
+        text_fallback: true,
+        ..Preview::default()
+    };
+    assert_eq!(preview_ttl(&post, Some(&preview)), 60);
+    assert_eq!(preview_ttl(&post, Some(&Preview::default())), 300);
+}
+
+#[test]
 fn youtube_fallback_expires_early_but_hidden_likes_do_not_trigger_retries() {
     let video = Post::YouTube("jNQXAC9IVRw".into());
     let mut preview = Preview::default();
     assert_eq!(preview_ttl(&video, None), 15);
     assert_eq!(preview_ttl(&video, Some(&preview)), 60);
-    assert_eq!(preview_ttl(&Post::X("20".into()), Some(&preview)), 300);
     preview.counts.views = Some(0);
     assert_eq!(preview_ttl(&video, Some(&preview)), 300);
 }

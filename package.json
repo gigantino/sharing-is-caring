@@ -3,14 +3,16 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "cargo run --locked --features deploy --bin spelter -- dev",
-    "test:dev": "npm run dev -- -- python3 scripts/verify.py --local",
+    "dev": "wrangler dev -c wrangler.toml -c widget/wrangler.toml --local",
+    "test:dev": "node scripts/test-dev.js",
     "build": "cargo run --locked --features deploy --bin spelter -- build",
     "test": "npm run build && node --test tests/worker.cjs",
-    "check": "wrangler deploy --dry-run",
-    "deploy": "wrangler deploy"
+    "check": "wrangler deploy --dry-run -c widget/wrangler.toml && wrangler deploy --dry-run",
+    "deploy": "wrangler deploy",
+    "deploy:widget": "wrangler deploy -c widget/wrangler.toml"
   },
   "devDependencies": {
+    "@cloudflare/puppeteer": "3.0.0",
     "miniflare": "5.20261208.1",
     "wrangler": "4.173.1"
   },

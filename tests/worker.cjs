@@ -32,7 +32,7 @@ test('the browser parser shortens URLs without sending them to the Worker', asyn
   assert.deepEqual(calls.map(url => url.pathname.split('/').pop()), ['links_bg.wasm'])
 })
 
-function worker(t, upstream, { counts = 'false', previews = 'false' } = {}, setup) {
+function worker(t, upstream, setup) {
   const init = setup ? `(${setup})();\n` : ''
   const calls = []
   function handler(req) {
@@ -53,10 +53,7 @@ function worker(t, upstream, { counts = 'false', previews = 'false' } = {}, setu
             'index_bg.wasm': { type: 'wasm', contents: readFileSync('build/index_bg.wasm') }
           }
         },
-        env: {
-          FXTWITTER_COUNTS: { type: 'text', value: counts },
-          FXTWITTER_PREVIEWS: { type: 'text', value: previews }
-        }
+        env: { X_WIDGET: { type: 'fetcher', handler } }
       },
       dev: { outboundService: { type: 'fetcher', handler } }
     }]
@@ -290,49 +287,103 @@ test('SoundCloud previews share oEmbed data across app links and chat clients', 
   assert.equal(fallback.headers.get('Location'), target + '-missing')
 })
 
-test('the typed counts binding gates the extra X provider', async t => {
-  for (const [setting, enabled] of [['false', false], ['true', true], ['1', true]]) {
-    const request = worker(t, ({ hostname: host }) => {
-      if (host === 'cdn.syndication.twimg.com') return Response.json({
-        id_str: '20', text: 'Morning', user: { name: 'Sam', screen_name: 'sam' }
+test('the private X worker only launches the official widget and closes every browser', async t => {
+  const { default: widget } = await import('../widget/index.js')
+  const { default: puppeteer } = await import('@cloudflare/puppeteer')
+  const endpoint = 'https://platform.twitter.com/embed/Tweet.html?id=20'
+  let allowed = false
+  let tweet = { id_str: '20', text: 'Hello' }
+  const env = { BROWSER: {}, LAUNCHES: { limit: async () => ({ success: allowed }) } }
+  const tasks = []
+  const ctx = { waitUntil: promise => tasks.push(promise) }
+  const fetch = url => widget.fetch(new Request(url), env, ctx)
+  const close = t.mock.fn(async () => {})
+  const launch = t.mock.method(puppeteer, 'launch', async (binding, { guardrails }) => {
+    assert.equal(binding, env.BROWSER)
+    assert.deepEqual(guardrails.allowedDomains, ['platform.twitter.com', 'cdn.syndication.twimg.com', 'abs.twimg.com'])
+    return {
+      close,
+      newPage: async () => ({
+        goto: async url => {
+          assert.equal(url, endpoint)
+          return { ok: () => true }
+        },
+        waitForResponse: async match => {
+          assert.equal(match({ url: () => 'https://example.org/tweet-result?id=20' }), false)
+          assert.equal(match({ url: () => 'https://cdn.syndication.twimg.com/tweet-result?id=20' }), true)
+          return { ok: () => true, json: async () => tweet }
+        }
       })
-      if (host === 'api.fxtwitter.com') return Response.json({ tweet: { id: '20', views: 321 } })
-      return new Response('unavailable', { status: 404 })
-    }, { counts: setting })
-    const page = await request('/x/20')
-    assert.equal(page.status, 200)
-    assert.equal(request.calls.some(url => url.hostname === 'api.fxtwitter.com'), enabled)
-    assert.equal((await page.text()).includes('321 views'), enabled)
+    }
+  })
+  for (const url of [endpoint + '&url=https://example.org', endpoint + 'a', 'https://example.org/?id=20']) {
+    assert.equal((await fetch(url)).status, 400)
   }
+  assert.equal((await fetch(endpoint)).status, 429)
+  assert.equal(launch.mock.callCount(), 0)
+  allowed = true
+  assert.deepEqual(await (await fetch(endpoint)).json(), tweet)
+  tweet = { id_str: '21' }
+  assert.equal((await fetch(endpoint)).status, 404)
+  tweet = { id_str: '20', user: { protected: true } }
+  assert.equal((await fetch(endpoint)).status, 404)
+  await Promise.all(tasks)
+  assert.equal(close.mock.callCount(), 3)
 })
 
-test('FxTwitter previews keep the shared author, counts and quoted video on ID-only X links', async t => {
+test('a failed widget navigation immediately falls back to the public X page', { timeout: 2000 }, async t => {
+  const { default: widget } = await import('../widget/index.js')
+  const { default: puppeteer } = await import('@cloudflare/puppeteer')
+  const close = t.mock.fn(async () => {})
+  t.mock.method(puppeteer, 'launch', async () => ({
+    close,
+    newPage: async () => ({
+      goto: async () => ({ ok: () => false, status: () => 503 }),
+      waitForResponse: async () => new Promise(() => {})
+    })
+  }))
+  const env = { LAUNCHES: { limit: async () => ({ success: true }) } }
+  const tasks = []
+  const request = worker(t, url => {
+    if (url.hostname === 'platform.twitter.com') {
+      return widget.fetch(new Request(url), env, { waitUntil: p => tasks.push(p) })
+    }
+    if (url.pathname === '/i/status/20') return Response.redirect('https://x.com/sam/status/20', 307)
+    return new Response('<meta property="og:url" content="https://x.com/sam/status/20"><meta property="og:description" content="Still readable">')
+  })
+  const [, body] = discord(await (await request('/x/20')).text())
+  assert.equal(body.content, 'Still readable')
+  await Promise.all(tasks)
+  assert.equal(close.mock.callCount(), 1)
+})
+
+test('X widget previews keep the shared author, counts and quoted video on ID-only X links', async t => {
   const first = '2133857830553698768'
   const second = '2134009075126161575'
   const video = 'https://video.twimg.com/720.mp4?tag=29'
   const request = worker(t, url => {
-    const id = url.pathname.split('/').pop()
-    assert.equal(url.href, 'https://api.fxtwitter.com/2/status/' + id)
-    const status = id === first
-      ? { type: 'status', id, author: { screen_name: 'rssmrm' }, text: 'Just text', likes: 205 }
-      : {
-          type: 'status', id, author: { name: 'Tibo', screen_name: 'thsottiaux', avatar_url: 'https://pbs.twimg.com/avatar.jpg' },
-          text: 'Live video and audio', likes: 2641, created_timestamp: 1797622386,
-          quote: {
-            type: 'status', id: '2133960979360985268', author: { name: 'OpenAI', screen_name: 'OpenAI' },
-            text: 'A voice model', likes: 18531,
-            media: { all: [{
-              type: 'video', thumbnail_url: 'https://pbs.twimg.com/poster.jpg',
-              url: 'https://video.twimg.com/1080.mp4', width: 1920, height: 1080,
-              formats: [
-                { container: 'mp4', bitrate: 2176000, url: video },
-                { container: 'mp4', bitrate: 10368000, url: 'https://video.twimg.com/1080.mp4' }
-              ]
-            }] }
-          }
-        }
-    return Response.json({ code: 200, status })
-  }, { previews: 'true' })
+    const id = url.searchParams.get('id')
+    assert.equal(url.href, 'https://platform.twitter.com/embed/Tweet.html?id=' + id)
+    if (id === first) return Response.json({
+      id_str: first, user: { screen_name: 'rssmrm' }, text: 'Just text', favorite_count: 205
+    })
+    return Response.json({
+      id_str: second, user: { name: 'Tibo', screen_name: 'thsottiaux', profile_image_url_https: 'https://pbs.twimg.com/avatar.jpg' },
+      text: 'Live video and audio', favorite_count: 2641, created_at: '2026-12-18T19:33:06.000Z',
+      quoted_tweet: {
+        id_str: '2133960979360985268', user: { name: 'OpenAI', screen_name: 'OpenAI' },
+        text: 'A voice model https://t.co/clip', favorite_count: 18531,
+        mediaDetails: [{
+          url: 'https://t.co/clip', media_url_https: 'https://pbs.twimg.com/poster.jpg',
+          original_info: { width: 1920, height: 1080 },
+          video_info: { variants: [
+            { content_type: 'video/mp4', bitrate: 2176000, url: video },
+            { content_type: 'video/mp4', bitrate: 10368000, url: 'https://video.twimg.com/1080.mp4' }
+          ] }
+        }]
+      }
+    })
+  })
   await visit(request, '/x/' + first, 'https://x.com/i/status/' + first)
   assert.equal(request.calls.length, 0)
   const text = await request('/x/' + first)
@@ -356,20 +407,18 @@ test('FxTwitter previews keep the shared author, counts and quoted video on ID-o
   assert.equal(request.calls.length, 2)
 })
 
-test('FxTwitter drops untrusted media and preserves photo order, alt text and MP4s', async t => {
+test('X drops untrusted media and preserves photo order, alt text and MP4s', async t => {
   const photo = 'https://pbs.twimg.com/1.jpg'
   const video = 'https://video.twimg.com/2.mp4?tag=1'
   const request = worker(t, () => Response.json({
-    code: 200, status: {
-      type: 'status', id: '20', author: { screen_name: 'sam', avatar_url: 'https://example.org/avatar' },
-      media: { all: [
-        { type: 'photo', url: photo, altText: 'Ocean' },
-        { type: 'video', thumbnail_url: 'https://pbs.twimg.com/2.jpg', url: video },
-        { type: 'photo', url: 'https://example.org/3.jpg' },
-        { type: 'video', thumbnail_url: 'https://pbs.twimg.com/4.jpg', url: 'https://example.org/4.mp4' }
-      ] }
-    }
-  }), { previews: 'true' })
+    id_str: '20', user: { screen_name: 'sam', profile_image_url_https: 'https://example.org/avatar' },
+    mediaDetails: [
+      { media_url_https: photo, ext_alt_text: 'Ocean' },
+      { media_url_https: 'https://pbs.twimg.com/2.jpg', video_info: { variants: [{ content_type: 'video/mp4', url: video }] } },
+      { media_url_https: 'https://example.org/3.jpg' },
+      { media_url_https: 'https://pbs.twimg.com/4.jpg', video_info: { variants: [{ content_type: 'video/mp4', url: 'https://example.org/4.mp4' }] } }
+    ]
+  }))
   const page = await (await request('/x/20')).text()
   assert.doesNotMatch(page, /example\.org/)
   assert.deepEqual(discord(page)[1].items, [
@@ -386,20 +435,20 @@ test('FxTwitter drops untrusted media and preserves photo order, alt text and MP
   assert.equal(request.calls.length, 1)
 })
 
-test('FxTwitter retains separate cards and links to quotes beyond the first level', async t => {
+test('X retains separate cards and links to quotes beyond the first level', async t => {
   const request = worker(t, () => Response.json({
-    code: 200, status: {
-      type: 'status', id: '20', author: { screen_name: 'sam' }, text: 'Outer',
-      media: { all: [{ type: 'photo', url: 'https://pbs.twimg.com/photo.jpg' }] },
-      card: { url: 'https://example.org/article', image: { url: 'https://pbs.twimg.com/card.jpg' } },
-      quote: {
-        type: 'status', id: '21', author: { screen_name: 'lee' }, text: 'Inner',
-        quote: { type: 'tombstone', id: '22', reason: 'unavailable' }
-      }
+    id_str: '20', user: { screen_name: 'sam' }, text: 'Outer https://example.org/article-old',
+    mediaDetails: [{ media_url_https: 'https://pbs.twimg.com/photo.jpg' }],
+    card: { url: 'https://example.org/article', binding_values: {
+      thumbnail_image: { image_value: { url: 'https://pbs.twimg.com/card.jpg' } }
+    } },
+    quoted_tweet: {
+      id_str: '21', user: { screen_name: 'lee' }, text: 'Inner',
+      quoted_tweet: { id_str: '22' }
     }
-  }), { previews: 'true' })
+  }))
   const [, body, gallery, quote] = discord(await (await request('/x/20')).text())
-  assert.equal(body.content, 'Outer\n\n<https://example.org/article>')
+  assert.equal(body.content, 'Outer <https://example.org/article-old>\n\n<https://example.org/article>')
   assert.deepEqual(gallery.items.map(item => item.media.url), ['https://pbs.twimg.com/photo.jpg', 'https://pbs.twimg.com/card.jpg'])
   assert.ok(quote.content.endsWith('Inner\n\n<https://x.com/i/status/22>'))
 })
@@ -417,17 +466,17 @@ test('Discord plays X video from the public page when the primary lookup fails',
   }
   const page = JSON.stringify({ data: { tweet_result_by_rest_id: { result } } })
   const calls = [
-    'https://cdn.syndication.twimg.com/tweet-result?id=' + id + '&lang=en&token=0',
+    'https://platform.twitter.com/embed/Tweet.html?id=' + id,
     'https://x.com/i/status/' + id, 'https://x.com/thdxr/status/' + id
   ]
   const fallback = worker(t, url => {
-    if (url.hostname === 'api.fxtwitter.com') return Response.json({
-      code: 200, status: { type: 'status', id: '20', author: { screen_name: 'sam' }, text: 'Wrong post' }
+    if (url.href === calls[0]) return Response.json({
+      id_str: '20', user: { screen_name: 'sam' }, text: 'Wrong post'
     })
     if (url.href === calls[1]) return new Response(null, { status: 307, headers: { Location: calls[2] } })
     assert.equal(url.href, calls[2])
     return new Response('value:' + JSON.stringify(page))
-  }, { previews: 'true', counts: 'true' })
+  })
   const recovered = await (await fallback('/x/' + id)).text()
   assert.equal(discord(recovered)[2].items[0].media.url, video)
   assert.doesNotMatch(recovered, /Wrong post/)
@@ -456,36 +505,31 @@ test('Discord plays X video from the public page when the primary lookup fails',
       assert.deepEqual(request.calls.slice(3).map(url => url.searchParams.get('tl')).sort(), ['es', 'sv'])
     }
   }
-  for (const [prefix, expectExtra] of [['/sv', true], ['/sv,es', false]]) {
-    const request = worker(t, url => {
-      if (url.href === calls[0]) return new Response(null, { status: 403 })
-      if (url.href === calls[1]) return new Response(null, { status: 307, headers: { Location: '/thdxr/status/' + id } })
-      if (url.href === calls[2]) return new Response('value:' + JSON.stringify(page))
-      if (url.hostname === 'api.fxtwitter.com') return Response.json({ tweet: { id, views: 321 } })
-      assert.equal(url.hostname, 'translate.googleapis.com')
-      return Response.json([[[url.searchParams.get('tl') === 'sv' ? 'Himmel' : 'Cielo']], null, 'en'])
-    }, { counts: 'true' })
-    const response = await request(prefix + '/x/' + id)
-    assert.equal(response.status, 200)
-    const html = await response.text()
-    assert.equal(request.calls.some(url => url.hostname === 'api.fxtwitter.com'), expectExtra)
-    assert.equal(html.includes('321 views'), expectExtra)
-    assert.match(html, /Himmel/)
-    if (!expectExtra) assert.match(html, /Cielo/)
-    assert.equal(request.calls.length, 5)
-    if (!expectExtra) {
-      const full = await request('/x/' + id)
-      assert.equal(full.status, 200)
-      assert.match(await full.text(), /321 views/)
-    }
-  }
+})
+
+test('X can supply a matching public text card when browser capacity runs out', async t => {
+  const request = worker(t, (url, headers) => {
+    if (url.hostname === 'platform.twitter.com') return new Response(null, { status: 429 })
+    assert.equal(url.hostname, 'x.com')
+    assert.match(headers.get('User-Agent'), /SharingIsCaring.*link preview/)
+    if (url.pathname.startsWith('/i/')) return Response.redirect(url.href.replace('/i/', '/sam/'), 307)
+    return new Response(
+      '<meta property="og:url" content="https://x.com/sam/status/20">' +
+      '<meta property="og:title" content="Sam (@sam) on X">' +
+      '<meta property="og:description" content="Sand &amp; sun">'
+    )
+  })
+  const [header, body] = discord(await (await request('/x/20')).text())
+  assert.ok(header.content.includes('[Sam](https://x.com/sam/status/20)'))
+  assert.equal(body.content, 'Sand & sun')
+  assert.equal((await request('/x/21')).status, 307)
 })
 
 test('X rejects unexpected post redirects and unavailable pages before following them', async t => {
   const targets = ['/i/flow/login', '/i/status/21', '//evil.test/u/status/22',
     'https://evil.test/u/status/23', '/u/status/999', '/u/status/25?next=1', null]
   const request = worker(t, url => {
-    if (url.hostname === 'cdn.syndication.twimg.com') return new Response(null, { status: 403 })
+    if (url.hostname === 'platform.twitter.com') return new Response(null, { status: 403 })
     const location = targets[Number(url.pathname.split('/').pop()) - 20]
     return location ? new Response(null, { status: 307, headers: { Location: location } }) : new Response(null, { status: 404 })
   })
@@ -495,7 +539,7 @@ test('X rejects unexpected post redirects and unavailable pages before following
     assert.equal(response.status, 307)
     assert.equal(response.headers.get('Location'), 'https://x.com/i/status/' + id)
     assert.deepEqual(request.calls.slice(2 * i).map(url => url.href), [
-      'https://cdn.syndication.twimg.com/tweet-result?id=' + id + '&lang=en&token=0',
+      'https://platform.twitter.com/embed/Tweet.html?id=' + id,
       'https://x.com/i/status/' + id
     ])
   }
@@ -505,7 +549,7 @@ test('Discord shows plain text counts under the video', async t => {
   const avatar = 'https://pbs.twimg.com/profile_images/sam_normal.jpg'
   const video = 'https://video.twimg.com/clouds.mp4'
   const request = worker(t, () => Response.json({
-    user: { name: 'Sam', screen_name: 'sam', profile_image_url_https: avatar },
+    id_str: '20', user: { name: 'Sam', screen_name: 'sam', profile_image_url_https: avatar },
     text: 'Sky today https://t.co/abc', created_at: '2026-12-13T08:53:44.000Z',
     favorite_count: 1550, reply_count: 0,
     mediaDetails: [{
@@ -533,7 +577,7 @@ test('compact Slack cards show the Tesla post even when the description is hidde
   const path = '/x/2132784551839637855'
   const request = worker(t, () => {
     return Response.json({
-      user: { name: 'Tesla Europe, Middle East & Africa', screen_name: 'teslaeurope',
+      id_str: '2132784551839637855', user: { name: 'Tesla Europe, Middle East & Africa', screen_name: 'teslaeurope',
         profile_image_url_https: 'https://pbs.twimg.com/profile_images/123/tesla_normal.jpg' },
       text, favorite_count: 42516, reply_count: 1878, retweet_count: 5694, view_count: '5669644'
     })
@@ -569,7 +613,7 @@ test('X quotes keep both authors, the original video and the outer counts in one
   const request = worker(t, url => {
     assert.equal(url.searchParams.get('id'), '2132939004601639129')
     return Response.json({
-      user: { name: 'lavvie🗜️𓅓', screen_name: 'lavsuckss', profile_image_url_https: 'https://pbs.twimg.com/avatar.jpg' },
+      id_str: '2132939004601639129', user: { name: 'lavvie🗜️𓅓', screen_name: 'lavsuckss', profile_image_url_https: 'https://pbs.twimg.com/avatar.jpg' },
       lang: 'en', text: 'Already in English https://t.co/quote',
       entities: { urls: [{ url: 'https://t.co/quote', expanded_url: 'https://twitter.com/thijs/status/2132926162313920640?s=20' }] },
       favorite_count: 7, quoted_tweet: {
@@ -602,13 +646,13 @@ test('X quotes keep both authors, the original video and the outer counts in one
   assert.ok(slack.includes('property="og:video" content="' + video + '"'))
   assert.ok(slack.includes('name="twitter:image" content="https://pbs.twimg.com/poster.jpg"'))
   assert.doesNotMatch(slack, /discord:component-embed|987 likes|avatar\.jpg/)
-  assert.deepEqual(request.calls.map(url => url.hostname), ['cdn.syndication.twimg.com'])
+  assert.deepEqual(request.calls.map(url => url.hostname), ['platform.twitter.com'])
 })
 
 test('long X quotes preserve separate galleries, source links and outer statistics', async t => {
   const media = id => ({ media_url_https: 'https://pbs.twimg.com/' + id + '.jpg', ext_alt_text: 'Some alt text. '.repeat(60) })
   const request = worker(t, () => Response.json({
-    user: {name: 'Outer', screen_name: 'owner'}, text: 'Outer caption. '.repeat(150),
+    id_str: '20', user: {name: 'Outer', screen_name: 'owner'}, text: 'Outer caption. '.repeat(150),
     mediaDetails: [media('outside')], favorite_count: 77,
     quoted_tweet: {
       user: {name: 'Inner', screen_name: 'quoted'}, id_str: '21',
@@ -633,8 +677,8 @@ test('X reposts show the original once and keep a link for unavailable quotes', 
   const request = worker(t, url => {
     const ref = { id_str: '21', user: { name: '🌱', screen_name: 'seed_bank' } }
     return Response.json(url.searchParams.get('id') === '20'
-      ? { user, text: 'RT @seed_bank: Hello', retweeted_status: { ...ref, text: 'Hello' } }
-      : { user, text: 'My comment', quoted_tweet: ref })
+      ? { id_str: '20', user, text: 'RT @seed_bank: Hello', retweeted_status: { ...ref, text: 'Hello' } }
+      : { id_str: '22', user, text: 'My comment', quoted_tweet: ref })
   })
   const [byline, post] = discord(await (await request('/x/20')).text())
   assert.match(byline.content, /Reposted/)
@@ -647,7 +691,7 @@ test('X notes keep their full text, expanded link, card image and counts', async
   const url = 'https://example.org/project_name#docs'
   const note = 'For the record.\n\n' + 'More details. '.repeat(135)
   const request = worker(t, target => {
-    if (target.hostname === 'cdn.syndication.twimg.com') return Response.json({
+    if (target.hostname === 'platform.twitter.com') return Response.json({
       id_str: '20', user: { name: 'Sam', screen_name: 'sam' },
       text: 'For the', note_tweet: { id: 'note' }, favorite_count: 7,
       card: { url: 'https://t.co/doc', binding_values: {
@@ -676,13 +720,13 @@ test('X notes keep their full text, expanded link, card image and counts', async
   assert.match(html, /1,100 views/)
   assert.doesNotMatch(html, /\/stats\//)
   await request('/x.com/sam/status/20?s=19')
-  assert.deepEqual(request.calls.map(url => url.hostname), ['cdn.syndication.twimg.com', 'x.com'])
+  assert.deepEqual(request.calls.map(url => url.hostname), ['platform.twitter.com', 'x.com'])
 })
 
 test('clicks skip providers, aliases share a lookup, and failures are cached', async t => {
   const request = worker(t, url => {
     if (url.searchParams.get('id') !== '20') return new Response(null, { status: 404 })
-    return Response.json({ user: { name: 'Jack', screen_name: 'jack' }, text: 'Hello', favorite_count: 7 })
+    return Response.json({ id_str: '20', user: { name: 'Jack', screen_name: 'jack' }, text: 'Hello', favorite_count: 7 })
   })
   await visit(request, '/x.com/jack/status/20?ref=discard', 'https://x.com/jack/status/20', 'Mozilla/5.0')
   assert.equal((await request('/example.org/a')).status, 404)
@@ -707,8 +751,8 @@ test('clicks skip providers, aliases share a lookup, and failures are cached', a
   assert.equal(unavailable.headers.get('Cache-Control'), 'no-store')
   assert.equal((await request('/x/21')).status, 307)
   assert.deepEqual(request.calls.map(url => url.href), [
-    'https://cdn.syndication.twimg.com/tweet-result?id=20&lang=en&token=0',
-    'https://cdn.syndication.twimg.com/tweet-result?id=21&lang=en&token=0',
+    'https://platform.twitter.com/embed/Tweet.html?id=20',
+    'https://platform.twitter.com/embed/Tweet.html?id=21',
     'https://x.com/i/status/21'
   ])
 })
@@ -830,7 +874,7 @@ test('YouTube stops reading the watch page at the split player closing tag', asy
       }, { highWaterMark: 0 }))
     }
   }
-  const request = worker(t, () => assert.fail(), {}, mockYouTube)
+  const request = worker(t, () => assert.fail(), mockYouTube)
   const response = await request('/jNQXAC9IVRw')
   assert.equal(response.status, 200)
   const html = await response.text()
@@ -960,8 +1004,8 @@ test('translation prefixes follow the language picker and can be changed or remo
 
 test('bilingual previews share the media and preserve links, handles and the original redirect', async t => {
   const request = worker(t, u => {
-    if (u.hostname === 'cdn.syndication.twimg.com') return Response.json({
-      user: { screen_name: 'sam' }, favorite_count: 7, text: 'Hi @sam https://example.org/a_b?t=5',
+    if (u.hostname === 'platform.twitter.com') return Response.json({
+      id_str: '20', user: { screen_name: 'sam' }, favorite_count: 7, text: 'Hi @sam https://example.org/a_b?t=5',
       mediaDetails: [{ media_url_https: 'https://pbs.twimg.com/clouds.jpg' }]
     })
     assert.equal(u.hostname, 'translate.googleapis.com')
@@ -976,7 +1020,7 @@ test('bilingual previews share the media and preserve links, handles and the ori
   await visit(request, input, 'https://x.com/sam/status/20')
   assert.deepEqual(request.calls, [])
   const original = await (await request('/x/20')).text()
-  assert.deepEqual(request.calls.map(url => url.hostname), ['cdn.syndication.twimg.com'])
+  assert.deepEqual(request.calls.map(url => url.hostname), ['platform.twitter.com'])
   const html = await (await request(path)).text()
   const [, body, gallery, counts] = discord(html)
   assert.ok(body.content.includes('Svenska\nHej @sam <https://example.org/a_b?t=5>'))
@@ -989,15 +1033,15 @@ test('bilingual previews share the media and preserve links, handles and the ori
   assert.match(slack, /property="og:description" content="[^"]*Hej[^"]*Hola/)
   assert.equal(await (await request('/x/20')).text(), original)
   assert.deepEqual(request.calls.map(url => url.hostname), [
-    'cdn.syndication.twimg.com', 'translate.googleapis.com', 'translate.googleapis.com'
+    'platform.twitter.com', 'translate.googleapis.com', 'translate.googleapis.com'
   ])
 })
 
 test('a known original uses no translation request and shares the other language across both orders', async t => {
   const languages = []
   const request = worker(t, u => {
-    if (u.hostname === 'cdn.syndication.twimg.com') return Response.json({
-      user: { screen_name: 'sam' }, lang: 'en', text: 'A new post'
+    if (u.hostname === 'platform.twitter.com') return Response.json({
+      id_str: '20', user: { screen_name: 'sam' }, lang: 'en', text: 'A new post'
     })
     languages.push(u.searchParams.get('tl'))
     if (u.searchParams.get('tl') === 'es') return Response.json([[['Una nueva publicación']], null, 'en'])
@@ -1034,8 +1078,8 @@ test('only an unambiguous Bluesky post language skips translation', async t => {
 
 test('a failed translation keeps the other language or falls back to the original', async t => {
   const request = worker(t, u => {
-    if (u.hostname === 'cdn.syndication.twimg.com') return Response.json({
-      user: { screen_name: 'jack' }, text: 'A new post'
+    if (u.hostname === 'platform.twitter.com') return Response.json({
+      id_str: '20', user: { screen_name: 'jack' }, text: 'A new post'
     })
     if (u.searchParams.get('tl') === 'es') return Response.json([[['Una nueva publicación']], null, 'en'])
     if (u.searchParams.get('tl') === 'en') return Response.json([[['Reworded by Google']], null, 'en'])

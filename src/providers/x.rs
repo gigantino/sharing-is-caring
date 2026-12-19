@@ -9,171 +9,64 @@ use linkify::{LinkFinder, LinkKind};
 use serde_json::Value;
 use url::Url;
 
-#[derive(Default, spelter_worker::WorkerBindings)]
+#[derive(spelter_worker::WorkerBindings)]
 pub struct X {
-    pub fxtwitter_counts: bool,
-    pub fxtwitter_previews: bool,
+    pub x_widget: spelter_worker::Service,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Default for X {
+    fn default() -> Self {
+        Self {
+            x_widget: spelter_worker::Service::new("sharing-is-caring-x"),
+        }
+    }
 }
 
 impl X {
-    pub(super) async fn fetch(&self, client: &Client, id: &str) -> Result<Preview> {
-        if self.fxtwitter_previews {
-            if let Some(preview) = fx_preview(client, id).await {
-                return Ok(preview);
-            }
-            return fetch_embedded(client, id).await;
+    #[cfg(target_arch = "wasm32")]
+    async fn widget(&self, client: &Client, id: &str) -> Option<Value> {
+        let url = format!("https://platform.twitter.com/embed/Tweet.html?id={id}");
+        let mut response = client.service(&self.x_widget, url).await.ok()?;
+        if response.status_code() != 200 {
+            return None;
         }
+        let body = super::http::read_text(response.stream().ok()?, 512 * 1024)
+            .await
+            .ok()?;
+        serde_json::from_str(&body).ok()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn widget(&self, client: &Client, id: &str) -> Option<Value> {
         let url = Url::parse_with_params(
             "https://cdn.syndication.twimg.com/tweet-result",
             &[("id", id), ("lang", "en"), ("token", "0")],
         )
-        .expect("fixed endpoint");
-        let tweet = get_for(client, url, 1500)
-            .await
-            .and_then(|body| serde_json::from_str(&body).map_err(|_| "invalid JSON"));
-        let mut preview = if let Ok(tweet) = tweet
+        .ok()?;
+        let body = get_for(client, url, 1500).await.ok()?;
+        serde_json::from_str(&body).ok()
+    }
+
+    pub(super) async fn fetch(&self, client: &Client, id: &str) -> Result<Preview> {
+        if let Some(tweet) = self.widget(client, id).await
+            && tweet["id_str"] == id
             && let Some(mut preview) = parse(&tweet)
         {
-            if (preview.truncated || missing_counts(&preview.counts))
+            if (preview.truncated
+                || preview
+                    .quote
+                    .as_ref()
+                    .is_some_and(|q| !q.repost && q.post.truncated)
+                || (!cfg!(target_arch = "wasm32") && missing_counts(&preview.counts)))
                 && let Some(post) = public_post(client, id, &tweet).await
             {
                 enrich(&mut preview, &tweet, &post);
             }
-            preview
-        } else {
-            fetch_embedded(client, id).await?
-        };
-        if self.fxtwitter_counts
-            && missing_counts(&preview.counts)
-            && let Ok(url) = Url::parse(&format!("https://api.fxtwitter.com/status/{id}"))
-            && let Ok(body) = get_for(client, url, 2000).await
-            && let Ok(data) = serde_json::from_str::<Value>(&body)
-        {
-            supplement(&mut preview.counts, id, &data["tweet"]);
+            return Ok(preview);
         }
-        Ok(preview)
+        fetch_embedded(client, id).await
     }
-}
-
-async fn fx_preview(client: &Client, id: &str) -> Option<Preview> {
-    let url = Url::parse(&format!("https://api.fxtwitter.com/2/status/{id}")).ok()?;
-    let body = get_for(client, url, 3500).await.ok()?;
-    let data: Value = serde_json::from_str(&body).ok()?;
-    let status = &data["status"];
-    if data["code"] != 200 || status["id"] != id {
-        return None;
-    }
-    fx_post(status, true)
-}
-
-fn fx_quote_url(status: &Value) -> Option<String> {
-    let nested = &status["quote"];
-    let id = nested["id"].as_str()?;
-    let user = nested["author"]["screen_name"]
-        .as_str()
-        .filter(|s| valid_handle(s))
-        .unwrap_or("i");
-    let url = format!("https://x.com/{user}/status/{id}");
-    (status["id"] != id && matches!(Link::parse(&url)?.post, Post::X(parsed) if parsed == id))
-        .then_some(url)
-}
-
-fn fx_post(status: &Value, expand_quote: bool) -> Option<Preview> {
-    let author = &status["author"];
-    let user = author["screen_name"].as_str()?;
-    if status["type"] != "status" || !valid_handle(user) || author["protected"] == true {
-        return None;
-    }
-    let quote_url = fx_quote_url(status);
-    let quote = quote_url.as_ref().filter(|_| expand_quote).and_then(|url| {
-        Some(Box::new(QuotedPost {
-            url: url.clone(),
-            post: fx_post(&status["quote"], false)?,
-            repost: false,
-        }))
-    });
-    let mut text = status["text"]
-        .as_str()
-        .unwrap_or_default()
-        .trim()
-        .to_owned();
-    let card_url = status["card"]["url"].as_str().and_then(web_url);
-    for url in [card_url, quote_url.as_deref()].into_iter().flatten() {
-        if !text.contains(url) && quote.as_ref().is_none_or(|q| q.url != url) {
-            if !text.is_empty() {
-                text.push_str("\n\n");
-            }
-            text.push_str(url);
-        }
-    }
-    let (indices, mut media): (Vec<_>, Vec<_>) = array(&status["media"]["all"])
-        .take(4)
-        .enumerate()
-        .filter_map(|(i, item)| Some((i, fx_media(item)?)))
-        .unzip();
-    let card = &status["card"]["image"];
-    if let Some(mut item) = card["url"]
-        .as_str()
-        .and_then(|u| Media::new(u, &["pbs.twimg.com"]))
-        && !media.iter().any(|m| m.image == item.image)
-    {
-        item.dimensions = dimensions(card);
-        item.alt = card["alt"].as_str().unwrap_or_default().into();
-        media.push(item);
-    }
-    if text.is_empty() && media.is_empty() && quote.is_none() {
-        return None;
-    }
-    Some(Preview {
-        avatar: author["avatar_url"]
-            .as_str()
-            .and_then(|u| cdn_url(u, &["pbs.twimg.com"])),
-        published: status["created_timestamp"].as_i64(),
-        language: status["lang"]
-            .as_str()
-            .filter(|s| s.len() == 2)
-            .map(str::to_owned),
-        text,
-        media,
-        attachment_indices: Some(indices),
-        quote,
-        counts: Counts {
-            likes: count(&status["likes"]),
-            replies: count(&status["replies"]),
-            reposts: count(&status["reposts"]),
-            quotes: count(&status["quotes"]),
-            bookmarks: count(&status["bookmarks"]),
-            views: count(&status["views"]),
-        },
-        ..Preview::author(author["name"].as_str(), user)
-    })
-}
-
-fn fx_media(item: &Value) -> Option<Media> {
-    let image = match item["type"].as_str()? {
-        "photo" => item["url"].as_str()?,
-        "gif" if item["thumbnail_url"].is_null() => item["url"].as_str()?,
-        "video" | "gif" => item["thumbnail_url"].as_str()?,
-        _ => return None,
-    };
-    let mut media = Media::new(image, &["pbs.twimg.com"])?;
-    media.dimensions = dimensions(item);
-    media.alt = item["altText"].as_str().unwrap_or_default().into();
-    if item["type"] != "photo" {
-        let formats = array(&item["formats"])
-            .filter(|v| v["container"] == "mp4" && (v["codec"].is_null() || v["codec"] == "h264"));
-        media.video = mp4(formats);
-        if media.video.is_none()
-            && let Some(url) = item["url"].as_str()
-            && url
-                .split('?')
-                .next()
-                .is_some_and(|path| path.ends_with(".mp4"))
-        {
-            media.video = cdn_url(url, &["video.twimg.com"]);
-        }
-    }
-    Some(media)
 }
 
 fn missing_counts(counts: &Counts) -> bool {
@@ -207,10 +100,29 @@ async fn fetch_embedded(client: &Client, id: &str) -> Result<Preview> {
         .await?
         .ok_or("missing post")?;
     let user = redirect_handle(&location, id).ok_or("invalid redirect")?;
-    let post = post_page(client, user, id, 2000)
+    let page = post_page(client, user, id, 2000)
         .await
         .ok_or("missing post")?;
-    parse(&normalize(post, true)).ok_or("missing post")
+    if let Some(post) = embedded_post(&page, id) {
+        return parse(&normalize(post, true)).ok_or("missing post");
+    }
+    let head = super::html::metadata(&page, Some(128 * 1024));
+    let field = |key| head.meta.iter().find_map(|tag| tag.meta(key));
+    let url = format!("https://x.com/{user}/status/{id}");
+    if field("og:url") != Some(url.as_str()) {
+        return Err("unrelated page");
+    }
+    let text = field("og:description")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or("missing text")?;
+    let name = field("og:title").and_then(|title| title.strip_suffix(&format!(" (@{user}) on X")));
+    Ok(Preview {
+        text: text.into(),
+        truncated: text.ends_with('…'),
+        text_fallback: true,
+        ..Preview::author(name, user)
+    })
 }
 
 // Syndication can return only the first 280 characters and a note ID.
@@ -219,13 +131,13 @@ async fn public_post(client: &Client, id: &str, tweet: &Value) -> Option<Value> 
     if tweet["id_str"] != id || !valid_handle(user) {
         return None;
     }
-    post_page(client, user, id, 1500).await
+    let page = post_page(client, user, id, 1500).await?;
+    embedded_post(&page, id)
 }
 
-async fn post_page(client: &Client, user: &str, id: &str, timeout: u32) -> Option<Value> {
+async fn post_page(client: &Client, user: &str, id: &str, timeout: u32) -> Option<String> {
     let url = Url::parse(&format!("https://x.com/{user}/status/{id}")).ok()?;
-    let page = get_for(client, url, timeout).await.ok()?;
-    embedded_post(&page, id)
+    get_for(client, url, timeout).await.ok()
 }
 
 fn embedded_post(page: &str, id: &str) -> Option<Value> {
@@ -467,6 +379,7 @@ fn caption(tweet: &Value, raw: &str, urls: &Value, quote: Option<&QuotedPost>) -
             })
     };
     let mut text = String::new();
+    let mut links = Vec::new();
     let mut finder = LinkFinder::new();
     finder.kinds(&[LinkKind::Url]);
     for span in finder.spans(&raw) {
@@ -476,6 +389,7 @@ fn caption(tweet: &Value, raw: &str, urls: &Value, quote: Option<&QuotedPost>) -
         } else if !attached.contains(&s) {
             let url = expand(s).unwrap_or(s);
             if !is_quote(url) {
+                links.push(url);
                 text.push_str(url);
             }
         }
@@ -486,15 +400,17 @@ fn caption(tweet: &Value, raw: &str, urls: &Value, quote: Option<&QuotedPost>) -
         .and_then(web_url)
         .map(|url| expand(url).unwrap_or(url));
     for url in expanded.iter().map(|(_, url)| *url).chain(card) {
-        if !text.contains(url) && !is_quote(url) {
+        if !is_quote(url) && !links.contains(&url) {
+            links.push(url);
             text.push_str("\n\n");
             text.push_str(url);
         }
     }
     if quote.is_none()
         && let Some((_, link, _)) = referenced(tweet)
-        && let Post::X(id) = &link.post
-        && !text.contains(&format!("/status/{id}"))
+        && !links
+            .iter()
+            .any(|url| Link::parse(url).is_some_and(|other| other.post == link.post))
     {
         text.push_str("\n\n");
         text.push_str(&link.original);
@@ -524,16 +440,6 @@ fn card_image(tweet: &Value) -> Option<Media> {
         }
     }
     None
-}
-
-fn supplement(counts: &mut Counts, id: &str, tweet: &Value) {
-    if tweet["id"] != id {
-        return;
-    }
-    counts.reposts = counts.reposts.or(tweet["retweets"].as_u64());
-    counts.quotes = counts.quotes.or(tweet["quotes"].as_u64());
-    counts.bookmarks = counts.bookmarks.or(tweet["bookmarks"].as_u64());
-    counts.views = counts.views.or_else(|| count(&tweet["views"]));
 }
 
 fn parse(tweet: &Value) -> Option<Preview> {
@@ -567,6 +473,9 @@ fn mp4<'a>(variants: impl Iterator<Item = &'a Value>) -> Option<String> {
 
 fn parse_post(tweet: &Value, quote: Option<Box<QuotedPost>>) -> Option<Preview> {
     let user = &tweet["user"];
+    if !valid_handle(user["screen_name"].as_str()?) || user["protected"] == true {
+        return None;
+    }
     let note = &tweet["note_tweet"];
     let full = note["text"].as_str().filter(|s| !s.is_empty());
     let text = if let Some(text) = full {
@@ -580,7 +489,8 @@ fn parse_post(tweet: &Value, quote: Option<Box<QuotedPost>>) -> Option<Preview> 
         )
     };
     let mut media = Vec::new();
-    for item in array(&tweet["mediaDetails"]).take(4) {
+    let mut indices = Vec::new();
+    for (index, item) in array(&tweet["mediaDetails"]).take(4).enumerate() {
         let Some(mut m) = item["media_url_https"]
             .as_str()
             .and_then(|url| Media::new(url, &["pbs.twimg.com"]))
@@ -592,6 +502,7 @@ fn parse_post(tweet: &Value, quote: Option<Box<QuotedPost>>) -> Option<Preview> 
         m.video = mp4(
             array(&item["video_info"]["variants"]).filter(|v| v["content_type"] == "video/mp4")
         );
+        indices.push(index);
         media.push(m);
     }
     if let Some(card) = card_image(tweet)
@@ -621,6 +532,7 @@ fn parse_post(tweet: &Value, quote: Option<Box<QuotedPost>>) -> Option<Preview> 
             .map(str::to_owned),
         truncated: full.is_none() && note["id"].is_string(),
         media,
+        attachment_indices: Some(indices),
         quote,
         counts: Counts {
             likes: tweet["favorite_count"].as_u64(),
@@ -827,24 +739,6 @@ mod tests {
     }
 
     #[test]
-    fn extra_counts_only_fill_missing_values_for_the_same_post() {
-        let data = json!({"user":{"name":"Sam", "screen_name":"sam"}, "text":"Hi",
-            "favorite_count":42,"conversation_count":3,"quote_count":0});
-        let mut counts = parse(&data).unwrap().counts;
-        assert_eq!(counts.likes, Some(42));
-        assert_eq!(counts.replies, Some(3));
-        assert_eq!(counts.reposts, None);
-        let extra = json!({"id":"20","retweets":4,"quotes":5,"bookmarks":7,"views":null});
-        supplement(&mut counts, "21", &extra);
-        assert_eq!(counts.reposts, None);
-        supplement(&mut counts, "20", &extra);
-        assert_eq!(counts.reposts, Some(4));
-        assert_eq!(counts.quotes, Some(0));
-        assert_eq!(counts.bookmarks, Some(7));
-        assert_eq!(counts.views, None);
-    }
-
-    #[test]
     fn only_the_requested_note_can_complete_a_short_excerpt() {
         let tweet = json!({"user":{"screen_name":"sam"}, "text":"For the",
             "note_tweet":{"id":"note"}, "card":{"url":"https://t.co/doc"}});
@@ -864,6 +758,15 @@ mod tests {
         enrich(&mut p, &tweet, &embedded_post(&page, "20").unwrap());
         assert!(!p.truncated);
         assert_eq!(p.text, "For the record https://example.org/a_b");
+    }
+
+    #[test]
+    fn expanded_link_with_final_punctuation_appears_once() {
+        let data = json!({"user":{"screen_name":"sam"}, "text":"Read https://t.co/a",
+            "entities":{"urls":[{"url":"https://t.co/a","expanded_url":"https://example.org/a."}]},
+            "card":{"url":"https://t.co/a"}
+        });
+        assert_eq!(parse(&data).unwrap().text, "Read https://example.org/a.");
     }
 
     #[test]

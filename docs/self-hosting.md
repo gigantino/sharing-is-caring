@@ -38,12 +38,8 @@ Your proxy must preserve the path, query string and `User-Agent`. Disable shared
 | `PUBLIC_ORIGIN` | Unset | Your public URL without a path. Used for metadata, GitHub preview images, API examples and short Instagram gallery links. Without it GitHub code previews use text. |
 | `PORT` | `8080` | Docker Compose publishes this port on the host's loopback interface. |
 | `BIND` | `127.0.0.1:8080` | The Rust binary listens here. The container uses `0.0.0.0:8080` internally. |
-| `FXTWITTER_COUNTS` | `false` | Set this to `true` to request missing X counts from FxTwitter. |
-| `FXTWITTER_PREVIEWS` | `false` | Set this to `true` to use FxTwitter for full X previews as sharing.sh does. |
 
-By default the server reads X syndication and public post pages. With `FXTWITTER_COUNTS=true`, it sends the post ID to `api.fxtwitter.com` only if X omits repost, quote, bookmark or view counts. The request times out after two seconds.
-
-With `FXTWITTER_PREVIEWS=true`, each uncached X preview sends the post ID to `api.fxtwitter.com`. This takes precedence over `FXTWITTER_COUNTS`. The server waits up to 3.5 seconds for the post. If the lookup fails, it uses the time left in the four-second preview budget to check the public page on X. Browser redirects skip both lookups.
+The standalone server requests X syndication data and public X pages directly. X sometimes returns only a text card or no usable data. The [Cloudflare deployment](cloudflare.md) runs X’s embed widget in a browser to get quoted posts and playable media. A normal click skips these lookups on both servers.
 
 ## Check a deployment
 
@@ -57,7 +53,7 @@ curl -fsS -A 'Discordbot/2.0' "$base/x/20"
 curl -fsS --data-raw 'https://youtu.be/jNQXAC9IVRw?si=discard&t=5' "$base/link"
 ```
 
-Expect `ok`, an HTTP 307 redirect to X, HTML containing `discord:component-embed`, and the path `/jNQXAC9IVRw?t=5`. On Cloudflare, `/healthz` checks only static file delivery.
+Expect `ok`, an HTTP 307 redirect to X, HTML containing `discord:component-embed`, and the path `/jNQXAC9IVRw?t=5`. If X withholds the post, the crawler also gets a redirect. On Cloudflare, `/healthz` checks only static file delivery.
 
 ## Test local changes
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check production or the local Worker provided by Spelter."""
+"""Check production or the local Worker provided by Wrangler."""
 import argparse
 import http.client
 import os
@@ -9,13 +9,13 @@ from urllib.parse import urlsplit
 
 def verify():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--local", action="store_true", help="use the loopback Worker from Spelter dev")
+    parser.add_argument("--local", action="store_true", help="use the loopback Worker from Wrangler dev")
     parser.add_argument("--previews", action="store_true", help="check GitHub, Hugging Face, X and YouTube previews")
     options = parser.parse_args()
     if options.local:
         url = urlsplit(os.environ["SPELTER_URL"])
         if url.scheme != "http" or url.hostname != "127.0.0.1" or not url.port:
-            raise SystemExit("Expected a loopback Worker URL from Spelter")
+            raise SystemExit("Expected a loopback Worker URL from Wrangler")
         client = http.client.HTTPConnection(url.hostname, url.port, timeout=20)
     else:
         client = http.client.HTTPSConnection("sharing.sh", timeout=20)

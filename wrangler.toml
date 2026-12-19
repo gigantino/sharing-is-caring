@@ -16,6 +16,6 @@ watch_dir = ["src", "links/src", "spelter.rs"]
 cpu_ms = 20
 subrequests = 9
 
-[vars]
-FXTWITTER_COUNTS = "false"
-FXTWITTER_PREVIEWS = "false"
+[[services]]
+binding = "X_WIDGET"
+service = "sharing-is-caring-x"
