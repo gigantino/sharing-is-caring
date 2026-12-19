@@ -217,7 +217,12 @@ async fn discovery_files_use_the_configured_origin_and_example() {
         );
         let content = body(response).await;
         assert!(content.contains(origin), "{path}");
-        assert!(!content.contains("sharing.sh"), "{path}");
+        assert!(
+            !content
+                .replace("The extension always uses sharing.sh,", "")
+                .contains("sharing.sh"),
+            "{path}"
+        );
     }
 
     let spec: serde_json::Value =
@@ -442,4 +447,59 @@ async fn github_images_use_the_configured_origin_and_have_a_separate_bounded_cac
             .status(),
         StatusCode::NOT_FOUND
     );
+}
+
+#[tokio::test]
+async fn preview_uses_the_crawlers_cache_and_returns_json() {
+    let app = Arc::new(App::new(None));
+    app.cache.insert(Post::X("20".into()), example()).await;
+    let request = Request::post("/preview")
+        .header(header::CONTENT_TYPE, "text/plain")
+        .body(Body::from("/x/20"))
+        .unwrap();
+    let response = router(app.clone()).oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
+    let payload = body(response).await;
+    let page = bot_page(&app, "/x/20", "Discordbot").await;
+    assert!(page.contains(&payload));
+    assert!(payload.contains("Public caption"));
+}
+
+#[tokio::test]
+async fn incoming_share_prepares_the_builder_without_an_external_redirect() {
+    let request = Request::post("/receive")
+        .body(Body::from(
+            "text=Watch+htTps%3A%2F%2Fyoutu.be%2FjNQXAC9IVRw%3Ft%3D5%26v%3D1",
+        ))
+        .unwrap();
+    let response = router(Arc::new(App::new(None)))
+        .oneshot(request)
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    let path = response.headers()[header::LOCATION].to_str().unwrap();
+    assert!(path.starts_with("/#share="));
+    assert_eq!(
+        url::form_urlencoded::parse(&path.as_bytes()[2..])
+            .next()
+            .unwrap()
+            .1,
+        "htTps://youtu.be/jNQXAC9IVRw?t=5&v=1"
+    );
+}
+
+#[tokio::test]
+async fn oversized_phone_shares_open_the_empty_builder() {
+    let request = Request::post("/receive")
+        .body(Body::from(
+            "x".repeat(sharing_is_caring::SHARE_FORM_LIMIT + 1),
+        ))
+        .unwrap();
+    let response = router(Arc::new(App::new(None)))
+        .oneshot(request)
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(response.headers()[header::LOCATION], "/#share=");
 }

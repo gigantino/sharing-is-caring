@@ -4,6 +4,7 @@ pub(crate) mod http;
 pub mod huggingface;
 mod instagram;
 mod shared;
+mod soundcloud;
 pub mod translation;
 mod x;
 mod youtube;
@@ -29,6 +30,10 @@ pub struct Preview {
     pub truncated: bool,
     #[serde(skip)]
     pub fallback: bool,
+    #[serde(skip)]
+    pub edge_ttl: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub music: Option<String>,
     pub media: Vec<Media>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attachment_indices: Option<Vec<usize>>,
@@ -200,14 +205,14 @@ pub async fn resolve(client: &Client, short: &Short) -> std::result::Result<Link
     match (short.kind, target.host_str(), &link.post) {
         (
             ShortKind::SoundCloud,
-            Some("soundcloud.com" | "m.soundcloud.com"),
+            Some("soundcloud.com" | "www.soundcloud.com" | "m.soundcloud.com"),
             Post::SoundCloud(_),
         )
         | (
             ShortKind::Reddit,
             Some("reddit.com" | "www.reddit.com" | "old.reddit.com"),
             Post::Reddit(_),
-        ) => Ok(link.with_languages(short.languages.clone())),
+        ) => Ok(link),
         _ => Err(Invalid),
     }
 }
@@ -227,16 +232,7 @@ pub async fn fetch(client: &Client, post: &Post, x: &X) -> Result<Preview> {
                 get_json(client, "https://www.reddit.com/oembed", &[("url", &target)]).await?;
             reddit(&data, id)
         }
-        Post::SoundCloud(path) => {
-            let target = format!("https://soundcloud.com/{path}");
-            let data = get_json(
-                client,
-                "https://soundcloud.com/oembed",
-                &[("format", "json"), ("url", &target)],
-            )
-            .await?;
-            soundcloud(&data)
-        }
+        Post::SoundCloud(path) => return soundcloud::fetch(client, path).await,
         Post::Bluesky { actor, key } => {
             let uri = format!("at://{actor}/app.bsky.feed.post/{key}");
             let data = get_json(
@@ -252,6 +248,9 @@ pub async fn fetch(client: &Client, post: &Post, x: &X) -> Result<Preview> {
 }
 
 fn reddit(data: &Value, id: &str) -> Option<Preview> {
+    let (id, comment) = id
+        .split_once("/comment/")
+        .map_or((id, None), |(post, c)| (post, Some(c)));
     let title = data["title"].as_str()?.trim();
     if title.is_empty() {
         return None;
@@ -267,59 +266,33 @@ fn reddit(data: &Value, id: &str) -> Option<Preview> {
         else {
             return None;
         };
+        if let Some(comment) = comment {
+            let slug = path.next()?;
+            if slug.is_empty() || !path.next()?.eq_ignore_ascii_case(comment) {
+                return None;
+            }
+        }
         (post.eq_ignore_ascii_case(id)
             && !sub.eq_ignore_ascii_case("all")
             && (1..=24).contains(&sub.len())
             && sub.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
         .then(|| format!("r/{sub}"))
     })?;
+    let source = if comment.is_some() {
+        match data["author_name"].as_str().filter(|s| {
+            (1..=24).contains(&s.len())
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        }) {
+            Some(author) => format!("Comment by u/{author} in {source}"),
+            None => format!("Comment in {source}"),
+        }
+    } else {
+        source
+    };
     Some(Preview {
         title: source,
         text: title.into(),
-        ..Preview::default()
-    })
-}
-
-fn soundcloud(data: &Value) -> Option<Preview> {
-    let raw = data["title"].as_str()?.trim();
-    if raw.is_empty() {
-        return None;
-    }
-    let (title, track) = match data["author_name"]
-        .as_str()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        Some(artist) => {
-            let track = raw
-                .strip_suffix(&format!(" by {artist}"))
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .unwrap_or(raw);
-            (artist, track)
-        }
-        None => (raw, ""),
-    };
-    let mut text = track.to_owned();
-    if let Some(desc) = data["description"].as_str().map(html::plain_text)
-        && !desc.is_empty()
-        && desc != title
-        && desc != track
-    {
-        if !track.is_empty() {
-            text.push_str("\n\n");
-        }
-        text.push_str(&crate::render::excerpt(&desc, 400, 4));
-    }
-    let image = data["thumbnail_url"].as_str().and_then(|url| {
-        let mut item = Media::new(url, &["sndcdn.com"])?;
-        item.alt = if track.is_empty() { title } else { track }.to_owned();
-        Some(item)
-    });
-    Some(Preview {
-        title: title.into(),
-        text,
-        media: image.into_iter().collect(),
         ..Preview::default()
     })
 }
@@ -465,28 +438,6 @@ mod tests {
         ] {
             assert!(reddit(&data(href), "173399").is_none(), "{href}");
         }
-    }
-
-    #[test]
-    fn soundcloud_uses_the_artist_and_public_artwork() {
-        let data = json!({
-            "title": "Flickermood by Forss", "author_name": " Forss ",
-            "description": "<p>From&nbsp;the <a href='url'>album</a></p> Soulhack",
-            "thumbnail_url": "https://i1.sndcdn.com/art.jpg"
-        });
-        let preview = soundcloud(&data).unwrap();
-        assert_eq!(preview.title, "Forss");
-        assert_eq!(preview.text, "Flickermood\n\nFrom the album Soulhack");
-        assert_eq!(preview.media[0].image, "https://i1.sndcdn.com/art.jpg");
-        assert_eq!(preview.media[0].alt, "Flickermood");
-
-        let playlist = soundcloud(&json!({"title":"Set by Guest", "author_name":"Host", "description":"Set by Guest", "thumbnail_url":"https://evil.test/image"})).unwrap();
-        assert_eq!(playlist.text, "Set by Guest");
-        assert!(playlist.media.is_empty());
-        let unnamed = soundcloud(&json!({"title":"Mix", "thumbnail_url":"https://soundcloud.com/images/fb_placeholder.png"})).unwrap();
-        assert_eq!(unnamed.title, "Mix");
-        assert!(unnamed.text.is_empty() && unnamed.media.is_empty());
-        assert!(soundcloud(&json!({"title":" "})).is_none());
     }
 
     #[test]

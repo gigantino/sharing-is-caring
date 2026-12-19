@@ -220,7 +220,7 @@ impl Link {
                 huggingface::link(path, params, fragment)
             }
             ["sc", artist, ..] if !collides_with_domain_route(artist) => {
-                Self::soundcloud(&segments[1..], params)
+                Self::soundcloud(&segments[1..], params, fragment)
             }
             ["gh", path @ ..] => github::link(path, params, fragment, true),
             ["gist", path @ ..] => github::gist(path, params, fragment),
@@ -244,7 +244,8 @@ impl Link {
             ["g", id] => Share::Chat.link(id),
             ["site", id] => Share::Site.link(id),
             ["b", actor, key] => Self::bluesky(&["profile", actor, "post", key]),
-            ["rd", id] => Self::reddit_post(id),
+            ["rd", id] => Self::reddit(id, None),
+            ["rd", id, "comment", comment] => Self::reddit(id, Some(comment)),
             ["r", code] => Self::instagram(&["reel", code], params),
             ["watch"] | ["shorts" | "live" | "embed", _] => {
                 Self::youtube("youtube.com", segments, params, fragment)
@@ -270,7 +271,7 @@ impl Link {
             host
         };
         if let ("redd.it", [id]) = (host, path) {
-            return Self::reddit_post(id);
+            return Self::reddit(id, None);
         }
         if reddit_host(host) {
             let path = match path {
@@ -278,8 +279,11 @@ impl Link {
                 _ => path,
             };
             return match path {
-                ["comments", id] => Self::reddit_post(id),
-                ["comments", id, slug] if reddit_slug(slug) => Self::reddit_post(id),
+                ["comments", id] => Self::reddit(id, None),
+                ["comments", id, slug] if reddit_slug(slug) => Self::reddit(id, None),
+                ["comments", id, slug, comment] if reddit_slug(slug) => {
+                    Self::reddit(id, Some(comment))
+                }
                 _ => None,
             };
         }
@@ -294,7 +298,7 @@ impl Link {
             host,
             "soundcloud.com" | "www.soundcloud.com" | "m.soundcloud.com"
         ) {
-            return Self::soundcloud(path, params);
+            return Self::soundcloud(path, params, fragment);
         }
         let host = host.strip_prefix("www.").unwrap_or(host);
         match host {
@@ -328,17 +332,24 @@ impl Link {
         }
     }
 
-    fn reddit_post(id: &str) -> Option<Self> {
+    fn reddit(id: &str, comment: Option<&str>) -> Option<Self> {
         if !handle(id, 16, "") {
             return None;
         }
-        let id = id.to_ascii_lowercase();
-        let original = format!("https://www.reddit.com/comments/{id}");
-        let share_path = format!("/rd/{id}");
-        Some(Self::new(Post::Reddit(id), original, share_path))
+        let mut path = id.to_ascii_lowercase();
+        if let Some(comment) = comment {
+            if !handle(comment, 16, "") {
+                return None;
+            }
+            path.push_str("/comment/");
+            path.push_str(&comment.to_ascii_lowercase());
+        }
+        let original = format!("https://www.reddit.com/comments/{path}");
+        let share_path = format!("/rd/{path}");
+        Some(Self::new(Post::Reddit(path), original, share_path))
     }
 
-    fn soundcloud(parts: &[&str], params: &str) -> Option<Self> {
+    fn soundcloud(parts: &[&str], params: &str, fragment: Option<&str>) -> Option<Self> {
         if !matches!(parts, [_, _] | [_, _, _])
             || !parts.iter().all(|s| handle(s, 255, "-_"))
             || secret_token(params)
@@ -366,7 +377,27 @@ impl Link {
         };
         let original = format!("https://soundcloud.com/{path}");
         let share_path = format!("/{prefix}/{path}");
-        Some(Self::new(Post::SoundCloud(path), original, share_path))
+        let mut link = Self::new(Post::SoundCloud(path), original, share_path);
+        if let Some(t) = soundcloud_time(params, fragment) {
+            link.start_track(t);
+        }
+        Some(link)
+    }
+
+    fn start_track(&mut self, seconds: u32) {
+        if !matches!(&self.post, Post::SoundCloud(path) if !path.contains("/sets/")) {
+            return;
+        }
+        if let Some(i) = self.original.find('#') {
+            self.original.truncate(i);
+        }
+        if let Some(i) = self.share_path.find('?') {
+            self.share_path.truncate(i);
+        }
+        self.start_seconds = Some(seconds);
+        self.original
+            .push_str(&format!("#t={}", playback_time(seconds)));
+        self.share_path.push_str(&format!("?t={seconds}"));
     }
 
     fn x(path: &[&str]) -> Option<Self> {
@@ -462,6 +493,22 @@ impl Link {
             original.push_str(&format!("&t={t}s"));
             share_path.push_str(&format!("?t={t}"));
         }
+        let mut append = |key: &str, value: &str| {
+            let pair = format!("{key}={value}");
+            original.push('&');
+            original.push_str(&pair);
+            share_path.push(if share_path.contains('?') { '&' } else { '?' });
+            share_path.push_str(&pair);
+        };
+        if let Some(list) = query(params, "list").filter(|s| handle(s, 128, "_-")) {
+            append("list", &list);
+            if let Some(n) = query(params, "index").and_then(|v| index(&v, 100_000)) {
+                append("index", &n.to_string());
+            }
+        }
+        if let Some(comment) = query(params, "lc").filter(|s| handle(s, 128, "._-")) {
+            append("lc", &comment);
+        }
         Some(Self {
             start_seconds,
             ..Self::new(Post::YouTube(id), original, share_path)
@@ -539,12 +586,23 @@ pub struct Short {
     pub kind: ShortKind,
     pub url: String,
     pub languages: Vec<Language>,
+    pub start_seconds: Option<u32>,
 }
 
 impl Short {
+    pub fn apply(&self, mut link: Link) -> Link {
+        if let Some(t) = self.start_seconds {
+            link.start_track(t);
+        }
+        link.with_languages(self.languages.clone())
+    }
+
     pub fn parse(input: &str) -> Option<Self> {
         let (input, languages) = parse_input(input)?;
-        let input = input.strip_prefix('/').unwrap_or(input).split('#').next()?;
+        let input = input.strip_prefix('/').unwrap_or(input);
+        let (input, fragment) = input
+            .split_once('#')
+            .map_or((input, None), |(p, f)| (p, Some(f)));
         let (path, params) = input.split_once('?').unwrap_or((input, ""));
         let (rest, port) = match path.split_once("://") {
             Some((scheme, rest)) if scheme.eq_ignore_ascii_case("http") => (rest, ":80"),
@@ -564,6 +622,7 @@ impl Short {
                 kind: ShortKind::Reddit,
                 url: format!("https://www.reddit.com/r/{sub}/s/{token}"),
                 languages,
+                start_seconds: None,
             });
         }
         if !host.eq_ignore_ascii_case("on.soundcloud.com")
@@ -576,6 +635,7 @@ impl Short {
             kind: ShortKind::SoundCloud,
             url: format!("https://on.soundcloud.com/{path}"),
             languages,
+            start_seconds: soundcloud_time(params, fragment),
         })
     }
 }
@@ -583,7 +643,10 @@ impl Short {
 #[cfg(feature = "browser")]
 #[wasm_bindgen::prelude::wasm_bindgen]
 pub fn resolve_input(input: &str) -> Option<String> {
-    let short = Short::parse(input)?;
+    let mut short = Short::parse(input)?;
+    if let Some(t) = short.start_seconds {
+        short.url.push_str(&format!("?t={t}"));
+    }
     if short.languages.is_empty() {
         return Some(short.url);
     }
@@ -670,6 +733,40 @@ fn index(s: &str, max: usize) -> Option<usize> {
     s.parse().ok().filter(|n| (1..=max).contains(n))
 }
 
+pub fn playback_time(seconds: u32) -> String {
+    if seconds >= 3600 {
+        format!(
+            "{}:{:02}:{:02}",
+            seconds / 3600,
+            seconds / 60 % 60,
+            seconds % 60
+        )
+    } else {
+        format!("{}:{:02}", seconds / 60, seconds % 60)
+    }
+}
+
+fn soundcloud_time(params: &str, fragment: Option<&str>) -> Option<u32> {
+    let raw = fragment
+        .and_then(|s| query(s, "t"))
+        .or_else(|| query(params, "t"))?;
+    let seconds = if raw.contains(':') {
+        let mut fields = raw.split(':');
+        let mut total = fields.next()?.parse::<u32>().ok()?;
+        for (i, field) in fields.enumerate() {
+            let n = field.parse::<u32>().ok()?;
+            if i >= 2 || field.len() != 2 || n >= 60 {
+                return None;
+            }
+            total = total.checked_mul(60)?.checked_add(n)?;
+        }
+        total
+    } else {
+        timestamp(&raw)?
+    };
+    (seconds > 0).then_some(seconds)
+}
+
 fn timestamp(s: &str) -> Option<u32> {
     let mut remaining = s;
     let mut total = 0u32;
@@ -750,9 +847,31 @@ mod tests {
     }
 
     #[test]
-    fn reddit_rejects_comments_and_invalid_post_paths() {
-        for input in [
+    fn reddit_comments_keep_their_own_post_key_and_public_permalink() {
+        for path in [
+            "https://www.reddit.com/r/rust/comments/173399/comment/AbC1234/?utm_source=app",
             "reddit.com/r/rust/comments/173399/slug/abc1234",
+            "old.reddit.com/comments/173399/_/abc1234/",
+            "/rd/173399/comment/abc1234",
+        ] {
+            let link = Link::parse(path).unwrap();
+            assert_eq!(link.post, Post::Reddit("173399/comment/abc1234".into()));
+            assert_eq!(link.share_path, "/rd/173399/comment/abc1234");
+            assert_eq!(
+                link.original,
+                "https://www.reddit.com/comments/173399/comment/abc1234"
+            );
+            assert_eq!(Link::parse(&link.original).unwrap().post, link.post);
+        }
+    }
+
+    #[test]
+    fn reddit_rejects_invalid_post_and_comment_paths() {
+        for input in [
+            "reddit.com/r/rust/comments/173399/slug/a-b",
+            "reddit.com/r/rust/comments/173399/slug/abc/def",
+            "reddit.com/comments/173399/../abc123",
+            "/rd/173399/comment/aa%2fbb",
             "reddit.com/r/rust",
             "reddit.com/u/spez",
             "reddit.com/r/rust/wiki/index",
@@ -842,6 +961,72 @@ mod tests {
         let link = Link::parse("https://soundcloud.com/status/track").unwrap();
         assert_eq!(link.share_path, "/soundcloud.com/status/track");
         assert_eq!(Link::parse(&link.share_path).unwrap().post, link.post);
+    }
+
+    #[test]
+    fn soundcloud_moments_survive_shortening_and_app_resolution() {
+        for input in [
+            "https://soundcloud.com/Forss/Flickermood?si=discard#t=1:23",
+            "m.soundcloud.com/forss/flickermood?t=1%3A23",
+            "/sc/forss/flickermood?t=83",
+        ] {
+            let link = Link::parse(input).unwrap();
+            assert_eq!(
+                link.original,
+                "https://soundcloud.com/forss/flickermood#t=1:23"
+            );
+            assert_eq!(link.share_path, "/sc/forss/flickermood?t=83");
+            assert_eq!(link.post, Post::SoundCloud("forss/flickermood".into()));
+            assert_eq!(link.start_seconds, Some(83));
+        }
+        let short = Short::parse("/sv/on.soundcloud.com/AbC?si=ignored#t=1:02:03").unwrap();
+        assert_eq!(short.url, "https://on.soundcloud.com/AbC");
+        let link = short.apply(Link::parse("/sc/forss/flickermood?t=5").unwrap());
+        assert_eq!(link.share_path, "/sv/sc/forss/flickermood?t=3723");
+        assert!(link.original.ends_with("#t=1:02:03"));
+        assert_eq!(
+            short
+                .apply(Link::parse("/sc/forss/sets/soulhack").unwrap())
+                .share_path,
+            "/sv/sc/forss/sets/soulhack"
+        );
+        for bad in [
+            "0",
+            "-1",
+            "1:60",
+            "1:2:3:4",
+            "4294967295:59",
+            "1:02javascript:foo",
+        ] {
+            assert_eq!(
+                Link::parse(&format!("/sc/a/b?t={bad}")).unwrap().share_path,
+                "/sc/a/b"
+            );
+        }
+    }
+
+    #[test]
+    fn youtube_keeps_playlist_and_linked_comment_without_splitting_the_video_key() {
+        let video =
+            Link::parse("youtu.be/jNQXAC9IVRw?si=x&list=PLabc-1_&t=1m5s&index=03&lc=Ugj-xyz.123")
+                .unwrap();
+        assert_eq!(
+            video.share_path,
+            "/jNQXAC9IVRw?t=65&list=PLabc-1_&index=3&lc=Ugj-xyz.123"
+        );
+        let reparsed = Link::parse(&video.share_path).unwrap();
+        assert_eq!(video.post, Post::YouTube("jNQXAC9IVRw".into()));
+        assert_eq!(video.original, reparsed.original);
+        assert_eq!(
+            video.into_destination("iPhone"),
+            "https://m.youtube.com/watch?v=jNQXAC9IVRw&t=65s&list=PLabc-1_&index=3&lc=Ugj-xyz.123"
+        );
+        assert_eq!(
+            Link::parse("/jNQXAC9IVRw?list=abc%26si%3Dx&index=2&lc=xyz%22")
+                .unwrap()
+                .share_path,
+            "/jNQXAC9IVRw"
+        );
     }
 
     #[test]

@@ -1,5 +1,5 @@
 const canInstall = typeof window !== 'undefined' && 'serviceWorker' in navigator && 'caches' in window
-const wasm = new URL('./pkg/links_bg.wasm', import.meta.url)
+const wasm = new URL('./pkg/links_bg.wasm?v=2', import.meta.url)
 let parser
 
 async function load() {
@@ -13,7 +13,6 @@ async function load() {
 async function prepareRedirects(response) {
   const cache = await caches.open('sharing-parser')
   await cache.put(wasm, response)
-  await navigator.serviceWorker.register('/redirect.js', { type: 'module' })
 }
 
 function getParser() {
@@ -36,4 +35,7 @@ export async function shorten(input) {
   return response.text()
 }
 
-if (canInstall && !navigator.connection?.saveData) getParser().catch(() => {})
+if (canInstall) {
+  navigator.serviceWorker.register('/redirect.js', { type: 'module' }).catch(() => {})
+  if (!navigator.connection?.saveData) getParser().catch(() => {})
+}

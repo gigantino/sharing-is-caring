@@ -76,6 +76,11 @@ impl X {
             && tweet["id_str"] == id
             && let Some(mut preview) = parse(&tweet)
         {
+            #[cfg(target_arch = "wasm32")]
+            if let Some(until) = tweet["edge_until"].as_u64() {
+                preview.edge_ttl =
+                    Some((until.saturating_sub(worker::Date::now().as_millis()) / 1000).min(60));
+            }
             if cfg!(target_arch = "wasm32") && tweet["recovered"] == true {
                 if missing_media(&preview)
                     && let Some(post) = public_post(client, id, &tweet).await

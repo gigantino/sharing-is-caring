@@ -10,6 +10,36 @@
   "externalDocs": { "url": "https://sharing.sh/index.md" },
   "security": [],
   "paths": {
+    "/preview": {
+      "post": {
+        "operationId": "previewSharePath",
+        "summary": "Prepare a public post for chat and show its Discord preview",
+        "description": "Use a public share path from /link. This fetches the post and may request translations. The player preview uses a thumbnail.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "text/plain": {
+              "schema": { "type": "string", "minLength": 1, "maxLength": 4096 },
+              "example": "/x/jack/20"
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Preview for the link builder.",
+            "content": {
+              "application/json": {
+                "schema": { "type": "object", "required": ["component"], "properties": { "component": { "type": "object" } } }
+              }
+            }
+          },
+          "400": { "description": "Unsupported path." },
+          "404": { "description": "No preview available." },
+          "413": { "description": "The body exceeds 4096 bytes." },
+          "503": { "description": "The short link service is temporarily unavailable." }
+        }
+      }
+    },
     "/link": {
       "post": {
         "operationId": "createSharePath",

@@ -33,7 +33,7 @@ enum Layout {
 
 impl Layout {
     fn for_crawler(crawler: Crawler) -> Self {
-        if crawler == Crawler::Discord {
+        if crawler.discord() {
             Self::Gallery
         } else {
             Self::Full
@@ -166,11 +166,13 @@ pub fn page(
     let youtube = matches!(link.post, Post::YouTube(_));
     let versions = crate::providers::translation::versions(link, preview, translations);
     let video_titles = if youtube { versions.as_slice() } else { &[] };
-    let stats = counts_line(
-        &link.post,
-        &preview.counts,
-        if slack { compact } else { exact },
-    );
+    let stats = music_details(link, preview).unwrap_or_else(|| {
+        counts_line(
+            &link.post,
+            &preview.counts,
+            if slack { compact } else { exact },
+        )
+    });
     let caption = caption::Captions::new(preview, if youtube { &[] } else { &versions });
     let budget = if slack { 900usize } else { 350 }.saturating_sub(stats.len() + 2);
     let quoted = preview
@@ -190,7 +192,18 @@ pub fn page(
         caption.open_graph(budget)
     };
     let site = link.post.site();
-    let (title, source) = if slack && social {
+    let (title, source) = if matches!(link.post, Post::SoundCloud(_)) {
+        let source = preview
+            .handle
+            .as_ref()
+            .map(|artist| format!("{} · {site}", excerpt(artist, 72, 1)));
+        let limit = if slack {
+            slack::TITLE_BYTES
+        } else {
+            TITLE_BYTES
+        };
+        (excerpt(&preview.title, limit, 1), source)
+    } else if slack && social {
         let card = slack::post(preview, site, &versions, og_media, &mut description);
         (card.title, Some(card.source))
     } else {
@@ -207,7 +220,7 @@ pub fn page(
     };
     let site = source.as_deref().unwrap_or(site);
     // Discord hides player descriptions. Keep the player and oEmbed channel attribution intact.
-    let player_title = (crawler == Crawler::Discord && youtube)
+    let player_title = (crawler.discord() && youtube)
         .then(|| counts_line(&link.post, &preview.counts, compact))
         .filter(|line| !line.is_empty())
         .map(|line| {
@@ -234,7 +247,7 @@ pub fn page(
         }
         description.push_str(&stats);
     }
-    let component = if crawler == Crawler::Discord && !youtube {
+    let component = if crawler.discord() && !youtube {
         discord::component(
             link,
             preview,
@@ -309,6 +322,16 @@ fn document(link: &Link, crawler: Crawler, origin: Option<&str>, meta: Metadata<
         component,
     } = meta;
     let slack = crawler == Crawler::Slack;
+    if crawler == Crawler::Preview {
+        return component.unwrap_or_else(|| {
+            let label = caption::markdown(player_title.unwrap_or(title));
+            let mut parts = vec![discord::display(format!("## {label}\n-# {site}"))];
+            if let Some(item) = og_media.first() {
+                parts.push(serde_json::json!({"type":12,"items":[{"media":{"url":item.image}}]}));
+            }
+            discord::container(parts, accent)
+        });
+    }
     let video = og_media.first().and_then(|item| item.video.as_deref());
     let (kind, card) = if video.is_some() || matches!(link.post, Post::YouTube(_)) {
         ("video.other", "player")
@@ -378,6 +401,19 @@ fn document(link: &Link, crawler: Crawler, origin: Option<&str>, meta: Metadata<
         if let Some(start) = link.start_seconds {
             write!(player, "?start={start}").unwrap();
         }
+        if let Some((_, query)) = link.share_path.split_once('?') {
+            for param in query
+                .split('&')
+                .filter(|p| p.starts_with("list=") || p.starts_with("index="))
+            {
+                player.push(if player.contains('?') { '&' } else { '?' });
+                if param.starts_with("list=") {
+                    player.push_str("listType=playlist&");
+                }
+                player.push_str(param);
+            }
+        }
+        let player = escape(&player);
         let (width, height) = player_size.unwrap_or((640, 360));
         writeln!(
             html,
@@ -449,6 +485,14 @@ fn card_title(name: &str, versions: &[(Language, &str)], budget: usize) -> Strin
         }
         _ => excerpt(name, budget, 1),
     }
+}
+
+fn music_details(link: &Link, preview: &Preview) -> Option<String> {
+    let mut details = preview.music.clone()?;
+    if let Some(seconds) = link.start_seconds {
+        write!(details, " · From {}", crate::link::playback_time(seconds)).unwrap();
+    }
+    Some(details)
 }
 
 fn counts_line(post: &Post, counts: &Counts, number: fn(u64) -> String) -> String {

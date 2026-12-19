@@ -5,6 +5,7 @@ const { test } = require('node:test')
 const { Miniflare } = require('miniflare')
 
 const origin = 'https://sharing.sh'
+const parserPath = '/pkg/links_bg.wasm?v=2'
 
 async function browserParser(t) {
   const calls = []
@@ -25,11 +26,15 @@ test('the browser parser shortens URLs without sending them to the Worker', asyn
   const { calls, shorten } = await browserParser(t)
   assert.equal(await shorten('https://x.com/kitlangton/status/2132036234663109088?s=19'), '/x/kitlangton/2132036234663109088')
   assert.equal(await shorten('https://youtu.be/jNQXAC9IVRw?si=abc&t=1m5s'), '/jNQXAC9IVRw?t=65')
+  assert.equal(await shorten('https://youtu.be/jNQXAC9IVRw?list=PLabc&t=1m5s&index=03&lc=Ugj.123'), '/jNQXAC9IVRw?t=65&list=PLabc&index=3&lc=Ugj.123')
+  assert.equal(await shorten('https://www.reddit.com/r/rust/comments/123/slug/abc/'), '/rd/123/comment/abc')
+  assert.equal(await shorten('https://soundcloud.com/excision/robokitty#t=1:23'), '/sc/excision/robokitty?t=83')
   assert.equal(await shorten('https://instagram.com/p/abc/?igsh=abc&img_index=2'), '/p/abc?i=2')
   assert.equal(await shorten('https://instagram.com/reel/abc/?cnvx=abc'), '/r/abc')
   assert.equal(await shorten('https://bsky.app/profile/a.test/post/xyz?utm_source=abc'), '/b/a.test/xyz')
   assert.equal(await shorten('https://example.org/a'), undefined)
-  assert.deepEqual(calls.map(url => url.pathname.split('/').pop()), ['links_bg.wasm'])
+  assert.equal(calls.length, 1)
+  assert.ok(calls[0].href.endsWith(parserPath))
 })
 
 function worker(t, upstream, setup) {
@@ -138,9 +143,11 @@ test('SoundCloud app links resolve once to a public track or playlist', async t 
   const post = (body = token) => request('/link', { method: 'POST', body })
   assert.equal(await (await post()).text(), '/sc/excision/robokitty')
   await visit(request, '/' + token, target)
-  location = 'https://m.soundcloud.com/Artist/sets/Name?si=x'
-  assert.equal(await (await post('/sv,es/' + token)).text(), '/sv,es/sc/artist/sets/name')
-  assert.deepEqual(request.calls.map(url => url.href), Array(3).fill('https://on.soundcloud.com/Ab_1'))
+  assert.equal(await (await post('/sv,es/' + token + '&t=83')).text(), '/sv,es/sc/excision/robokitty?t=83')
+  assert.equal(await (await post()).text(), '/sc/excision/robokitty')
+  location = 'https://www.soundcloud.com/Artist/sets/Name?si=x'
+  assert.equal(await (await post('on.soundcloud.com/Other')).text(), '/sc/artist/sets/name')
+  assert.deepEqual(request.calls.map(url => url.href), ['https://on.soundcloud.com/Ab_1', 'https://on.soundcloud.com/Other'])
   for (location of [
     target + '/s-abc', 'https://soundcloud.com/artist/sets/name/s-abc', target + '?secret_token=1',
     'https://on.soundcloud.com/other', 'http://soundcloud.com/a/b', 'https://evil.test/a/b',
@@ -148,7 +155,7 @@ test('SoundCloud app links resolve once to a public track or playlist', async t 
     '/a/b', target + '?x=a b'
   ]) {
     request.calls.length = 0
-    const response = await post()
+    const response = await post('on.soundcloud.com/invalid')
     assert.equal(response.status, 400, location)
     assert.equal(await response.text(), 'Unsupported post URL.')
     assert.equal(request.calls.length, 1)
@@ -156,7 +163,7 @@ test('SoundCloud app links resolve once to a public track or playlist', async t 
   location = target + '/s-abc'
   for (const agent of ['Mozilla', 'Discordbot']) {
     request.calls.length = 0
-    const response = await request('/' + token, { headers: { 'User-Agent': agent } })
+    const response = await request('/on.soundcloud.com/invalid', { headers: { 'User-Agent': agent } })
     assert.equal(response.status, 404)
     assert.equal(response.headers.get('Location'), null)
     assert.equal(request.calls.length, 1)
@@ -173,16 +180,16 @@ test('Reddit app links follow one redirect to a Reddit post', async t => {
     assert.equal(await (await post('/sv,es/' + token)).text(), '/sv,es/rd/15iyszj')
     await visit(request, '/' + token, 'https://www.reddit.com/comments/15iyszj')
   }
-  assert.deepEqual(request.calls.map(url => url.href), Array(6).fill('https://www.reddit.com/r/comics/s/TjDGhcl22d'))
+  assert.deepEqual(request.calls.map(url => url.href), Array(1).fill('https://www.reddit.com/r/comics/s/TjDGhcl22d'))
   for (location of [
     '//evil.test/r/a/comments/1/', 'http://www.reddit.com/r/a/comments/1/', 'https://evil.test/r/a/comments/1/',
     'https://www.reddit.com/login', 'https://www.reddit.com/r/a/s/other', 'https://x.com/jack/status/20',
     'https://user@reddit.com/comments/1', 'https://reddit.com:8080/comments/1', 'https://np.reddit.com/comments/1'
   ]) {
     request.calls.length = 0
-    assert.equal((await post()).status, 400, location)
+    assert.equal((await post('www.reddit.com/r/comics/s/invalid')).status, 400, location)
     assert.equal(request.calls.length, 1)
-    assert.equal((await request('/' + token)).status, 404, location)
+    assert.equal((await request('/www.reddit.com/r/comics/s/invalid')).status, 404, location)
     assert.equal(request.calls.length, 2)
   }
 })
@@ -246,12 +253,35 @@ test('Reddit previews share oEmbed data by post ID and fall back to the clean po
   }
 })
 
+test('Reddit comment permalinks keep the author and verify the referenced comment', async t => {
+  const request = worker(t, url => {
+    if (url.pathname === '/r/rust/s/share') return Response.redirect('https://www.reddit.com/r/rust/comments/123/slug/abc/')
+    assert.equal(url.origin + url.pathname, 'https://www.reddit.com/oembed')
+    return Response.json({
+      author_name: 'Guest',
+      title: 'The discussion',
+      html: '<a href="https://www.reddit.com/r/rust/comments/123/comment/abc/">Comment</a><a href="https://www.reddit.com/r/rust/comments/123/slug/">thread</a>'
+    })
+  })
+  const path = '/rd/123/comment/abc'
+  const href = 'https://www.reddit.com/comments/123/comment/abc'
+  await visit(request, path, href)
+  assert.equal(request.calls.length, 0)
+  const parts = discord(await (await request('/www.reddit.com/r/rust/s/share')).text())
+  assert.ok(parts[0].content.includes('[Comment by u/Guest in r/rust](' + href + ')'))
+  assert.equal(parts[1].content, 'The discussion')
+  assert.equal(request.calls.at(-1).searchParams.get('url'), 'https://www.reddit.com/r/all/comments/123/comment/abc/')
+  const mismatch = await request('/rd/123/comment/xyz')
+  assert.equal(mismatch.headers.get('Location'), 'https://www.reddit.com/comments/123/comment/xyz')
+})
+
 test('SoundCloud previews share oEmbed data across app links and chat clients', async t => {
   const target = 'https://soundcloud.com/excision/robokitty'
   const request = worker(t, url => {
     if (url.hostname === 'on.soundcloud.com') {
       return Response.redirect((url.pathname === '/missing' ? target + '-missing' : target) + '?si=x')
     }
+    if (url.href === target || url.href === target + '-missing') return new Response(null, { status: 503 })
     assert.equal(url.origin + url.pathname, 'https://soundcloud.com/oembed')
     assert.equal(url.searchParams.get('format'), 'json')
     if (url.searchParams.get('url') === target + '-missing') return new Response(null, { status: 500 })
@@ -271,20 +301,49 @@ test('SoundCloud previews share oEmbed data across app links and chat clients', 
       assert.match(html, /New release/)
       assert.match(html, /#ff5500/)
       assert.doesNotMatch(html, /RoboKitty by Excision|hidden|si=x/)
-      if (agent === 'Slackbot') {
-        assert.match(html, /og:title" content="RoboKitty"/)
-        assert.match(html, /Excision · SoundCloud/)
-      } else {
-        assert.match(html, /og:title" content="Excision"/)
-        assert.match(html, /og:description" content="RoboKitty/)
-      }
-      if (agent === 'Discordbot') assert.match(JSON.stringify(discord(html)), /RoboKitty/)
+      assert.match(html, /og:title" content="RoboKitty"/)
+      assert.match(html, /Excision · SoundCloud/)
+      if (agent === 'Discordbot') assert.ok(discord(html)[0].content.startsWith('## [RoboKitty]('))
     }
   }
   assert.equal(request.calls.filter(url => url.pathname === '/oembed').length, 1)
   const fallback = await request('/on.soundcloud.com/missing')
   assert.equal(fallback.status, 307)
   assert.equal(fallback.headers.get('Location'), target + '-missing')
+})
+
+test('SoundCloud adds public album details and preserves moments per link', async t => {
+  const request = worker(t, url => {
+    const album = url.href.includes('soulhack')
+    if (url.pathname === '/oembed') return Response.json({
+      author_name: album ? 'Forss' : 'Excision',
+      title: album ? 'Soulhack by Forss' : 'Excision & Downlink - Robo Kitty by Excision',
+      description: 'Promo http://example.org/',
+      thumbnail_url: 'https://i1.sndcdn.com/art.jpg'
+    })
+    const item = {
+      hydratable: album ? 'playlist' : 'sound',
+      data: { sharing: 'public', permalink_url: url.href, ...(album
+        ? { is_album: true, track_count: 11, duration: 3247119 }
+        : { full_duration: 250432, duration: 30000 }) }
+    }
+    return new Response('<script>window.__sc_hydration = ' + JSON.stringify([item]) + ';</script>')
+  })
+  const track = '/sc/excision/robokitty'
+  const timed = track + '?t=83'
+  const target = 'https://soundcloud.com/excision/robokitty#t=1:23'
+  await visit(request, timed, target)
+  assert.equal(request.calls.length, 0)
+  const result = await (await request(timed)).text()
+  const parts = discord(result)
+  assert.ok(parts[0].content.includes('## [Robo Kitty](' + target + ')'))
+  assert.match(parts[0].content, /Excision & Downlink · Track · 4:10 · From 1:23/)
+  assert.doesNotMatch(result, /Promo/)
+  assert.equal(parts[1].items[0].media.url, 'https://i1.sndcdn.com/art.jpg')
+  assert.doesNotMatch(await (await request(track)).text(), /1:23/)
+  assert.equal(request.calls.length, 2)
+  const album = discord(await (await request('/sc/forss/sets/soulhack')).text())
+  assert.match(album[0].content, /Forss · Album · 11 tracks · 54:07/)
 })
 
 function widgetMode(t, mode) {
@@ -357,6 +416,15 @@ function scriptedWidget(t, widget, script) {
   const fetch = () => widget.fetch(new Request('https://platform.twitter.com/embed/Tweet.html?id=20'), env, ctx)
   return { env, closed, fetch, tasks }
 }
+
+test('a shared cache outage still allows the direct X widget to answer', async t => {
+  const { default: widget } = await import('../widget/index.js')
+  const tweet = { id_str: '20', user: { screen_name: 'jack' }, text: 'Hello' }
+  const { env, fetch } = scriptedWidget(t, widget, async () =>
+    Response.json({ result: { body: JSON.stringify(tweet) } }))
+  env.POSTS = { getByName: () => ({ fetch: async () => { throw Error('Unavailable') } }) }
+  assert.deepEqual(await (await fetch()).json(), tweet)
+})
 
 test('the browser script only loads the X widget and returns its completed data response', async t => {
   const { default: widget } = await import('../widget/index.js')
@@ -774,6 +842,50 @@ test('a failed widget navigation immediately falls back to the public X page', {
   assert.equal(body.content, 'Still readable')
   await Promise.all(tasks)
   assert.equal(close.mock.callCount(), 1)
+})
+
+test('an incoming phone share survives loss of the service worker', async t => {
+  const request = worker(t, () => assert.fail('receiving a share must not fetch it'))
+  const url = 'HTTPS://soundcloud.com/excision/robokitty#t=1:23'
+  const response = await request('/receive', {
+    method: 'POST', body: new URLSearchParams({ text: 'Robo Kitty\n' + url })
+  })
+  assert.equal(response.status, 303)
+  const target = new URL(response.headers.get('Location'), origin)
+  assert.equal(target.origin, origin)
+  assert.equal(target.pathname, '/')
+  assert.equal(target.search, '')
+  assert.equal(new URLSearchParams(target.hash.slice(1)).get('share'), url)
+  const oversized = await request('/receive', { method: 'POST', body: 'text=' + 'x'.repeat(16384) })
+  assert.equal(oversized.status, 303)
+  assert.equal(oversized.headers.get('Location'), '/#share=')
+})
+
+test('the builder warms the same Discord card as a later crawler without changing redirects', async t => {
+  const request = worker(t, () => Response.json({
+    id_str: '123', user: { screen_name: 'alice' }, text: 'Hello', lang: 'en', edge_until: Date.now() + 300000
+  }))
+  const post = body => request('/preview', { method: 'POST', body })
+  assert.equal((await request('/preview')).status, 405)
+  assert.equal((await post('https://example.com/abc')).status, 400)
+  assert.equal((await post('x'.repeat(5000))).status, 413)
+  assert.equal(request.calls.length, 0)
+  const response = await post('/en/x/123')
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('Content-Type'), 'application/json')
+  assert.equal(response.headers.get('Cache-Control'), 'no-store')
+  const { component } = await response.json()
+  assert.equal(component.type, 17)
+  assert.deepEqual(discord(await (await request('/x/alice/123')).text()), component.components)
+  await visit(request, '/en/x/123', 'https://x.com/i/status/123')
+  assert.equal(request.calls.length, 1)
+})
+
+test('the builder never redirects to a provider for a missing preview', async t => {
+  const request = worker(t, () => new Response(null, { status: 404 }))
+  const response = await request('/preview', { method: 'POST', body: '/rd/123' })
+  assert.equal(response.status, 404)
+  assert.equal(response.headers.get('Location'), null)
 })
 
 test('X widget previews keep the shared author, counts and quoted video on ID-only X links', async t => {
@@ -1394,6 +1506,9 @@ test('Discord and Slack share one YouTube lookup and get separate timestamped pl
   const zero = await (await request('/youtube.com/shorts/jNQXAC9IVRw')).text()
   assert.ok(zero.includes('property="og:video:url" content="https://www.youtube.com/embed/jNQXAC9IVRw"'))
   assert.doesNotMatch(zero, /start=/)
+  const playlist = await (await request('/jNQXAC9IVRw?t=65&list=PLabc&index=3&lc=Ugj.123')).text()
+  assert.ok(playlist.includes('property="og:video:url" content="https://www.youtube.com/embed/jNQXAC9IVRw?start=65&amp;listType=playlist&amp;list=PLabc&amp;index=3"'))
+  assert.ok(playlist.includes('property="og:url" content="https://www.youtube.com/watch?v=jNQXAC9IVRw&amp;t=65s&amp;list=PLabc&amp;index=3&amp;lc=Ugj.123"'))
   assert.deepEqual(request.calls.map(url => url.pathname).sort(), ['/oembed', '/watch'])
 })
 
@@ -1577,6 +1692,24 @@ test('a failed translation keeps the other language or falls back to the origina
   assert.doesNotMatch(pair, /Reworded by Google/)
 })
 
+test('a SoundCloud track without a caption translates the title under the original', async t => {
+  const request = worker(t, url => {
+    if (url.hostname === 'translate.googleapis.com') {
+      assert.equal(url.searchParams.get('q'), 'Summer day')
+      return Response.json([[['Sommardag']]])
+    }
+    if (url.pathname === '/oembed') return Response.json({
+      title: 'Summer day by Forss', author_name: 'Forss', description: 'Promo https://example.com'
+    })
+    return new Response(null, { status: 404 })
+  })
+  const path = '/sv/sc/forss/summer-day'
+  const card = discord(await (await request(path)).text())
+  assert.match(card[0].content, /Summer day/)
+  assert.match(card[1].content, /Sommardag/)
+  assert.match(await (await request(path, slackbot)).text(), /Sommardag/)
+})
+
 test('translation preserves a timestamped YouTube player and the channel name', async t => {
   const request = worker(t, u => {
     if (u.hostname === 'translate.googleapis.com') {
@@ -1608,7 +1741,7 @@ test('the service worker resolves new navigation URLs locally with the same targ
   }
   globalThis.caches = {
     async match(path, options) {
-      assert.equal(path, '/pkg/links_bg.wasm')
+      assert.equal(path, parserPath)
       assert.equal(options.cacheName, 'sharing-parser')
       reads++
       return stored
@@ -1637,6 +1770,7 @@ test('the service worker resolves new navigation URLs locally with the same targ
     headers: { 'Content-Type': 'application/wasm' }
   })
   for (const path of [
+    '/sc/forss/flickermood?t=83', '/jNQXAC9IVRw?list=PLabc&index=2&lc=abc', '/rd/123/comment/zyx',
     '/rd/173399', '/sc/forss/flickermood', '/x/20', '/x/jack/20', '/sv,es/x.com/jack/status/20?s=19', '/x/sam/123/v1',
     '/sv/jNQXAC9IVRw?t=5', '/https://youtu.be/jNQXAC9IVRw?si=a&t=1m5s',
     '/b/bsky.app/3n4dna47nzk2g', '/p/CmUv48DLvxd?i=2',
@@ -1940,6 +2074,69 @@ test('GitHub API fallback uses the public page and follows only numeric reposito
   ])
 })
 
+test('GitHub custom social artwork stays full size alongside native details and shortcuts', async t => {
+  const project = 'aliumutidiz/frame-rust'
+  const base = 'https://github.com/' + project
+  const artwork = 'https://repository-images.githubusercontent.com/1495221850/f8f1b2cb-f4d8-4e98-81a3-25f3dcd49a17'
+  const request = worker(t, ({ hostname, pathname }) => {
+    assert.equal(hostname, 'github.com')
+    if (pathname.endsWith('/contributors')) return Response.json({ contributorCount: 1 })
+    if (pathname.endsWith('/languages')) return Response.json({ languages: [
+      { name: 'Rust', percentage: 89.8, color: '#dea584' },
+      { name: 'Other', percentage: 10.2, color: '#aaaaaa' }
+    ] })
+    assert.equal(pathname, '/' + project)
+    return new Response(`<meta property="og:url" content="${base}">
+      <meta property="og:image" content="${artwork}">
+      <meta property="og:image:alt" content="Wallpaper engine &amp; live preview">
+      <meta name="octolytics-dimension-repository_id" content="1495221850">
+      <script>{"localNavigation":[{"id":"issues","count":2},{"id":"pull-requests","count":0}]}</script>
+      <script data-target="react-app.embeddedData">{"commitCount":114,
+        "overviewFiles":[{"preferredFileType":"readme"},{"preferredFileType":"license","tabName":"MIT"}],
+        "sidebarAboutData":{"description":"A lightweight wallpaper engine","stargazerCount":30,"forksCount":0,
+          "repo":{"ownerAvatarUrl":"https://avatars.githubusercontent.com/u/1?v=4"},
+          "sections":{"releases":{"releaseCount":18}}}}</script>`)
+  })
+  const path = '/github.com/' + project
+  await visit(request, path, base)
+  assert.equal(request.calls.length, 0)
+  const page = await (await request(path)).text()
+  assert.match(page, /name="theme-color" content="#dea584"/)
+  const parts = discord(page)
+  const preview = await (await request('/preview', { method: 'POST', body: path })).json()
+  assert.deepEqual(preview.component.components, parts)
+  assert.equal(parts[0].content, `## [${project}](${base})\nA lightweight wallpaper engine`)
+  assert.equal(parts[1].items[0].media.url, artwork)
+  assert.equal(parts[1].items[0].description, 'Wallpaper engine & live preview')
+  const details = parts.slice(2).map(p => p.content).join('\n')
+  for (const [label, target] of [
+    ['30 stars', '/stargazers'], ['1 contributor', '/graphs/contributors'], ['README', '#readme'],
+    ['18 releases', '/releases'], ['114 commits', '/commits'], ['2 issues', '/issues']
+  ]) assert.ok(details.includes(`[${label}](${base}${target})`))
+  assert.match(details, /Rust 89\.8% · MIT/)
+  for (const html of [page, await (await request('/gh/' + project, slackbot)).text(),
+    await (await request(path, { headers: { 'User-Agent': 'TelegramBot' } })).text()]) {
+    assert.ok(html.includes(`property="og:image" content="${artwork}"`))
+    assert.ok(html.includes(`name="twitter:image" content="${artwork}"`))
+    assert.match(html, /30 stars · 0 forks · 1 contributor/)
+    assert.doesNotMatch(html, /\/card\/|avatars\.githubusercontent/)
+  }
+  assert.equal(request.calls.length, 3)
+})
+
+test('GitHub custom artwork survives oversized escaped alt text', async t => {
+  const image = 'https://repository-images.githubusercontent.com/42/ab-cd'
+  const request = worker(t, ({ pathname }) => pathname.includes('/_sidebar/')
+    ? new Response('', { status: 429 })
+    : new Response(`<meta property="og:url" content="https://github.com/o/r">
+      <meta property="og:image" content="${image}">
+      <meta property="og:image:alt" content="${'&lt;'.repeat(750)}">
+      <meta property="og:description" content="Still visible">`))
+  const parts = discord(await (await request('/gh/o/r')).text())
+  assert.match(parts[0].content, /Still visible/)
+  assert.deepEqual(parts[1].items, [{ media: { url: image }, description: 'o/r' }])
+})
+
 test('one repository lookup feeds the compact image, activity links, alt text and Slack', async t => {
   const base = 'https://github.com/owner/my_repo'
   const about = {
@@ -1952,6 +2149,7 @@ test('one repository lookup feeds the compact image, activity links, alt text an
     if (pathname === '/owner/my_repo') {
       assert.equal(headers.get('range'), 'bytes=0-245759')
       return new Response(`<meta property="og:url" content="${base}">
+        <meta property="og:image" content="https://opengraph.githubassets.com/hash/owner/my_repo">
         <script>{"localNavigation":[{"id":"issues","count":5001},{"id":"pull-requests","count":0}]}</script>
         <script data-target="react-app.embeddedData">{"payload":{"codeViewRepoRoute":{
           "refInfo":{"name":"main"},"overview":{"commitCount":"12,345","overviewFiles":[

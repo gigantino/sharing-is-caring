@@ -3,6 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#5146de">
+  <meta name="referrer" content="no-referrer">
+  <link rel="manifest" href="/app.webmanifest">
+  <link rel="modulepreload" href="/share.js?v=8">
+  <link rel="modulepreload" href="/shorten.js">
+  <link rel="modulepreload" href="/preview.js">
   <title>Sharing is Caring | Link previews for Discord, Slack and Telegram</title>
   <meta name="description" content="Share posts, reels, videos, GitHub links and Hugging Face models with previews in Discord, Slack and Telegram. Each short link opens the original.">
   <link rel="canonical" href="https://sharing.sh/">
@@ -61,7 +67,7 @@
       background: radial-gradient(circle, #dce0f4 1px, transparent 1.2px) center / 20px 20px #f4f5ff;
     }
     main { width: min(100%, 660px); min-width: 0; text-align: center }
-    img { height: auto; width: clamp(112px, 30vw, 154px); display: block; margin: auto }
+    main > img { height: auto; width: clamp(112px, 30vw, 154px); display: block; margin: auto }
     h1 { font-size: clamp(2rem, 8.5vw, 4.1rem); line-height: 1.12; letter-spacing: -.066em; font-weight: 850; margin: 16px 0 }
     p { margin: auto; font-size: 1.1rem; color: var(--muted); text-wrap: balance }
     main > form { margin: 36px 0 15px; display: flex; padding: 7px; gap: 8px; align-items: center; border: 2px solid var(--ink); border-radius: 20px; box-shadow: 0 5px var(--ink); background: white }
@@ -72,13 +78,19 @@
     main > form:focus-within { outline: 4px solid #c3bdff; outline-offset: 5px }
     button { display: inline-flex; cursor: pointer; align-items: center; justify-content: center; gap: 8px; font-weight: 650; border-radius: 12px }
     button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px }
-    button[type=submit] { background: var(--violet); padding: 14px 22px; color: white; white-space: nowrap }
-    button[type=submit]:hover { background: #4034be }
+    button[type=submit], .copy { background: var(--violet); padding: 14px 22px; color: white; white-space: nowrap }
+    button[type=submit]:hover, .copy:hover { background: #4034be }
+    .actions { display: flex; gap: 8px }
+    .actions button { flex: auto }
+    .share { padding: 12px 16px; background: #efedff; color: #4034be }
+    .share:hover { background: #e4e6ff }
     svg { width: 1.1em; height: 1.1em; flex: none }
-    .tools { display: grid; grid-template-columns: auto 1fr; grid-template-rows: minmax(calc(1lh + 16px), auto); align-items: center; column-gap: 8px; padding: 0 4px; font-size: .92rem }
+    .tools { display: grid; grid-template-columns: auto 1fr auto; align-items: center; column-gap: 8px; padding: 0 4px; font-size: .92rem }
     button[hidden] { display: none }
-    #translate, #lines { grid-area: 1 / 1; padding: 8px; color: var(--muted); white-space: nowrap }
-    #lines:hover, #translate:hover, #translate.active { background: #e4e6ff; color: #4034be }
+    .tools button { padding: 8px; color: var(--muted); white-space: nowrap }
+    #translate, #lines { grid-area: 1 / 1 }
+    #preview { grid-area: 1 / 3 }
+    .tools button:hover, #translate.active { background: #e4e6ff; color: #4034be }
     #translate .arrow { width: .85em }
     dialog { color: var(--ink); width: min(390px, 94vw); text-align: left; padding: 24px; border: 2px solid; border-radius: 20px; box-shadow: 0 5px var(--ink) }
     dialog::backdrop { background: #16153855 }
@@ -94,7 +106,32 @@
     #range input { display: block; margin-top: 4px; font-size: 1rem; border: 1px solid #acacca; border-radius: 10px }
     #range input:focus { outline: 3px solid #c3bdff }
     #range button[type=submit], #apply { background: var(--violet); color: white; min-width: 90px }
-    output { grid-area: 1 / 2; justify-self: end; min-height: 1lh; color: var(--violet); font-weight: 600 }
+    #sample { width: min(600px, 94vw); padding: 18px; max-height: 95svh }
+    #sample[open] { display: flex; flex-direction: column }
+    #sample header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px }
+    #sample h2 { margin: 0; font-size: 1.25rem }
+    #sample header button { padding: 8px; color: inherit }
+    #sample header button:hover { background: #efedff }
+    #sample footer { margin-top: 16px; gap: 8px; justify-content: end }
+    #sample .copy { color: white }
+    #content { border-radius: 9px; color: var(--muted); overflow: auto; overscroll-behavior: contain }
+    #content:not(:has(article)) { padding: 26px 8px; text-align: center; background: #f4f5ff }
+    .discord, .discord .byline > div { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr) }
+    .discord { background: #242429; color: #e4e4e8; font: .95rem/1.33 system-ui, sans-serif; border-left: 4px solid; border-radius: 9px; padding: 16px; overflow-wrap: anywhere; white-space: pre-wrap }
+    .discord div:empty { height: .45em }
+    .discord a { color: #58adff; text-decoration: none }
+    .discord a:hover { text-decoration: underline }
+    .discord h3 { margin: 0 0 5px; font-size: 1.28rem; line-height: 1.25 }
+    .discord small { display: block; color: #b7b7c1 }
+    .discord pre { background: #16161b; border-radius: 6px; overflow: auto; margin: 0; padding: 10px; font-size: .85rem }
+    .discord blockquote { margin: 0; padding-left: 12px; border-left: 4px solid #494950; color: #b7b7c1 }
+    .discord .byline { display: grid; grid-template-columns: 1fr min(24%, 90px); gap: 12px; align-items: start }
+    .discord img, .discord video { display: block; width: 100%; max-height: 40svh; border-radius: 8px; object-fit: contain; object-position: left }
+    .discord .byline img { aspect-ratio: 1; object-fit: cover }
+    .gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px }
+    .gallery > :first-child:nth-last-child(odd) { grid-column: span 2 }
+    .gallery > img:not(:only-child) { aspect-ratio: 1.5; object-fit: cover }
+    output { grid-area: 1 / 2; min-height: 1lh; color: var(--violet); font-weight: 600 }
     output.error { color: #a42c46 }
     .examples { display: grid; grid-template-columns: repeat(6, auto); align-items: center; justify-content: center; gap: 0 4px; color: var(--muted); margin: 6px auto 0; font-size: .9rem }
     .examples span { grid-column: 1 / -1 }
@@ -104,8 +141,14 @@
     .shortcut code { overflow-wrap: anywhere; font-size: .95em }
     #prefix { max-width: 100%; padding: 6px 9px; gap: 5px; background: #e4e6ff; color: #4034be; border-radius: 7px; vertical-align: middle }
     #prefix:hover { background: #d7d9ff }
-    .source { display: inline-flex; gap: 6px; align-items: center; margin-top: 24px; padding: 8px; color: var(--muted); font-size: .86rem; text-decoration: none }
+    .source { display: inline-flex; gap: 6px; align-items: center; margin-top: 24px; padding: 8px; color: var(--muted); font-size: .86rem; text-decoration: none; font-weight: 400 }
     .source:hover, .source:focus-visible { color: var(--violet); text-decoration: underline; text-underline-offset: 3px }
+    #setup { width: min(440px, 94vw) }
+    #setup ol { margin: 0; padding-left: 1.3em; font-size: .94rem }
+    #setup li + li { margin-top: 8px }
+    #setup code { overflow-wrap: anywhere }
+    #setup a { background: var(--violet); color: white; text-decoration: none; padding: 10px 14px; border-radius: 12px; font-weight: 650 }
+    @media (pointer: coarse), (max-width: 560px) { #extension { display: none } }
     @media (max-width: 700px) {
       .examples { grid-template-columns: repeat(3, auto) }
     }
@@ -114,10 +157,15 @@
       main > form { flex-direction: column; align-items: stretch; margin-top: 28px }
       .examples { gap: 0 2px }
       .examples button { font-size: .84rem }
-      .tools { grid-template-columns: 1fr; justify-items: center }
-      output { grid-area: 2 / 1; justify-self: center }
+      .tools { padding: 0; font-size: .86rem; column-gap: 2px }
+      .tools button { padding: 8px 4px; gap: 5px }
+      output { grid-area: 2 / 1 / auto / -1 }
+      #sample { padding: 12px }
+      .discord { font-size: .92rem; padding: 12px }
+      .discord h3 { font-size: 1.1rem }
     }
     @media (max-width: 350px) {
+      #preview span, .arrow { display: none }
       .examples { grid-template-columns: repeat(2, auto) }
       output { min-height: 2lh }
     }
@@ -127,13 +175,19 @@
   <main>
     <img src="/icon.svg" width="170" height="116" alt="">
     <h1>Sharing is Caring</h1>
-    <p>Paste a link to a post, tweet, reel or video. Copy the short link into Discord, Slack or Telegram.</p>
+    <p>Paste a public link. Copying it prepares a preview for Discord, Slack or Telegram.</p>
     <form>
       <input type="text" inputmode="url" aria-label="Post URL" placeholder="Paste a public link" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="4096" required>
-      <button type="submit">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></svg>
-        Copy link
-      </button>
+      <div class="actions">
+        <button type="submit">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></svg>
+          Copy link
+        </button>
+        <button type="button" class="share" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6l4-4 4 4m-4-4v12M7 10H4v11h16V10h-3"/></svg>
+          Share
+        </button>
+      </div>
     </form>
     <div class="tools">
       <button id="translate" type="button" aria-haspopup="dialog">
@@ -146,10 +200,14 @@
         <span>Choose lines</span>
       </button>
       <output role="status" aria-atomic="true"></output>
+      <button id="preview" type="button" aria-label="Discord preview" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12c6-11 14-11 20 0-6 11-14 11-20 0Z"/><circle cx="12" cy="12" r="3"/></svg>
+        <span>Discord preview</span>
+      </button>
     </div>
     <dialog aria-labelledby="dialog-title" closedby="any">
       <h2 id="dialog-title">Translate preview</h2>
-      <p>Choose up to two languages. When a chat loads the preview, Google Translate gets the public caption, answer excerpt or video title. The link still opens the original.</p>
+      <p>Choose up to two languages. When you copy, preview or share the link, Google Translate gets the public caption, answer excerpt or video title. The link still opens the original.</p>
       <label>First language<select id="first"><option value="">Original language</option></select></label>
       <label>Second language<select id="second" disabled><option value="">None</option></select></label>
       <footer>
@@ -171,6 +229,19 @@
         </footer>
       </form>
     </dialog>
+    <dialog id="sample" aria-labelledby="sample-title" closedby="any">
+      <header>
+        <h2 id="sample-title">Discord preview</h2>
+        <button type="button" aria-label="Close preview" autofocus>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
+        </button>
+      </header>
+      <div id="content" role="status"></div>
+      <footer>
+        <button type="button" class="share" hidden>Share</button>
+        <button type="button" class="copy">Copy link</button>
+      </footer>
+    </dialog>
     <div class="examples">
       <span>Try an example</span>
       <button data-link="https://x.com/jack/status/20">
@@ -185,7 +256,7 @@
       <button data-link="https://bsky.app/profile/bsky.app/post/3n4dna47nzk2g">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 11C9 5 1-1 1 5c0 8 1 9 7 8-10 2 1 15 4 3 3 12 14-1 4-3 6 1 7 0 7-8 0-6-8 0-11 6Z"/></svg>Bluesky
       </button>
-      <button data-link="https://github.com/anomalyco/thorn/blob/dev/cli/ui.blood#L21-L23">
+      <button data-link="https://github.com/aliumutidiz/frame-rust">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7l-5 5 5 5m10-10 5 5-5 5m-3-13-4 16"/></svg>GitHub
       </button>
       <button data-link="https://huggingface.co/Qwen/Qwen4-35B-A3B">
@@ -204,13 +275,32 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5m-3-13-4 16"/></svg>
       Source on GitHub
     </a>
+    <button class="source" id="extension" type="button" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m4 3 6 17 2-7 7-2Z"/><path d="m13 13 7 7"/></svg>
+      Right-click extension
+    </button>
+    <dialog id="setup" aria-labelledby="setup-title" closedby="any">
+      <h2 id="setup-title">Right-click to copy</h2>
+      <p>Right-click a public link or page in Chrome or Chromium 116 and later. The extension always uses sharing.sh, even on a self-hosted site.</p>
+      <ol>
+        <li>Download the ZIP and extract it to a folder.</li>
+        <li>Open <code>chrome://extensions</code> in a new tab and turn on <strong>Developer mode</strong>.</li>
+        <li>Choose <strong>Load unpacked</strong> and select the extracted folder.</li>
+      </ol>
+      <footer>
+        <button type="button">Close</button>
+        <a href="/right-click.zip" download>Download ZIP</a>
+      </footer>
+    </dialog>
+    <button class="source" type="button" id="install" hidden>Install app</button>
   </main>
   <script type="module">
     import { repositoryInput, previewInput, registerShareTool, selectLines, shareLink } from '/share.js?v=8'
+    import { preview, previewCard } from '/preview.js'
 
     const field = document.querySelector('input')
     const status = document.querySelector('output')
-    let languages = [], pending
+    let languages = [], pending, resolved
     let prefix = location.host + '/'
     const scheme = location.protocol + '//'
     const prefixText = document.querySelector('#prefix code')
@@ -279,6 +369,7 @@
       picker.showModal()
     }
     function apply(codes) {
+      resolved = undefined
       pending = codes.length && !field.value.trim() ? { text: '', languages: codes } : undefined
       selectLanguages(codes)
       picker.close()
@@ -297,6 +388,7 @@
     const start = document.querySelector('#start')
     const end = document.querySelector('#end')
     function updateInput(event) {
+      resolved = undefined
       report()
       const input = previewInput(field.value, location.origin, pending, event?.inputType)
       pending = input.pending
@@ -335,29 +427,80 @@
         updateInput()
       }
     })
-    document.querySelector('form').onsubmit = async event => {
-      event.preventDefault()
+    const form = document.querySelector('form')
+    const sample = document.querySelector('#sample')
+    const content = document.querySelector('#content')
+    async function useLink(action) {
+      if (!form.reportValidity()) return
       const raw = field.value.trim()
       report()
       try {
         const selection = languages
-        const link = await shareLink(raw, location.origin, selection)
+        const link = resolved || await shareLink(raw, location.origin, selection)
         if (field.value.trim() !== raw || languages !== selection) return
         if (!link) return report('Use a supported public link.', true)
-        field.value = link
-        updateInput()
-        try {
-          await navigator.clipboard.writeText(field.value)
-          report('Link copied.')
-        } catch {
-          field.focus()
-          field.select()
-          report('Copy the selected link.')
-        }
+        resolved = link
+        await action(link, preview(link.slice(location.origin.length)))
       } catch {
         report('Try the prefix below.', true)
       }
     }
+    async function send(link, native) {
+      sample.close()
+      field.value = link
+      updateInput()
+      resolved = link
+      try {
+        if (native) return await navigator.share({ url: link })
+        await navigator.clipboard.writeText(link)
+        if (field.value === link) report('Link copied.')
+      } catch (error) {
+        if (field.value !== link || error.name === 'AbortError') return
+        if (native) return report('Try Share again or copy the link.', true)
+        field.focus()
+        field.select()
+        report('Copy the selected link.')
+      }
+    }
+    form.onsubmit = event => {
+      event.preventDefault()
+      useLink(link => send(link, false))
+    }
+    sample.querySelector('.copy').onclick = () => useLink(link => send(link, false))
+    if (navigator.share) {
+      for (const button of document.querySelectorAll('.share')) {
+        button.hidden = false
+        button.onclick = () => useLink(link => send(link, true))
+      }
+    }
+    sample.querySelector('header button').onclick = () => sample.close()
+    sample.onclose = () => content.replaceChildren()
+    document.querySelector('#preview').onclick = () => useLink(async (link, request) => {
+      content.textContent = 'Loading preview…'
+      sample.showModal()
+      const component = await request
+      if (!sample.open || link !== resolved) return
+      if (component) content.replaceChildren(previewCard(component))
+      else content.textContent = 'Preview unavailable. You can still copy this link.'
+    })
+    if (location.hash.startsWith('#share=')) {
+      field.value = new URLSearchParams(location.hash.slice(1)).get('share')
+      history.replaceState(null, '', location.pathname + location.search)
+      updateInput()
+      if (!field.value) report('Share a public link from another app.', true)
+    }
+    const install = document.querySelector('#install')
+    const setup = document.querySelector('#setup')
+    document.querySelector('#extension').onclick = () => setup.showModal()
+    setup.querySelector('button').onclick = () => setup.close()
+    window.addEventListener('beforeinstallprompt', event => {
+      event.preventDefault()
+      install.hidden = false
+      install.onclick = () => {
+        install.hidden = true
+        event.prompt()
+      }
+    })
     registerShareTool(document.modelContext, location.origin).catch(error => {
       console.warn('Could not register the share tool.', error)
     })

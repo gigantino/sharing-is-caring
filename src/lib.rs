@@ -6,6 +6,31 @@ pub mod edge;
 pub mod providers;
 pub mod render;
 
+pub const SHARE_FORM_LIMIT: usize = 4 * LINK_LIMIT;
+
+pub fn received_share(form: &str) -> String {
+    for field in ["url", "text", "title"] {
+        let Some((_, text)) =
+            url::form_urlencoded::parse(form.as_bytes()).find(|(k, _)| k == field)
+        else {
+            continue;
+        };
+        if let Some(link) = text.split_whitespace().find(|word| {
+            word.len() <= LINK_LIMIT
+                && word.split_once("://").is_some_and(|(scheme, rest)| {
+                    !rest.is_empty()
+                        && (scheme.eq_ignore_ascii_case("https")
+                            || scheme.eq_ignore_ascii_case("http"))
+                })
+        }) {
+            let path =
+                percent_encoding::utf8_percent_encode(link, percent_encoding::NON_ALPHANUMERIC);
+            return format!("/#share={path}");
+        }
+    }
+    "/#share=".to_owned()
+}
+
 pub fn share_cache_control(crawler: Option<Crawler>) -> &'static str {
     if crawler.is_some() {
         "no-store"
@@ -16,12 +41,17 @@ pub fn share_cache_control(crawler: Option<Crawler>) -> &'static str {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Crawler {
+    Preview,
     Discord,
     Slack,
     OpenGraph,
 }
 
 impl Crawler {
+    pub fn discord(self) -> bool {
+        matches!(self, Self::Discord | Self::Preview)
+    }
+
     pub fn from_user_agent(user_agent: &str) -> Option<Self> {
         let bytes = user_agent.as_bytes();
         let mut crawler = None;

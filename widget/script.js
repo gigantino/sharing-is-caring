@@ -145,6 +145,5 @@ export async function remotePost(env, ctx, id, url, hosts) {
     pending.set(id, result)
     ctx.waitUntil(result)
   }
-  const { tweet, status } = await result
-  return tweet ? Response.json(tweet) : new Response(null, { status })
+  return result
 }

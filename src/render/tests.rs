@@ -46,6 +46,22 @@ fn gallery_items(doc: &Value) -> &Value {
 }
 
 #[test]
+fn soundcloud_keeps_the_artist_when_the_title_cannot_be_a_markdown_link() {
+    let link = Link::parse("/sc/excision/track?t=83").unwrap();
+    let preview = Preview {
+        title: "Robo Kitty (VIP)".into(),
+        handle: Some("Excision & Downlink".into()),
+        music: Some("Track · 4:10".into()),
+        ..Preview::default()
+    };
+    let doc = component_from(&page(&link, &preview, None));
+    assert_eq!(
+        content(&doc, 0),
+        "## Robo Kitty (VIP)\n-# Excision & Downlink · [Listen](https://soundcloud.com/excision/track#t=1:23) · Track · 4:10 · From 1:23 · SoundCloud"
+    );
+}
+
+#[test]
 fn reddit_links_the_subreddit_and_shows_the_post_title() {
     let link = Link::parse("/rd/173399").unwrap();
     let preview = Preview {

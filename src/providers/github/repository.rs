@@ -1,4 +1,4 @@
-use super::{Client, Details, Preview, Result, Value, http, url, web};
+use super::{Client, Details, Media, Preview, Result, Value, http, url, web};
 use crate::providers::array;
 use futures_util::future::join3;
 use serde::{Deserialize, Serialize};
@@ -418,6 +418,33 @@ fn public_about(about: &Value, repo: &str) -> bool {
             .is_some_and(|s| s.eq_ignore_ascii_case(name))
 }
 
+fn artwork(html: &str, title: &str) -> Option<Media> {
+    let image = web::attr(html, r#"property="og:image" content=""#)?;
+    let (id, file) = image
+        .strip_prefix("https://repository-images.githubusercontent.com/")?
+        .split_once('/')?;
+    let expected = web::attr(
+        html,
+        r#"name="octolytics-dimension-repository_id" content=""#,
+    );
+    if !(1..=20).contains(&id.len())
+        || !id.bytes().all(|b| b.is_ascii_digit())
+        || expected.is_some_and(|expected| id != expected)
+        || !(1..=256).contains(&file.len())
+        || !file
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+    {
+        return None;
+    }
+    let mut media = Media::new(image, &["repository-images.githubusercontent.com"])?;
+    let alt = web::attr(html, r#"property="og:image:alt" content=""#)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(title);
+    media.alt = crate::render::excerpt(&html_escape::decode_html_entities(alt), 900, 4);
+    Some(media)
+}
+
 fn parse(html: &str, repo: &str, canonical: &str, about: &Value) -> Option<(Preview, Repository)> {
     if about["repo"]["isPrivate"] == true {
         return None;
@@ -445,14 +472,25 @@ fn parse(html: &str, repo: &str, canonical: &str, about: &Value) -> Option<(Prev
         None => {
             let fallback =
                 web::attr(html, r#"property="og:description" content=""#).unwrap_or_default();
-            html_escape::decode_html_entities(
-                fallback
-                    .strip_suffix(&format!(" - {canonical}"))
-                    .unwrap_or_default(),
-            )
+            if fallback
+                == format!(
+                    "Contribute to {canonical} development by creating an account on GitHub."
+                )
+            {
+                std::borrow::Cow::Borrowed("")
+            } else {
+                html_escape::decode_html_entities(
+                    fallback
+                        .strip_suffix(&format!(" - {canonical}"))
+                        .unwrap_or(fallback),
+                )
+            }
         }
     };
     let mut preview = details.finish(title, &text, &Value::Null, &Value::Null);
+    if let Some(media) = artwork(html, title) {
+        preview.media.push(media);
+    }
     preview.avatar = about["repo"]["ownerAvatarUrl"]
         .as_str()
         .and_then(|s| super::cdn_url(s, &["avatars.githubusercontent.com"]))
@@ -545,6 +583,44 @@ fn api(data: &Value, repo: &str) -> Option<(Preview, Repository)> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn only_use_artwork_uploaded_for_this_repository() {
+        let art = |url: &str| {
+            let html = format!(
+                r#"<meta property="og:image" content="{url}">
+                <meta name="octolytics-dimension-repository_id" content="42">"#
+            );
+            artwork(&html, "o/r")
+        };
+        let url = "https://repository-images.githubusercontent.com/42/ab-cd";
+        assert_eq!(art(url).unwrap().alt, "o/r");
+        for invalid in [
+            "https://repository-images.githubusercontent.com.example.org/42/ab-cd",
+            "https://repository-images.githubusercontent.com/99/ab-cd",
+            "https://repository-images.githubusercontent.com/42/../ab-cd",
+            "https://opengraph.githubassets.com/hash/o/r",
+            "http://repository-images.githubusercontent.com/42/ab-cd",
+        ] {
+            assert!(art(invalid).is_none());
+        }
+    }
+
+    #[test]
+    fn artwork_and_description_survive_missing_sidebar_data() {
+        let html = r#"<meta property="og:image" content="https://repository-images.githubusercontent.com/42/ab-cd">
+            <meta property="og:description" content="Tools for Rust &amp; Python - o/r">"#;
+        let (post, _) = parse(html, "o/r", "o/r", &Value::Null).unwrap();
+        assert_eq!(post.text, "Tools for Rust & Python");
+        assert_eq!(post.media[0].alt, "o/r");
+    }
+
+    #[test]
+    fn empty_descriptions_skip_github_signup_text() {
+        let html = r#"<meta property="og:description" content="Contribute to o/r development by creating an account on GitHub.">"#;
+        let (post, _) = parse(html, "o/r", "o/r", &Value::Null).unwrap();
+        assert!(post.text.is_empty());
+    }
 
     #[test]
     fn portraits_require_public_account_ids() {
