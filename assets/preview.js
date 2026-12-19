@@ -110,3 +110,47 @@ export function previewCard(component) {
   }
   return card
 }
+
+export function researchRecord(paper) {
+  const record = element('article', 'record')
+  function line(tag, text, css) {
+    if (!text) return
+    const node = element(tag, css)
+    node.textContent = text
+    record.append(node)
+    return node
+  }
+  line('small', [paper.kind, paper.publication_type, paper.date].filter(Boolean).join(' · '))
+  line('h3', paper.title)
+  if (paper.authors.length > 12) {
+    const group = element('details')
+    const summary = element('summary')
+    summary.textContent = paper.authors.slice(0, 3).join(', ') + ' + ' + (paper.authors.length - 3) + ' more'
+    group.append(summary, paper.authors.join(', '))
+    record.append(group)
+  } else {
+    line('p', paper.authors.join(', '), 'authors')
+  }
+  line('p', paper.venue)
+  const links = element('nav')
+  links.setAttribute('aria-label', 'Sources')
+  for (const [label, url] of [['Original', paper.source], ...paper.resources]) {
+    if (label !== 'Original' && url === paper.source) continue
+    const link = element('a')
+    link.textContent = label
+    link.href = url
+    link.target = '_blank'
+    link.rel = 'noopener noreferrer'
+    links.append(link)
+  }
+  record.append(links)
+  if (paper.abstract) {
+    line('h4', paper.kind === 'Internet Archive' ? 'Description' : 'Abstract')
+    line('p', paper.abstract, 'abstract')
+  }
+  line('p', paper.topics.filter(Boolean).join(' · '))
+  line('p', paper.facts.join(' · '))
+  line('h4', 'Citation')
+  line('p', paper.citation, 'citation')
+  return record
+}

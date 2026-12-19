@@ -109,3 +109,37 @@ test('overlapping extension clicks copy and warm only the latest link', async ()
   assert.deepEqual(badges, ['✓'])
   assert.equal(open, false)
 })
+
+test('paper previews preserve bracketed titles and keep complete records and source links', async t => {
+  const { previewCard, researchRecord } = await import('../assets/preview.js')
+  const original = globalThis.document
+  t.after(() => {
+    if (original === undefined) delete globalThis.document
+    else globalThis.document = original
+  })
+  globalThis.document = {
+    createElement(tag) {
+      return {
+        tag, style: {}, children: [],
+        setAttribute(name, value) { this[name] = value },
+        append(...nodes) { this.children.push(...nodes) }
+      }
+    }
+  }
+  const title = 'Observations [part 1] & A_B'
+  const source = 'https://arxiv.org/abs/1706.03762'
+  const card = previewCard({ accent_color: 1, components: [
+    { type: 10, content: '## Observations \\[part 1\\] & A\\_B\n-# [arXiv](' + source + ')' }
+  ] })
+  assert.equal(card.children[0].children[0].children.join(''), title)
+  const link = card.children[0].children[1].children.find(el => el.tag === 'a')
+  assert.equal(link.textContent, 'arXiv')
+  assert.equal(link.href, source)
+  const authors = Array.from({ length: 77 }, (_, i) => 'Author ' + (i + 1))
+  const abstract = 'Long paper. '.repeat(600)
+  const record = researchRecord({ title, source, kind: 'PubMed', publication_type: 'Retracted Publication', authors, abstract, citation: 'Source.', topics: [], facts: [], resources: [['PDF', source.replace('/abs/', '/pdf/')]] })
+  assert.match(record.children.find(e => e.tag === 'small').textContent, /Retracted Publication/)
+  assert.equal(record.children.find(e => e.tag === 'details').children[1], authors.join(', '))
+  assert.equal(record.children.find(e => e.className === 'abstract').textContent, abstract)
+  assert.equal(record.children.find(e => e.tag === 'nav').children.length, 2)
+})

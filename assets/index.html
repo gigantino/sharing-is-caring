@@ -6,11 +6,11 @@
   <meta name="theme-color" content="#5146de">
   <meta name="referrer" content="no-referrer">
   <link rel="manifest" href="/app.webmanifest">
-  <link rel="modulepreload" href="/share.js?v=8">
-  <link rel="modulepreload" href="/shorten.js">
-  <link rel="modulepreload" href="/preview.js?v=2">
+  <link rel="modulepreload" href="/share.js?v=9">
+  <link rel="modulepreload" href="/shorten.js?v=3">
+  <link rel="modulepreload" href="/preview.js?v=3">
   <title>Sharing is Caring | Link previews for Discord, Slack and Telegram</title>
-  <meta name="description" content="Share posts, reels, videos, GitHub links and Hugging Face models with previews in Discord, Slack and Telegram. Each short link opens the original.">
+  <meta name="description" content="Share research papers, posts, videos, GitHub links and Hugging Face models with previews in Discord, Slack and Telegram. Each short link opens the original.">
   <link rel="canonical" href="https://sharing.sh/">
   <link rel="icon" href="/icon.png" sizes="512x512" type="image/png">
   <link rel="apple-touch-icon" href="/icon.png">
@@ -120,6 +120,22 @@
     #format label:has(input) input { position: absolute; opacity: 0; inset: 0; margin: 0; width: 100%; height: 100%; cursor: pointer }
     #format label:has(:checked) { color: #4034be; background: white; box-shadow: 0 1px 4px #22224824 }
     #format label:has(:focus-visible) { outline: 2px solid var(--violet) }
+    #format label[hidden], #content > [hidden] { display: none }
+    #link-actions { flex-wrap: wrap }
+    #cite { margin-right: auto; font-size: .92rem }
+    #cite:hover { background: #efedff }
+    .record { padding: 8px 14px; overflow-wrap: anywhere; color: var(--ink) }
+    .record small { color: var(--violet); font-weight: 650 }
+    .record h3 { font: bold 1.55rem/1.17 Georgia, serif; margin: 8px 0 }
+    .record h4 { margin: 20px 0 6px }
+    .record p { margin: 8px 0; text-wrap: wrap }
+    .record details { font-size: .92rem }
+    .record summary { cursor: pointer; margin-bottom: 6px }
+    .record .authors, .record summary { font-weight: 550; color: var(--ink) }
+    .record nav { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 14px 0; padding: 12px 0; border-block: 1px solid #dedff4 }
+    .record a { color: var(--violet); font-weight: 600; font-size: .92rem; text-underline-offset: 3px }
+    .record .abstract { white-space: pre-line; font: 1.08rem/1.52 Georgia, serif; color: var(--ink); margin-bottom: 18px }
+    .record .citation { padding: 12px; background: #f4f5ff; border-radius: 9px; user-select: all }
     #post, #sample.player #content, #sample.player #link-actions { display: none }
     #sample.player #post { display: block }
     #post p { margin: 0 0 12px }
@@ -146,6 +162,9 @@
     output { grid-area: 1 / 2; min-height: 1lh; color: var(--violet); font-weight: 600 }
     output.error { color: #a42c46 }
     .examples { display: grid; grid-template-columns: repeat(6, auto); align-items: center; justify-content: center; gap: 0 4px; color: var(--muted); margin: 6px auto 0; font-size: .9rem }
+    @media (min-width: 701px) {
+      .examples button:nth-last-child(-n+3) { grid-column: span 2 }
+    }
     .examples span { grid-column: 1 / -1 }
     .examples button { padding: 10px 6px; gap: 6px; white-space: nowrap }
     .examples button:hover { color: var(--violet); background: #e4e6ff }
@@ -173,6 +192,9 @@
       .tools button { padding: 8px 4px; gap: 5px }
       output { grid-area: 2 / 1 / auto / -1 }
       #sample { padding: 12px }
+      #sample footer { gap: 4px }
+      #sample footer button { padding: 10px 8px; font-size: .85rem }
+      .record { padding: 4px 6px }
       .discord { font-size: .92rem; padding: 12px }
       .discord h3 { font-size: 1.1rem }
     }
@@ -219,7 +241,7 @@
     </div>
     <dialog aria-labelledby="dialog-title" closedby="any">
       <h2 id="dialog-title">Translate preview</h2>
-      <p>Choose up to two languages. When you copy, preview or share the link, Google Translate gets the public caption, answer excerpt or video title. The link still opens the original.</p>
+      <p>Choose up to two languages. When you copy, preview or share the link, Google Translate gets the public caption, abstract excerpt, answer excerpt or video title. The link still opens the original.</p>
       <label>First language<select id="first"><option value="">Original language</option></select></label>
       <label>Second language<select id="second" disabled><option value="">None</option></select></label>
       <footer>
@@ -251,6 +273,7 @@
       <div id="format" role="radiogroup" aria-label="Discord format" hidden>
         <label><input type="radio" name="format" id="card" checked>Link card</label>
         <label><input type="radio" name="format" id="player">SoundCloud player</label>
+        <label hidden><input type="radio" name="format" id="record">Full record</label>
       </div>
       <div id="content" role="status"></div>
       <div id="post">
@@ -262,6 +285,7 @@
         </footer>
       </div>
       <footer id="link-actions">
+        <button type="button" id="cite" aria-live="polite" hidden>Copy citation</button>
         <button type="button" class="share" hidden>Share</button>
         <button type="button" class="copy">Copy link</button>
       </footer>
@@ -285,6 +309,15 @@
       </button>
       <button data-link="https://huggingface.co/Qwen/Qwen4-35B-A3B">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 1 18 0M9 9h.01M15 9h.01M9 13q3 3 6 0M2 16l4 2-1-4c3 0 3 4 5 5v3H6l-4-3zm20 0-4 2 1-4c-3 0-3 4-5 5v3h4l4-3z"/></svg>Hugging Face
+      </button>
+      <button data-link="https://arxiv.org/abs/1706.03762">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M5 2h9l5 5v15H5zM14 2v6h5M8 12h8m-8 4h6"/></svg>arXiv
+      </button>
+      <button data-link="https://www.alphaxiv.org/abs/2601.22040">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M10 9l5 3-5 3z"/></svg>alphaXiv
+      </button>
+      <button data-link="https://pubmed.ncbi.nlm.nih.gov/37063989/">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 6Q7 3 2 4v15q5-1 10 2 5-3 10-2V4q-5-1-10 2v15"/></svg>PubMed
       </button>
     </div>
     <p class="shortcut">
@@ -319,8 +352,8 @@
     <button class="source" type="button" id="install" hidden>Install app</button>
   </main>
   <script type="module">
-    import { repositoryInput, previewInput, registerShareTool, selectLines, shareLink } from '/share.js?v=8'
-    import { preview, previewCard } from '/preview.js?v=2'
+    import { repositoryInput, previewInput, registerShareTool, selectLines, shareLink } from '/share.js?v=9'
+    import { preview, previewCard, researchRecord } from '/preview.js?v=3'
 
     const field = document.querySelector('input')
     const status = document.querySelector('output')
@@ -492,7 +525,33 @@
     }
     sample.querySelector('#link-actions .copy').onclick = () => useLink(link => send(link, false))
     const format = document.querySelector('#format')
-    format.onchange = () => sample.classList.toggle('player', document.querySelector('#player').checked)
+    const player = document.querySelector('#player')
+    const record = document.querySelector('#record')
+    const cite = document.querySelector('#cite')
+    format.onchange = () => {
+      sample.classList.toggle('player', player.checked)
+      const card = content.querySelector('.discord')
+      card.hidden = record.checked
+      const paper = content.querySelector('.record')
+      if (paper) paper.hidden = !record.checked
+      if (record.checked) card.querySelector('video')?.pause()
+      content.scrollTop = 0
+    }
+    cite.onclick = async () => {
+      const citation = content.querySelector('.citation')
+      if (!citation) return
+      try {
+        await navigator.clipboard.writeText(citation.textContent)
+        if (citation.isConnected) cite.textContent = 'Citation copied'
+      } catch {
+        if (!citation.isConnected) return
+        record.checked = true
+        format.onchange()
+        citation.scrollIntoView({ block: 'center' })
+        getSelection().selectAllChildren(citation)
+        cite.textContent = 'Copy selected text'
+      }
+    }
     const message = sample.querySelector('textarea')
     const feedback = sample.querySelector('#post [role=status]')
     sample.querySelector('#post .copy').onclick = async () => {
@@ -524,6 +583,10 @@
       sample.classList.remove('player')
       document.querySelector('#card').checked = true
       format.hidden = true
+      cite.hidden = true
+      cite.textContent = 'Copy citation'
+      record.parentElement.hidden = true
+      player.parentElement.hidden = true
       message.value = ''
       feedback.textContent = ''
       content.textContent = 'Loading preview…'
@@ -535,7 +598,15 @@
         return
       }
       content.replaceChildren(previewCard(data.component))
-      if (data.discord_message) {
+      if (data.research) {
+        const paper = researchRecord(data.research)
+        paper.hidden = true
+        content.append(paper)
+        record.parentElement.hidden = false
+        format.hidden = false
+        cite.hidden = false
+      } else if (data.discord_message) {
+        player.parentElement.hidden = false
         message.value = data.discord_message
         format.hidden = false
       }

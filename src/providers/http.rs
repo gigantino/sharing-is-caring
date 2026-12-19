@@ -16,18 +16,18 @@ pub struct Client {
 #[cfg(target_arch = "wasm32")]
 impl Client {
     pub fn for_lookup(requests: u8) -> Self {
+        Self::with_budget(requests, 4000)
+    }
+
+    fn with_budget(requests: u8, ms: u64) -> Self {
         Self {
-            deadline: worker::Date::now().as_millis() + 4000,
+            deadline: worker::Date::now().as_millis() + ms,
             remaining: std::cell::Cell::new(requests),
         }
     }
 
     pub fn for_post(post: &crate::link::Post, requests: u8) -> Self {
-        let mut client = Self::for_lookup(requests);
-        if matches!(post, crate::link::Post::X(_)) {
-            client.deadline += 2500;
-        }
-        client
+        Self::with_budget(requests, super::lookup_timeout_ms(post))
     }
 
     fn reserve(&self) -> Result<()> {

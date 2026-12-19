@@ -12,6 +12,7 @@ mod caption;
 mod discord;
 mod github;
 mod huggingface;
+mod research;
 mod slack;
 
 pub(crate) use caption::translation_source;
@@ -122,6 +123,9 @@ pub fn page(
     crawler: Crawler,
     translations: &[Option<String>],
 ) -> String {
+    if let (Post::Research(kind, id), Some(details)) = (&link.post, preview.research.as_deref()) {
+        return research::page(link, *kind, id, preview, details, crawler, translations);
+    }
     if let (Post::GitHub(kind, _), Some(details)) = (&link.post, preview.github.as_deref()) {
         return github::page(link, *kind, preview, details, origin, crawler);
     }
@@ -151,6 +155,7 @@ pub fn page(
         Post::Bluesky { .. } => 0x1185fe,
         Post::Reddit(_) => 0xff4500,
         Post::SoundCloud(_) => 0xff5500,
+        Post::Research(..) => 0x3f82de,
     };
     let media = match link.media_index {
         Some(i) => preview
@@ -374,7 +379,7 @@ fn document(link: &Link, crawler: Crawler, origin: Option<&str>, meta: Metadata<
     if slack
         || matches!(
             link.post,
-            Post::Shared(..) | Post::GitHub(..) | Post::HuggingFace(..)
+            Post::Shared(..) | Post::GitHub(..) | Post::HuggingFace(..) | Post::Research(..)
         )
     {
         tag(&mut html, "twitter:title", title);

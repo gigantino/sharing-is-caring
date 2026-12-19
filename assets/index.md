@@ -1,6 +1,6 @@
 # Sharing is Caring
 
-[Sharing is Caring](https://sharing.sh/) makes short links for public posts on X, Instagram, YouTube, Bluesky, Reddit, SoundCloud, GitHub, Hugging Face, Claude and ChatGPT. A chat app can show a preview of the post. People who open the link go to the original site.
+[Sharing is Caring](https://sharing.sh/) makes short links for [papers and archive items](#papers-and-archive-items) and public posts on X, Instagram, YouTube, Bluesky, Reddit, SoundCloud, GitHub, Hugging Face, Claude and ChatGPT. A chat app can show a preview. People who open the link go to the original site.
 
 ## Make a link without an API call
 
@@ -39,13 +39,37 @@ For Hugging Face, send the public Hub URL, such as `https://huggingface.co/Qwen/
 
 For an app, use the public Claude Artifact or the homepage of the published ChatGPT Site on `name.account.chatgpt.site`. Shared ChatGPT conversations and Canvas links open the original, but may show a generic preview when hosted on Cloudflare. If the server can read a public chat, the preview can include the first answer. Do not send private chat or editor links.
 
-For a translated preview, prefix the request body with one or two [language codes](/languages.txt). Sending `/sv,es/https://x.com/jack/status/20` returns `/sv,es/x/jack/20`. A chat app requesting that link gets Swedish and Spanish in that order. Google Translate receives the public caption, answer excerpt or YouTube title only when a translated preview needs it. If translation fails, the original is available. Clicks always open the original.
+For a translated preview, prefix the request body with one or two [language codes](/languages.txt). Sending `/sv,es/https://x.com/jack/status/20` returns `/sv,es/x/jack/20`. A chat app requesting that link gets Swedish and Spanish in that order. Google Translate receives the public caption, abstract, description, answer excerpt or title only when a translated preview needs it. Long translations may cover only an excerpt. If translation fails, the original is available. Clicks always open the original.
 
 The API accepts a UTF-8 text body up to 4,096 bytes. It returns HTTP 200 with a relative path, HTTP 400 for an empty or unsupported URL, or HTTP 413 for a larger body. Send the URL itself without JSON quotes or a form field name.
+
+## Papers and archive items
+
+Paste a paper URL into the [builder](https://sharing.sh/) and open **Discord preview**. Choose **Full record** to read the full abstract and author list available from the source. **Copy citation** copies a plain-text reference with a DOI or source link. For Internet Archive items, the record shows the creators and description.
+
+| Original URL | Response path |
+| --- | --- |
+| `https://arxiv.org/pdf/1706.03762v1#page=8` | `/arxiv/pdf/1706.03762v1?page=8` |
+| `https://www.alphaxiv.org/abs/2601.22040` | `/alpha/2601.22040` |
+| `https://pubmed.ncbi.nlm.nih.gov/37994696/` | `/pubmed/37994696` |
+| `https://pmc.ncbi.nlm.nih.gov/articles/PMC10767826/` | `/pmc/PMC10767826` |
+| `https://doi.org/10.18653/v1/N19-1423` | `/doi/10.18653/v1/N19-1423` |
+| `https://www.biorxiv.org/content/10.64898/2026.05.27.728162v1` | `/biorxiv/10.64898/2026.05.27.728162v1` |
+| `https://www.medrxiv.org/content/10.1101/2023.03.03.23286483v1.full` | `/medrxiv/10.1101/2023.03.03.23286483v1.full` |
+| `https://openreview.net/forum?id=YicbFdNTTy` | `/openreview/YicbFdNTTy` |
+| `https://archive.org/details/aliceinwonderlan00carriala/page/n3/mode/2up` | `/archive/aliceinwonderlan00carriala/page/n3/mode/2up` |
+
+Keep the version, page or section in the input. The first example opens page 8 of version 1 in PDF viewers that support page links. The PubMed and PubMed Central links describe the same paper and open the abstract and full text respectively.
+
+Depending on the record, the card can include the journal, publication date, subjects, citation count, and links to the PDF, source code, reviews or published version. When alphaXiv provides a video overview, Discord can play it alongside the abstract on both arXiv and alphaXiv shares.
+
+Sharing.sh fits each Discord card into 3,000 bytes including formatting and links. If an abstract or description needs more room, the card includes an excerpt and a link to read the rest at the source. Other chat apps may shorten previews further. Some records lack an abstract. If the source metadata is unavailable, the link still opens the original URL.
 
 ## Check a preview
 
 Send a public share path such as `/x/jack/20` as a plain text body to `POST /preview`. It fetches the post and returns JSON with a `component` field. The builder uses the same component as Discord, or an approximation with the thumbnail for YouTube players. The response is HTTP 404 when no preview is available. You can still share the path. Copying, sharing and opening the Discord preview in the builder all request this endpoint.
+
+For the nine sources above, read `research.abstract`, `research.authors` and `research.citation` for the original record before the card size limit applies. Each entry in `research.resources` is a pair containing a label and a URL. Missing values can be empty strings or arrays.
 
 For a SoundCloud track, open **Discord preview**, choose **SoundCloud player**, then **Copy for Discord**. Paste the whole message into chat. It includes the track details and original SoundCloud link so Discord can show the player when available. The API returns this text in `discord_message` for individual tracks. **Copy link** still gives you a short link with a rich card. Albums and playlists keep their tracklists.
 

@@ -3,7 +3,7 @@
   "info": {
     "title": "Sharing is Caring",
     "version": "1.0.0",
-    "description": "Make short links for public posts on X, Instagram, YouTube, Bluesky, Reddit, SoundCloud, GitHub, Hugging Face, Claude and ChatGPT. Chat apps can display previews. People who open a link go to the original post.",
+    "description": "Make short links for public papers, archive items and posts on X, Instagram, YouTube, Bluesky, Reddit, SoundCloud, GitHub, Hugging Face, Claude and ChatGPT. Chat apps can display previews. People who open a link go to the original site.",
     "license": { "name": "MIT", "identifier": "MIT" }
   },
   "servers": [{ "url": "https://sharing.sh" }],
@@ -13,8 +13,8 @@
     "/preview": {
       "post": {
         "operationId": "previewSharePath",
-        "summary": "Prepare a public post for chat and show its Discord preview",
-        "description": "Use a public share path from /link. This fetches the post and may request translations. The player preview uses a thumbnail.",
+        "summary": "Prepare a public link for chat and show its Discord preview",
+        "description": "Use a public share path from /link, such as /alpha/2601.22040. This fetches the public record and may request translations. The YouTube player preview uses a thumbnail. Research previews include the available original abstract and author list even when the Discord card shows an excerpt.",
         "requestBody": {
           "required": true,
           "content": {
@@ -34,14 +34,41 @@
                   "required": ["component"],
                   "properties": {
                     "component": { "type": "object" },
-                    "discord_message": { "type": "string", "description": "For SoundCloud tracks, a Discord message with credits, available counts and the original track link for playback." }
+                    "discord_message": { "type": "string", "description": "For SoundCloud tracks, a Discord message with credits, available counts and the original track link for playback." },
+                    "research": {
+                      "type": "object",
+                      "description": "Public paper or Internet Archive record. Missing details can be empty strings or arrays.",
+                      "properties": {
+                        "kind": { "type": "string", "description": "Source name, such as alphaXiv or PubMed." },
+                        "publication_type": { "type": "string", "description": "Record type or notice from the source, such as Systematic Review or Retracted Publication." },
+                        "title": { "type": "string" },
+                        "authors": { "type": "array", "items": { "type": "string" } },
+                        "abstract": { "type": "string", "description": "Full available original abstract or Internet Archive description." },
+                        "venue": { "type": "string", "description": "Journal, conference or publisher." },
+                        "date": { "type": "string", "description": "Display date from the public record." },
+                        "topics": { "type": "array", "items": { "type": "string" } },
+                        "facts": { "type": "array", "items": { "type": "string" }, "description": "Additional details such as revision dates and citation counts." },
+                        "citation": { "type": "string", "description": "Plain-text citation with a DOI or source link." },
+                        "source": { "type": "string", "format": "uri", "description": "Original destination, including the selected version, page or section." },
+                        "resources": {
+                          "type": "array",
+                          "description": "Related links, each given as a label and URL.",
+                          "items": {
+                            "type": "array",
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "prefixItems": [{ "type": "string" }, { "type": "string", "format": "uri" }]
+                          }
+                        }
+                      }
+                    }
                   }
                 }
               }
             }
           },
           "400": { "description": "Unsupported path." },
-          "404": { "description": "No preview available." },
+          "404": { "description": "No preview available. The share path still redirects to the original." },
           "413": { "description": "The body exceeds 4096 bytes." },
           "503": { "description": "The short link service is temporarily unavailable." }
         }
@@ -50,8 +77,8 @@
     "/link": {
       "post": {
         "operationId": "createSharePath",
-        "summary": "Make a share path for one public post",
-        "description": "Send the original URL as plain text. The server checks the URL without fetching the post and follows one redirect for on.soundcloud.com and Reddit /r/.../s/... app links. It drops tracking parameters and preserves start times, media selections, GitHub anchors and Hugging Face viewer rows. Keep #L21-L23 in a GitHub file URL to get ?L21-L23 in the returned path. GitHub and Hugging Face repository previews stay in the original language. For translated previews, prefix the body with one or two codes from /languages.txt. For example, /sv,es/https://x.com/jack/status/20 returns /sv,es/x/jack/20. Google Translate receives the caption, answer excerpt or video title only for translated previews.",
+        "summary": "Make a share path for one public URL",
+        "description": "Send the original URL as plain text. The server checks the URL without fetching the post and follows one redirect for on.soundcloud.com and Reddit /r/.../s/... app links. It drops tracking parameters and preserves start times, media selections, GitHub anchors and Hugging Face viewer rows. Keep #L21-L23 in a GitHub file URL to get ?L21-L23 in the returned path. GitHub and Hugging Face repository previews stay in the original language. For arXiv, alphaXiv, PubMed, PubMed Central, doi.org, bioRxiv, medRxiv, OpenReview and Internet Archive details links, keep the version, page and section in the URL. For example, https://www.alphaxiv.org/abs/2601.22040 returns /alpha/2601.22040. For translated previews, prefix the body with one or two codes from /languages.txt. For example, /sv,es/https://x.com/jack/status/20 returns /sv,es/x/jack/20. Google Translate receives the public caption, abstract, description, answer excerpt or title only for translated previews.",
         "requestBody": {
           "required": true,
           "content": {
