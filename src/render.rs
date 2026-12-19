@@ -166,13 +166,14 @@ pub fn page(
     let youtube = matches!(link.post, Post::YouTube(_));
     let versions = crate::providers::translation::versions(link, preview, translations);
     let video_titles = if youtube { versions.as_slice() } else { &[] };
-    let stats = music_details(link, preview).unwrap_or_else(|| {
-        counts_line(
-            &link.post,
-            &preview.counts,
-            if slack { compact } else { exact },
-        )
-    });
+    let mut stats = counts_line(
+        &link.post,
+        &preview.counts,
+        if slack { compact } else { exact },
+    );
+    if let Some(music) = &preview.music {
+        stats = music.description(link, &stats, slack);
+    }
     let caption = caption::Captions::new(preview, if youtube { &[] } else { &versions });
     let budget = if slack { 900usize } else { 350 }.saturating_sub(stats.len() + 2);
     let quoted = preview
@@ -487,16 +488,63 @@ fn card_title(name: &str, versions: &[(Language, &str)], budget: usize) -> Strin
     }
 }
 
-fn music_details(link: &Link, preview: &Preview) -> Option<String> {
-    let mut details = preview.music.clone()?;
-    if let Some(seconds) = link.start_seconds {
-        write!(details, " · From {}", crate::link::playback_time(seconds)).unwrap();
+pub(crate) fn date(ts: i64) -> Option<String> {
+    use chrono::Datelike;
+    let time = chrono::DateTime::from_timestamp(ts, 0)?;
+    let months = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    Some(format!(
+        "{} {} {}",
+        time.day(),
+        months[time.month0() as usize],
+        time.year()
+    ))
+}
+
+impl crate::providers::soundcloud::Details {
+    fn byline(&self, link: &Link) -> String {
+        let mut summary = self.summary.clone();
+        if let Some(seconds) = link.start_seconds {
+            write!(summary, " · From {}", crate::link::playback_time(seconds)).unwrap();
+        }
+        summary
     }
-    Some(details)
+
+    fn description(&self, link: &Link, stats: &str, slack: bool) -> String {
+        let mut text = self.byline(link);
+        let limit = if slack { 600usize } else { 255 };
+        let details = [self.facts.as_str(), self.credits.as_str()]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let room = limit.saturating_sub(text.len() + stats.len() + 2);
+        if !details.is_empty() && room > 8 {
+            write!(text, "\n{}", excerpt(&details, room, 2)).unwrap();
+        }
+        if !stats.is_empty() {
+            write!(text, "\n{stats}").unwrap();
+        }
+        if !self.tracks.is_empty() && text.len() + 40 < limit {
+            let titles = self
+                .tracks
+                .iter()
+                .map(|t| t.title.as_str())
+                .collect::<Vec<_>>()
+                .join(" · ");
+            let titles = excerpt(&titles, limit - text.len() - 16, 1);
+            write!(text, "\nTracks include {titles}").unwrap();
+        }
+        text
+    }
 }
 
 fn counts_line(post: &Post, counts: &Counts, number: fn(u64) -> String) -> String {
-    let (reply, replies) = if matches!(post, Post::Instagram(_) | Post::YouTube(_)) {
+    let (reply, replies) = if matches!(
+        post,
+        Post::Instagram(_) | Post::YouTube(_) | Post::SoundCloud(_)
+    ) {
         ("comment", "comments")
     } else {
         ("reply", "replies")
@@ -509,7 +557,11 @@ fn counts_line(post: &Post, counts: &Counts, number: fn(u64) -> String) -> Strin
         (counts.bookmarks, "bookmark", "bookmarks"),
         (counts.views, "view", "views"),
     ];
-    if matches!(post, Post::YouTube(_)) {
+    if matches!(post, Post::SoundCloud(_)) {
+        fields[5] = (counts.views, "play", "plays");
+        fields.swap(1, 2);
+    }
+    if matches!(post, Post::YouTube(_) | Post::SoundCloud(_)) {
         fields.rotate_right(1);
     }
     fields

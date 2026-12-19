@@ -8,7 +8,7 @@ The [link builder](https://sharing.sh/) gives you a complete URL. [`POST /link`]
 | Instagram | `/p/CmUv48DLvxd?i=2` | The caption and the second slide of a carousel |
 | Instagram Reels | `/r/Dg4LBFxBQFx` | A video if Instagram supplies one, otherwise a thumbnail |
 | YouTube | `/jNQXAC9IVRw?t=65` | The YouTube player at 1:05 if the video allows embedding |
-| SoundCloud | `/sc/excision/robokitty?t=83` | Track, artist, duration and artwork. The link opens at 1:23. |
+| SoundCloud | `/sc/excision/robokitty?t=83` | Artwork, artist, duration, credits and public counts. The link opens at 1:23. |
 | Reddit | `/rd/1b82ahh/comment/ktqi0g4` | Discussion title, subreddit and comment author when available. Open the link to read the comment. |
 | Bluesky | `/b/bsky.app/3n4dna47nzk2g` | Post text, photos, link cards and video thumbnails |
 
@@ -122,7 +122,7 @@ On X, Instagram and Bluesky, Discord shows public counts below the post as text.
 - **Instagram** supplies captions, media and counts through its public embed. If that fails, the server checks the post's Open Graph tags.
 - **YouTube** supplies the title and thumbnail through oEmbed. The server also checks the watch page for a description, likes and views. If that takes longer than 1.8 seconds, the player still works without counts.
 - **Reddit** supplies the post title and subreddit through oEmbed. If Reddit blocks or rate-limits a host such as Cloudflare Workers, sharing.sh redirects to the original post.
-- **SoundCloud** supplies artwork, titles and artist credits through oEmbed. A parallel request checks the public page for duration, release type and track count. The card omits long descriptions and promotional links.
+- **SoundCloud** supplies artwork, titles and artist credits through oEmbed. A parallel request checks the same public page for the full duration, release date, genre, label, credits, follower count and available plays, likes, reposts and comments. When no release date is available, **Posted** shows SoundCloud’s displayed date or, if missing, the date the item was created. Albums and playlists show up to five linked tracks in their original order on Discord. If the set has no artwork, the card can use a public track’s cover. When only oEmbed is available, sharing.sh retries the full details after a minute.
 - **Bluesky** publishes posts, attachments and counts through its public API.
 
 Browsers follow a [local or server redirect](redirects.md). Chat crawlers get HTML with Open Graph tags. The original platforms serve photos and videos directly in most cases. When the X widget fails, sharing.sh can combine the public player’s video and audio into an MP4 for clips up to 90 seconds and 10 MiB. Longer clips or unsupported streams may show a still image instead.

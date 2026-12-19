@@ -51,7 +51,10 @@ fn soundcloud_keeps_the_artist_when_the_title_cannot_be_a_markdown_link() {
     let preview = Preview {
         title: "Robo Kitty (VIP)".into(),
         handle: Some("Excision & Downlink".into()),
-        music: Some("Track · 4:10".into()),
+        music: Some(Box::new(crate::providers::soundcloud::Details {
+            summary: "Track · 4:10".into(),
+            ..Default::default()
+        })),
         ..Preview::default()
     };
     let doc = component_from(&page(&link, &preview, None));

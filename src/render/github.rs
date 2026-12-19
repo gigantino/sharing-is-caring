@@ -1,6 +1,7 @@
 use super::{
     Crawler, Link, Media, Metadata, Preview,
     caption::{Captions, markdown},
+    date,
     discord::{MAX_BYTES, container, display},
     document, excerpt,
 };
@@ -32,20 +33,6 @@ fn count(metric: Metric, n: u64) -> String {
     } else {
         super::compact(n)
     }
-}
-
-fn date(ts: i64) -> Option<String> {
-    use chrono::Datelike;
-    let time = chrono::DateTime::from_timestamp(ts, 0)?;
-    let months = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    Some(format!(
-        "{} {} {}",
-        time.day(),
-        months[time.month0() as usize],
-        time.year()
-    ))
 }
 
 fn pull_url(url: &str) -> &str {

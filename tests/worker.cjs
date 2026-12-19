@@ -346,6 +346,121 @@ test('SoundCloud adds public album details and preserves moments per link', asyn
   assert.match(album[0].content, /Forss · Album · 11 tracks · 54:07/)
 })
 
+test('SoundCloud shows plays, credits and release facts without losing artwork or the shared moment', async t => {
+  const request = worker(t, url => {
+    if (url.pathname === '/oembed') return Response.json({
+      title: 'Robo Kitty by Excision', author_name: 'Excision',
+      description: 'From the new album.\n\nBuy it https://example.com/buy',
+      thumbnail_url: 'https://i1.sndcdn.com/cover.jpg'
+    })
+    return new Response('<script>window.__sc_hydration = ' + JSON.stringify([{ hydratable: 'sound', data: {
+      sharing: 'public', permalink_url: url.href, full_duration: 250432, duration: 30000,
+      genre: 'Dubstep', label_name: 'Test Recordings', display_date: '2018-03-15T00:00:00Z',
+      release_date: '2015-02-03T00:00:00Z', playback_count: 1405540, likes_count: 32875,
+      comment_count: 404, reposts_count: 3756, user: { username: 'Excision', permalink_url: 'https://soundcloud.com/excision', followers_count: 618525 },
+      publisher_metadata: { album_title: 'Codename X', explicit: true, writer_composer: 'J. Abel' }
+    }}]) + ';</script>')
+  })
+  const path = '/sc/excision/robokitty?t=83'
+  const html = await (await request(path)).text()
+  const parts = discord(html)
+  const text = parts.map(p => p.content).join('\n')
+  for (const field of ['Track · 4:10 · From 1:23', 'Codename X', 'Dubstep', 'Explicit', 'Test Recordings',
+    'Released 3 Feb 2015', 'J. Abel', '1.4M plays', '32.9K likes', '404 comments', '3.8K reposts',
+    '[Excision](https://soundcloud.com/excision)', '618.5K followers', 'From the new album.']) {
+    assert.ok(text.includes(field), field + ' missing from ' + text)
+  }
+  assert.doesNotMatch(html, /example.com|Buy it|2018|0:30/)
+  assert.equal(parts.find(p => p.items).items[0].media.url, 'https://i1.sndcdn.com/cover.jpg')
+  assert.deepEqual((await (await request('/preview', { method: 'POST', body: path })).json()).component.components, parts)
+  const slack = await (await request('/sc/excision/robokitty', slackbot)).text()
+  assert.match(slack, /Codename X/)
+  assert.match(slack, /1.4M plays/)
+  assert.doesNotMatch(slack, /From 1:23/)
+  assert.match(html, /1,405,540 plays/)
+  assert.equal(request.calls.length, 2)
+})
+
+test('SoundCloud tracklists link public songs in order, keep original numbering and use the first available cover', async t => {
+  const request = worker(t, url => {
+    if (url.pathname === '/oembed') return Response.json({
+      title: 'Night radio by DJ', author_name: 'DJ', thumbnail_url: 'https://soundcloud.com/images/fb_placeholder.png'
+    })
+    const song = (title, path, extra) => ({ title, permalink_url: 'https://soundcloud.com/' + path,
+      sharing: 'public', full_duration: 215253, duration: 30000, ...extra })
+    return new Response('<script>window.__sc_hydration = ' + JSON.stringify([{ hydratable: 'playlist', data: {
+      permalink_url: url.href, sharing: 'public', genre: 'House', track_count: 17, likes_count: 1,
+      reposts_count: 0, display_date: '2021-08-03T00:00:00Z', tracks: [
+        song('Private', 'other/hidden', { sharing: 'private', artwork_url: 'https://i1.sndcdn.com/hidden.jpg' }),
+        song('Night Sky', 'sam/night-sky', { artwork_url: 'https://i1.sndcdn.com/artworks-123-large.jpg', user: { username: 'Sam' } }),
+        { id: 789 }, song('Leak', 'sam/private?secret_token=SHHH'),
+        song('Sunset [VIP]', 'dj/sunset'), song('Wrong', 'dj/sets/mix')
+      ]
+    }}]) + ';</script>')
+  })
+  const path = '/sc/dj/sets/night-radio'
+  const html = await (await request(path)).text()
+  const parts = discord(html)
+  const text = parts.map(p => p.content).join('\n')
+  assert.match(text, /02 .*Night Sky.*https:\/\/soundcloud.com\/sam\/night-sky.*Sam.*3:35/)
+  assert.ok(text.includes('Sunset \\[VIP\\]'))
+  assert.match(text, /All 17 tracks/)
+  assert.match(text, /1 like · 0 reposts/)
+  assert.match(text, /Posted 3 Aug 2021/)
+  assert.doesNotMatch(html, /Private|hidden|SHHH|Leak|Wrong|plays|comments/)
+  assert.equal(parts.find(p => p.items).items[0].media.url, 'https://i1.sndcdn.com/artworks-123-t500x500.jpg')
+  assert.match(await (await request(path, slackbot)).text(), /Night Sky/)
+  assert.equal(request.calls.length, 2)
+})
+
+test('a SoundCloud set drops complete rows before its cover, counters or translated caption', async t => {
+  const request = worker(t, url => {
+    if (url.hostname === 'translate.googleapis.com') {
+      assert.equal(url.searchParams.get('q'), 'My latest set')
+      return Response.json([[['Mitt senaste set']]])
+    }
+    if (url.pathname === '/oembed') return Response.json({
+      title: 'The Set by Dee', author_name: 'Dee', description: 'My latest set',
+      thumbnail_url: 'https://i1.sndcdn.com/art.jpg'
+    })
+    const tracks = Array.from({ length: 5 }, (_, i) => ({
+      title: 'Song ' + (i + 1) + ' <'.repeat(35), sharing: 'public', duration: 183000,
+      permalink_url: 'https://soundcloud.com/' + 'a'.repeat(232) + '/' + 'b'.repeat(232) + i,
+    }))
+    return new Response('window.__sc_hydration = ' + JSON.stringify([{ hydratable: 'playlist', data: {
+      sharing: 'public', permalink_url: url.href, track_count: 5, likes_count: 100, tracks
+    }}]) + ';</script>')
+  })
+  const parts = discord(await (await request('/sv/sc/dee/sets/list')).text())
+  const text = parts.map(p => p.content).join('\n')
+  assert.match(text, /Mitt senaste set/)
+  assert.match(text, /Song 1/)
+  assert.doesNotMatch(text, /Song 5/)
+  assert.match(text, /All 5 tracks/)
+  assert.match(text, /100 likes/)
+  assert.equal((text.match(/Song /g) ?? []).length, (text.match(/3:03/g) ?? []).length)
+  assert.equal(parts.find(p => p.items).items[0].media.url, 'https://i1.sndcdn.com/art.jpg')
+})
+
+test('a long non-Latin track title keeps its public link and fallback artwork', async t => {
+  const request = worker(t, url => {
+    if (url.pathname === '/oembed') return Response.json({ title: 'Midnight set' })
+    const data = {
+      sharing: 'public', permalink_url: url.href,
+      created_at: '2026-09-12T01:19:32Z', display_date: '2026-09-24T23:39:22Z',
+      tracks: [{ title: '夜空'.repeat(43), sharing: 'public',
+        permalink_url: 'https://soundcloud.com/aya/night', artwork_url: 'https://i1.sndcdn.com/night.jpg' }]
+    }
+    return new Response('window.__sc_hydration = ' + JSON.stringify([{ hydratable: 'playlist', data }]) + ';</script>')
+  })
+  const parts = discord(await (await request('/sc/aya/sets/midnight')).text())
+  const text = parts.map(p => p.content).join('\n')
+  assert.match(text, /Posted 24 Sep 2026/)
+  assert.match(text, /夜空.*…/)
+  assert.ok(text.includes('https://soundcloud.com/aya/night'))
+  assert.equal(parts.find(p => p.items).items[0].media.url, 'https://i1.sndcdn.com/night.jpg')
+})
+
 function widgetMode(t, mode) {
   const previous = process.env.NODE_ENV
   process.env.NODE_ENV = mode

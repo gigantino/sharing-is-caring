@@ -1,7 +1,8 @@
 use super::caption::{Captions, json_content_len, markdown};
 use super::{Link, Media, Post, Preview, compact, counts_line, excerpt};
-use crate::providers::QuotedPost;
+use crate::providers::{QuotedPost, soundcloud::Details};
 use serde_json::{Value, json};
+use std::fmt::Write;
 
 pub(super) const MAX_BYTES: usize = 3000;
 
@@ -31,10 +32,12 @@ pub(super) fn component(
     let full = body.as_ref();
     let full_size = json_content_len(full) + quote_size;
     let mut compact_alt = false;
+    let mut music = preview.music.as_deref();
+    let mut tracks = music.map_or(0, |m| m.tracks.len());
 
     loop {
         let render = |text: Option<&str>, quote_text: &str, avatar: Option<&str>| {
-            let mut parts = byline(link, preview, avatar, text);
+            let mut parts = byline(link, preview, avatar, text, music);
             if !items.is_empty() {
                 parts.push(json!({"type":12, "items":items}));
             }
@@ -51,7 +54,15 @@ pub(super) fn component(
                     parts.push(json!({"type":12, "items":quoted_items}));
                 }
             }
-            if !stats.is_empty() {
+            if let Some(details) = music {
+                if tracks > 0 {
+                    parts.push(display(tracklist(details, tracks, &link.original)));
+                }
+                let footer = music_footer(details, &stats);
+                if !footer.is_empty() {
+                    parts.push(display(footer));
+                }
+            } else if !stats.is_empty() {
                 parts.push(display(format!("-# {stats}")));
             }
             container(parts, accent)
@@ -64,6 +75,10 @@ pub(super) fn component(
             }
         }
         let available = MAX_BYTES.saturating_sub(render(Some(""), "", avatar).len());
+        if tracks > 0 && available <= full_size.min(512) {
+            tracks -= 1;
+            continue;
+        }
         if avatar.is_some_and(|url| {
             available < 512
                 || url.len() > 350
@@ -121,6 +136,10 @@ pub(super) fn component(
                 }
             }
         }
+        if music.take().is_some() {
+            tracks = 0;
+            continue;
+        }
         if !quoted_items.is_empty() && quoted_items.len() >= items.len() {
             quoted_items.pop();
         } else if items.len() > 1 {
@@ -159,8 +178,26 @@ fn gallery(link: &Link, media: &[Media], origin: Option<&str>) -> Vec<Value> {
         .collect()
 }
 
-fn byline(link: &Link, preview: &Preview, avatar: Option<&str>, text: Option<&str>) -> Vec<Value> {
+fn byline(
+    link: &Link,
+    preview: &Preview,
+    avatar: Option<&str>,
+    text: Option<&str>,
+    music: Option<&Details>,
+) -> Vec<Value> {
     let mut parts = vec![header(link, preview)];
+    if let Some(details) = music {
+        let mut lines = Vec::new();
+        if !details.facts.is_empty() {
+            lines.push(markdown(&details.facts));
+        }
+        if !details.credits.is_empty() {
+            lines.push(format!("-# {}", markdown(&details.credits)));
+        }
+        if !lines.is_empty() {
+            parts.push(display(lines.join("\n")));
+        }
+    }
     if let Some(content) = text {
         parts.push(display(content.into()));
     }
@@ -190,10 +227,8 @@ fn author(preview: &Preview, url: &str) -> (String, Option<String>) {
     let title = excerpt(&preview.title, 200, 1);
     let handle = preview.handle.as_deref().map(|h| excerpt(h, 72, 1));
     let decoration = |c: char| c.len_utf8() == 4 || !(c.is_alphanumeric() || "@_".contains(c));
-    let can_link =
-        |s: &str| !s.is_empty() && s.chars().all(|c| !decoration(c) || " .-'’/".contains(c));
     let name = title.trim_matches(decoration);
-    if !can_link(name) {
+    if !label(name) {
         if preview.music.is_some() {
             let artist = handle
                 .as_deref()
@@ -201,7 +236,7 @@ fn author(preview: &Preview, url: &str) -> (String, Option<String>) {
                 .unwrap_or_default();
             return (markdown(&title), Some(format!("{artist}[Listen]({url})")));
         }
-        let label = handle.as_deref().filter(|h| can_link(h)).unwrap_or("Post");
+        let label = handle.as_deref().filter(|h| label(h)).unwrap_or("Post");
         return (markdown(&title), Some(format!("[{label}]({url})")));
     }
     let (before, after) = title.split_once(name).unwrap();
@@ -209,6 +244,57 @@ fn author(preview: &Preview, url: &str) -> (String, Option<String>) {
         format!("{}[{name}]({url}){}", markdown(before), markdown(after)),
         handle.as_deref().map(markdown),
     )
+}
+
+fn label(s: &str) -> bool {
+    !s.is_empty()
+        && s.chars()
+            .all(|c| c.len_utf8() < 4 && (c.is_alphanumeric() || " .-'’/_@".contains(c)))
+}
+
+fn music_footer(details: &Details, stats: &str) -> String {
+    let mut footer = stats.to_owned();
+    if let Some(profile) = &details.profile {
+        let name = &profile.name;
+        let by = if label(name) {
+            format!("[{name}]({})", profile.url)
+        } else {
+            markdown(name)
+        };
+        if !footer.is_empty() {
+            footer.push('\n');
+        }
+        let unit = if profile.followers == 1 {
+            "follower"
+        } else {
+            "followers"
+        };
+        write!(footer, "-# {by} · {} {unit}", compact(profile.followers)).unwrap();
+    }
+    footer
+}
+
+fn tracklist(details: &Details, shown: usize, url: &str) -> String {
+    let mut list = String::new();
+    for t in &details.tracks[..shown] {
+        let title = &t.title;
+        if label(title) {
+            write!(list, "{:02}  [{title}]({})", t.number, t.url).unwrap();
+        } else {
+            write!(list, "[{:02}]({})  {}", t.number, t.url, markdown(title)).unwrap();
+        }
+        if let Some(name) = &t.artist {
+            write!(list, " · {}", markdown(name)).unwrap();
+        }
+        if let Some(duration) = &t.duration {
+            write!(list, " · {duration}").unwrap();
+        }
+        list.push('\n');
+    }
+    if let Some(count) = details.track_count.filter(|n| *n > shown as u64) {
+        write!(list, "-# [All {count} tracks]({url})").unwrap();
+    }
+    list.trim_end().to_owned()
 }
 
 fn quote_block(quote: &QuotedPost, text: &str) -> String {
@@ -232,8 +318,12 @@ fn header(link: &Link, preview: &Preview) -> Value {
     let (title, handle) = author(preview, &link.original);
     let mut meta = Vec::new();
     meta.extend(handle);
-    meta.extend(super::music_details(link, preview));
-    meta.push(link.post.site().to_owned());
+    if let Some(music) = &preview.music {
+        meta.push(music.byline(link));
+    }
+    if preview.music.is_none() || preview.handle.as_deref() != Some(link.post.site()) {
+        meta.push(link.post.site().to_owned());
+    }
     if preview.quote.as_ref().is_some_and(|q| q.repost) {
         meta.push("Reposted".to_owned());
     }
