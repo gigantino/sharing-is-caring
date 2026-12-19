@@ -241,7 +241,7 @@ async fn discovery_files_use_the_configured_origin_and_example() {
 fn retry_x_text_fallbacks_early() {
     let post = Post::X("20".into());
     let preview = Preview {
-        text_fallback: true,
+        fallback: true,
         ..Preview::default()
     };
     assert_eq!(preview_ttl(&post, Some(&preview)), 60);

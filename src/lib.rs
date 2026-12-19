@@ -58,7 +58,7 @@ impl Crawler {
 
 pub fn preview_ttl(post: &link::Post, preview: Option<&providers::Preview>) -> u64 {
     let Some(preview) = preview else { return 15 };
-    if preview.text_fallback {
+    if preview.fallback {
         return 60;
     }
     if preview

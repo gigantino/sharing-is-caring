@@ -28,7 +28,7 @@ pub struct Preview {
     #[serde(default)]
     pub truncated: bool,
     #[serde(skip)]
-    pub text_fallback: bool,
+    pub fallback: bool,
     pub media: Vec<Media>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attachment_indices: Option<Vec<usize>>,

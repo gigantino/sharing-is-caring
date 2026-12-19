@@ -42,7 +42,7 @@ Each link contains enough information to open the post without a database lookup
 
 After you visit [sharing.sh](https://sharing.sh/), a supported browser can open even a brand-new share link without waiting for sharing.sh. [How redirects work and how to measure them](docs/redirects.md)
 
-When a chat app asks for a preview, the server fetches the caption, media links and public counts. The original platform serves the photos and videos. [See how posts look in Slack and Discord](docs/previews.md#how-posts-fit-in-slack).
+When a chat app asks for a preview, the server fetches the caption, media links and public counts. The original platform usually serves the media. For some X videos, sharing.sh can also package the public stream as a playable MP4. [See how posts look in Slack and Discord](docs/previews.md#how-posts-fit-in-slack).
 
 ## API
 

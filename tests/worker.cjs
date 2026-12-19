@@ -344,6 +344,7 @@ test('the private X worker only launches the official widget and closes every br
 })
 
 function scriptedWidget(t, widget, script) {
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 503 }))
   widgetMode(t, 'production')
   const tasks = []
   const closed = []
@@ -481,6 +482,272 @@ test('a stuck browser acquisition expires and the next X request starts fresh', 
   stalled.resolve(new Response(null, { status: 502, headers: { 'cf-browser-session-id': 'expired' } }))
   await Promise.all(tasks)
   assert.deepEqual(closed, ['expired'])
+})
+
+function widgetCaches(t) {
+  const previous = globalThis.caches
+  const responses = new Map()
+  globalThis.caches = { open: async () => ({
+    match: async key => responses.get(key)?.clone(),
+    put: async (key, response) => { responses.set(key, response) }
+  }) }
+  t.after(() => {
+    if (previous === undefined) delete globalThis.caches
+    else globalThis.caches = previous
+  })
+  return responses
+}
+
+const clipPath = '/media/x/amplify_video/42/abcdefghijklmnop.mp4'
+const clipRoot = '/amplify_video/42/'
+const master = '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="sound",URI="' + clipRoot + 'pl/audio.m3u8"\n' +
+  '#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=200000,RESOLUTION=1280x720,CODECS="mp4a.40.2,avc1.64001f",AUDIO="sound"\n' +
+  clipRoot + 'pl/video.m3u8'
+const clipTrack = path => '#EXTM3U\n#EXT-X-MAP:URI="' + clipRoot + path + '/init.mp4"\n#EXTINF:0.5,\n' +
+  clipRoot + path + '/part.m4s\n#EXT-X-ENDLIST'
+const clipData = {
+  posterImage: 'https://pbs.twimg.com/thumb.jpg',
+  track: {
+    contentId: '42', durationMs: 500, mediaAvailability: { status: 'available' },
+    playbackUrl: 'https://video.twimg.com/amplify_video/42/pl/abcdefghijklmnop.m3u8?v=123'
+  }
+}
+
+test('X uses public quote and player data when both widgets fail, then rechecks the attachment', async t => {
+  const { default: widget } = await import('../widget/index.js')
+  const cache = widgetCaches(t)
+  const { runInNewContext } = require('node:vm')
+  let players = 0
+  const { env, tasks } = scriptedWidget(t, widget, async code => {
+    players++
+    const events = {}
+    const result = await runInNewContext(code, { URL })({
+      on: (name, fn) => { events[name] = fn },
+      send: async (method, params) => {
+        if (method === 'Page.navigate') {
+          assert.equal(params.url, 'https://x.com/i/videos/tweet/21')
+          const response = { status: 200, url: 'https://api.twitter.com/1.1/videos/tweet/config/21.json' }
+          for (const type of ['Preflight', 'XHR']) {
+            events['Network.responseReceived']({ type, requestId: type, response })
+            events['Network.loadingFinished']({ requestId: type })
+          }
+          return {}
+        }
+        if (method === 'Network.getResponseBody') {
+          assert.equal(params.requestId, 'XHR')
+          return { body: JSON.stringify(clipData) }
+        }
+      }
+    })
+    return Response.json({ result })
+  })
+  env.LAUNCHES = env.STATELESS = { limit: async () => ({ success: false }) }
+  env.PLAYERS = { limit: async () => ({ success: true }) }
+  const sources = new Map([
+    ['https://publish.x.com/oembed?url=https://x.com/i/status/20&omit_script=1', JSON.stringify({
+      url: 'https://x.com/sam/status/20', html: '<p lang="en">Here&#39;s a quote <a href="https://t.co/a">https://t.co/a</a></p>'
+    })],
+    ['https://t.co/a', 'https://twitter.com/test/status/21'],
+    ['https://publish.x.com/oembed?url=https://x.com/i/status/21&omit_script=1', JSON.stringify({
+      url: 'https://x.com/test/status/21', html: '<p>Watch<br>this <a href="https://t.co/b">pic.twitter.com/b</a></p>'
+    })],
+    ['https://t.co/b', 'https://x.com/test/status/21/video/1'],
+    ['https://video.twimg.com' + clipRoot + 'pl/abcdefghijklmnop.m3u8', master],
+    ['https://video.twimg.com' + clipRoot + 'pl/video.m3u8', clipTrack('vid/avc1')],
+    ['https://video.twimg.com' + clipRoot + 'pl/audio.m3u8', clipTrack('aud/mp4a')]
+  ])
+  globalThis.fetch.mock.mockImplementation(async (url, opts) => {
+    assert.equal(opts.redirect, 'manual')
+    const body = sources.get(url)
+    assert.ok(body, url)
+    return url.startsWith('https://t.co/') ? Response.redirect(body, 301) : new Response(body)
+  })
+  const request = worker(t, url => widget.fetch(new Request(url), env, { waitUntil: p => tasks.push(p) }))
+  const html = await (await request('/x/20')).text()
+  const [, text, quote, gallery] = discord(html)
+  assert.equal(text.content, "Here's a quote")
+  assert.ok(quote.content.includes('Watch\nthis'))
+  assert.equal(gallery.items[0].media.url, origin + clipPath)
+  assert.ok(html.includes('property="og:video" content="' + origin + clipPath + '"'))
+  await Promise.all(tasks)
+  const saved = cache.get('https://x.com/i/status/21')
+  assert.equal(saved.headers.get('Cache-Control'), 'max-age=1800')
+  assert.equal(await (await request('/x/sam/20')).text(), html)
+  assert.equal(players, 1)
+  assert.equal(cache.get('https://x.com/i/status/21'), saved)
+  sources.set('https://t.co/a', 'https://example.org/test/status/21')
+  const changed = await (await request('/x/20')).text()
+  assert.doesNotMatch(changed, /\/media\/x|Watch/)
+  assert.match(changed, /https:\/\/t\.co\/a/)
+  assert.deepEqual(request.calls.map(url => url.host), [
+    'platform.twitter.com', 'platform.twitter.com', 'platform.twitter.com', 'x.com'
+  ])
+  assert.equal(request.calls.at(-1).pathname, '/sam/status/20')
+  assert.equal(globalThis.fetch.mock.calls.some(c => c.arguments[0].includes('example.org')), false)
+})
+
+test('X only reuses verified public attachments for the same post, author and media link', async t => {
+  widgetCaches(t)
+  const { remember, recover } = await import('../widget/recovery.js')
+  const mediaDetails = [{ url: 'https://t.co/b', media_url_https: 'https://pbs.twimg.com/o.jpg' }]
+  await remember({ id_str: '20', user: { screen_name: 'sam' }, mediaDetails })
+  await remember({ id_str: '20', user: { screen_name: 'sam' }, mediaDetails: [{
+    ...mediaDetails[0], type: 'video', video_info: { variants: [{ content_type: 'application/x-mpegURL', url: 'https://video.twimg.com/o.m3u8' }] }
+  }] })
+  let url = 'https://x.com/sam/status/20'
+  let link = 'b'
+  t.mock.method(globalThis, 'fetch', async address => address.startsWith('https://t.co/')
+    ? new Response(null, { status: 404 })
+    : Response.json({ url, html: '<p>Post <a href="https://t.co/' + link + '">pic.twitter.com/b</a></p>' }))
+  const read = () => recover('20', new AbortController().signal, null, () => {})
+  assert.deepEqual((await read()).mediaDetails, mediaDetails)
+  link = 'a'
+  assert.equal((await read()).mediaDetails, undefined)
+  link = 'b'
+  url = 'https://x.com/other/status/20'
+  assert.equal((await read()).mediaDetails, undefined)
+  url = 'https://x.com/sam/status/21'
+  assert.equal(await read(), undefined)
+})
+
+test('a cached X video cannot displace a slow widget with counts', async t => {
+  const { default: widget } = await import('../widget/index.js')
+  const { remember } = await import('../widget/recovery.js')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  widgetCaches(t)
+  const tweet = {
+    id_str: '20', user: { screen_name: 'sam' }, text: 'Clip', favorite_count: 5,
+    mediaDetails: [{ url: 'https://t.co/a', media_url_https: 'https://pbs.twimg.com/clip.jpg',
+      video_info: { variants: [{ content_type: 'video/mp4', url: 'https://video.twimg.com/clip.mp4' }] } }]
+  }
+  await remember(tweet)
+  tweet.mediaDetails[0].video_info.variants = [
+    { content_type: 'application/x-mpegURL', url: 'https://video.twimg.com/clip.m3u8' }
+  ]
+  const primary = Promise.withResolvers()
+  const { fetch, tasks } = scriptedWidget(t, widget, async (_, options) =>
+    options.browser ? new Response(null, { status: 503 }) : primary.promise)
+  globalThis.fetch.mock.mockImplementation(async () => Response.json({
+    url: 'https://x.com/sam/status/20', html: '<p>Clip <a href="https://t.co/a">pic.twitter.com/a</a></p>'
+  }))
+  const pending = fetch()
+  await new Promise(setImmediate)
+  t.mock.timers.tick(400)
+  await new Promise(setImmediate)
+  assert.equal(globalThis.fetch.mock.callCount(), 1)
+  t.mock.timers.tick(900)
+  await new Promise(setImmediate)
+  t.mock.timers.tick(500)
+  primary.resolve(Response.json({ result: { body: JSON.stringify(tweet) } }))
+  const post = await (await pending).json()
+  await Promise.all(tasks)
+  assert.equal(globalThis.fetch.mock.callCount(), 1)
+  assert.equal(post.favorite_count, 5)
+  assert.equal(post.mediaDetails[0].video_info.variants[0].url, 'https://video.twimg.com/clip.mp4')
+  assert.equal(post.recovered, undefined)
+})
+
+test('a stalled X player still leaves the verified post and still image before the site timeout', async t => {
+  const { default: widget } = await import('../widget/index.js')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  widgetCaches(t)
+  const late = Promise.withResolvers()
+  const started = Promise.withResolvers()
+  const { env, fetch, tasks, closed } = scriptedWidget(t, widget, () => {
+    started.resolve()
+    return late.promise
+  })
+  env.LAUNCHES = env.STATELESS = { limit: async () => ({ success: false }) }
+  env.PLAYERS = { limit: async () => ({ success: true }) }
+  globalThis.fetch.mock.mockImplementation(async url => url === 'https://t.co/a'
+    ? Response.redirect('https://x.com/sam/status/20/video/1', 301)
+    : Response.json({ url: 'https://x.com/sam/status/20', html: '<p>Clip <a href="https://t.co/a">pic.twitter.com/a</a></p>' }))
+  const pending = fetch()
+  await started.promise
+  t.mock.timers.tick(4700)
+  const tweet = await (await pending).json()
+  assert.equal(tweet.text, 'Clip https://t.co/a')
+  assert.equal(tweet.mediaDetails[0].media_url_https, 'https://jf.x.com/images/media-preview/20')
+  late.resolve(new Response(null, { status: 500, headers: { 'cf-browser-session-id': 'late-player' } }))
+  await Promise.all(tasks)
+  assert.deepEqual(closed, ['late-player'])
+})
+
+async function fragment(audio) {
+  const { Output, Mp4OutputFormat, BufferTarget, EncodedAudioPacketSource, EncodedVideoPacketSource, EncodedPacket } =
+    await import('mediabunny')
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'fragmented' }), target: new BufferTarget() })
+  const source = audio ? new EncodedAudioPacketSource('aac') : new EncodedVideoPacketSource('avc')
+  if (audio) output.addAudioTrack(source)
+  else output.addVideoTrack(source)
+  const decoderConfig = audio
+    ? { codec: 'mp4a.40.2', numberOfChannels: 1, sampleRate: 44100, description: Buffer.from('120856e500', 'hex') }
+    : { codec: 'avc1.42c00a', codedWidth: 16, codedHeight: 16,
+        description: Buffer.from('0142c00affe100156742c00ada7b011000000300100000030040f1226a01000468ce0fc8', 'hex') }
+  await output.start()
+  const data = Buffer.from(audio ? '00002007' : '0000000a6588843a2628000902e0', 'hex')
+  await source.add(new EncodedPacket(data, 'key', 0, 0.5), { decoderConfig })
+  await output.finalize()
+  return Buffer.from(output.target.buffer)
+}
+
+test('X delivers one seekable MP4 from separate tracks and only accepts bounded same-video playlists', async t => {
+  const { default: widget } = await import('../widget/index.js')
+  const { Input, BufferSource, MP4 } = await import('mediabunny')
+  const cache = widgetCaches(t)
+  const video = await fragment(false)
+  const audio = await fragment(true)
+  let playlist = clipTrack('vid/avc1')
+  const upstream = t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    assert.ok(url.startsWith('https://video.twimg.com' + clipRoot))
+    assert.equal(opts.redirect, 'manual')
+    if (url.endsWith('video.m3u8')) return new Response(playlist)
+    if (url.endsWith('audio.m3u8')) return new Response(clipTrack('aud/mp4a'))
+    if (url.endsWith('.m3u8')) return new Response(master)
+    const bytes = url.includes('/aud/') ? audio : video
+    const split = bytes.indexOf('moof') - 4
+    return new Response(url.endsWith('.mp4') ? bytes.subarray(0, split) : bytes.subarray(split))
+  })
+  const tasks = []
+  const env = { VIDEOS: { limit: async () => ({ success: true }) } }
+  const read = (range, method = 'GET') => widget.fetch(new Request(origin + clipPath, {
+    method, headers: range ? { Range: range } : {}
+  }), env, { waitUntil: p => tasks.push(p) })
+  const [whole, part] = await Promise.all([read(), read('bytes=4-7')])
+  assert.equal(part.status, 206)
+  assert.equal(await part.text(), 'ftyp')
+  const file = await whole.arrayBuffer()
+  const input = new Input({ formats: [MP4], source: new BufferSource(file) })
+  assert.equal((await input.getVideoTracks()).length, 1)
+  assert.equal((await input.getAudioTracks()).length, 1)
+  await Promise.all(tasks)
+  assert.equal((await read(null, 'HEAD')).headers.get('Content-Length'), String(file.byteLength))
+  assert.equal((await read('bytes=-4')).headers.get('Content-Range'), 'bytes ' + (file.byteLength - 4) + '-' + (file.byteLength - 1) + '/' + file.byteLength)
+  assert.equal((await read('bytes=999999-')).status, 416)
+  assert.equal(upstream.mock.callCount(), 7)
+  cache.clear()
+  for (const bad of [playlist.replace('/42/vid', '/43/vid'), playlist.replace('#EXTINF', '#EXT-X-KEY:METHOD=AES-128\n#EXTINF'),
+    playlist.replace('#EXT-X-ENDLIST', ''), playlist.replace(clipRoot, 'https://example.org/')]) {
+    playlist = bad
+    assert.equal((await read()).status, 502)
+  }
+  assert.equal(upstream.mock.callCount(), 15)
+})
+
+test('the X media route accepts only local video paths and forwards only the range', async t => {
+  const request = worker(t, (url, headers) => {
+    assert.equal(url.href, origin + clipPath)
+    assert.equal(headers.get('Cookie'), null)
+    assert.equal(headers.get('Range'), 'bytes=0-9')
+    return new Response('1234567890', { status: 206 })
+  })
+  const file = await request(clipPath, { headers: { Cookie: 'skip=1', Range: 'bytes=0-9' } })
+  assert.equal(file.status, 206)
+  assert.equal(await file.text(), '1234567890')
+  for (const path of [clipPath + '?url=x', clipPath.replace('42', 'a'), clipPath.replace('amplify_video', 'other')]) {
+    assert.equal((await request(path)).status, 404)
+  }
+  assert.equal(request.calls.length, 1)
 })
 
 test('a failed widget navigation immediately falls back to the public X page', { timeout: 2000 }, async t => {
@@ -657,6 +924,42 @@ test('Discord plays X video from the public page when the primary lookup fails',
       assert.deepEqual(request.calls.slice(3).map(url => url.searchParams.get('tl')).sort(), ['es', 'sv'])
     }
   }
+})
+
+test('partial X recovery keeps public-page video and survives a missing page', async t => {
+  const video = 'https://video.twimg.com/clouds.mp4'
+  const clip = {
+    rest_id: '21', core: { user_results: { result: { core: { screen_name: 'Lee' } } } },
+    details: { full_text: 'Clouds' },
+    media_entities2: [{
+      media_url_https: 'https://pbs.twimg.com/clouds.jpg',
+      video_info: { variants: [{ content_type: 'video/mp4', url: video }] }
+    }]
+  }
+  const quoted = {
+    rest_id: '20', core: { user_results: { result: { core: { screen_name: 'sam' } } } },
+    details: { full_text: 'Look' }, quoted_tweet_results: { result: clip }
+  }
+  let available = true
+  const request = worker(t, url => {
+    if (url.hostname === 'platform.twitter.com') {
+      const post = { id_str: '21', user: { screen_name: 'lee' }, text: 'Clouds https://t.co/media' }
+      if (url.searchParams.get('id') === '21') return Response.json({ ...post, recovered: true })
+      post.mediaDetails = [{ url: 'https://t.co/media', media_url_https: 'https://jf.x.com/images/media-preview/21' }]
+      return Response.json({ id_str: '20', user: { screen_name: 'sam' }, text: 'Look', recovered: true, quoted_tweet: post })
+    }
+    if (!available) return new Response(null, { status: 503 })
+    const result = url.pathname.endsWith('/20') ? quoted : clip
+    return new Response('value:' + JSON.stringify(JSON.stringify({ data: { tweet_result_by_rest_id: { result } } })))
+  })
+  for (const id of ['20', '21']) {
+    const page = await (await request('/x/' + id)).text()
+    assert.equal(discord(page).find(c => c.type === 12)?.items[0].media.url, video)
+  }
+  available = false
+  const page = await (await request('/x/20')).text()
+  assert.match(page, /Clouds/)
+  assert.match(page, /https:\/\/jf\.x\.com\/images\/media-preview\/21/)
 })
 
 test('X can supply a matching public text card when browser capacity runs out', async t => {
