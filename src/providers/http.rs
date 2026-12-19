@@ -22,6 +22,37 @@ impl Client {
         }
     }
 
+    pub fn for_post(post: &crate::link::Post, requests: u8) -> Self {
+        let mut client = Self::for_lookup(requests);
+        if matches!(post, crate::link::Post::X(_)) {
+            client.deadline += 2500;
+        }
+        client
+    }
+
+    fn reserve(&self) -> Result<()> {
+        self.remaining
+            .set(self.remaining().checked_sub(1).ok_or("request limit")?);
+        Ok(())
+    }
+
+    pub(super) async fn service(
+        &self,
+        service: &worker::Fetcher,
+        url: String,
+    ) -> Result<worker::Response> {
+        use futures_util::future::{Either, select};
+        use std::{pin::pin, time::Duration};
+
+        self.reserve()?;
+        let request = pin!(service.fetch(url, None));
+        let timeout = worker::Delay::from(Duration::from_secs(5));
+        match select(request, timeout).await {
+            Either::Left((response, _)) => response.map_err(|_| "service unavailable"),
+            Either::Right(_) => Err("service timeout"),
+        }
+    }
+
     pub fn remaining(&self) -> u8 {
         self.remaining.get()
     }
@@ -35,6 +66,8 @@ fn agent(url: &Url) -> &'static str {
     // Claude negotiates social card metadata by preview client.
     if url.domain() == Some("claude.ai") {
         "SharingIsCaring/0.1 (+https://sharing.sh; link preview compatible with Twitterbot/1.0)"
+    } else if url.domain() == Some("x.com") {
+        "SharingIsCaring/0.1 (+https://sharing.sh; link preview compatible with Discordbot/2.0)"
     } else {
         "SharingIsCaring/0.1 (link preview)"
     }
@@ -458,12 +491,7 @@ async fn send(
     if remaining == 0 {
         return Err("timeout");
     }
-    let budget = client
-        .remaining
-        .get()
-        .checked_sub(1)
-        .ok_or("request limit")?;
-    client.remaining.set(budget);
+    client.reserve()?;
     let signal = web_sys::AbortSignal::timeout_with_u32(ms.min(remaining as u32)).into();
     let mut init = RequestInit::new();
     init.with_redirect(RequestRedirect::Manual);

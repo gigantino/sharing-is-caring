@@ -6,3 +6,4 @@
 /.dev.vars*
 /node_modules/
 /assets/pkg/
+/widget/.wrangler/

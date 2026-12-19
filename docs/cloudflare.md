@@ -17,7 +17,7 @@ npm run check
 npm run dev
 ```
 
-`npm test` runs the browser parser and the compiled Worker against simulated responses. `npm run check` builds the deployment bundle without publishing it. `npm run dev` starts the Worker at [localhost:8787](http://127.0.0.1:8787) using [Spelter’s Rust settings](spelter.md). Run `npm run test:dev` to check the local endpoints. Use `npx wrangler dev` to test your own changes to `wrangler.toml`.
+`npm test` runs the browser parser and the compiled Worker against simulated responses. `npm run check` builds both Workers without publishing them. `npm run dev` starts the site and private X widget Worker locally at [localhost:8787](http://127.0.0.1:8787). Wrangler may download a browser on the first X lookup. Run `npm run test:dev` to check the local site and redirects without loading posts.
 
 ## Deploy on your domain
 
@@ -25,12 +25,14 @@ npm run dev
 2. Replace `sharing.sh` in the text files under [assets](../assets/) and in [scripts/site-images.sh](../scripts/site-images.sh).
 3. Install librsvg and Adwaita Sans. Run `sh scripts/site-images.sh` to rebuild the social card and site icon.
 
-Log in and check the account before deploying. Wrangler attaches the domain to your Worker and can change its DNS records.
+Log in and check the account before deploying. Deploy the private [widget Worker](../widget/wrangler.toml) first. If you rename it, change the `X_WIDGET` service target in [wrangler.toml](../wrangler.toml) too. Wrangler attaches the domain to your Worker and can change its DNS records.
 
 ```sh
 npx wrangler login
 npx wrangler whoami
-CLOUDFLARE_ACCOUNT_ID="your-account-id" npm run deploy
+export CLOUDFLARE_ACCOUNT_ID="your-account-id"
+npm run deploy:widget
+npm run deploy
 ```
 
 [Check the deployment](self-hosting.md#check-a-deployment) with your public URL. The Worker uses the request hostname for Instagram gallery links.
@@ -41,7 +43,9 @@ Cloudflare serves the site and WebAssembly parser as [static assets](https://dev
 
 Each click that reaches the Worker, API call, preview request, GitHub card image or Instagram gallery redirect uses one Worker request. [Local redirects](redirects.md) skip the Worker. The [Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/) stores metadata and rendered PNGs at each Cloudflare location.
 
-Most previews need one or two requests on a cache miss. With [FxTwitter previews](self-hosting.md#settings) enabled, the Worker makes one request to FxTwitter and up to two to X if that fails. The Worker allows four seconds per post lookup and at most two mebibytes per response.
+Most previews need one or two requests on a cache miss. The regular HTTP client allows four seconds per post lookup and up to two mebibytes per response.
+
+On an X preview cache miss, a private [service binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/) loads X’s own widget using [Cloudflare Browser Run](https://developers.cloudflare.com/browser-run/pricing/). Browser time and concurrency count toward account usage. The widget Worker allows up to ten launches per minute per Cloudflare location and waits up to five seconds for each result. The site allows 6.5 seconds for X, including 1.5 seconds for the public X page if the widget times out. Browsers visiting a shared link skip the widget.
 
 GitHub repository previews fetch a page prefix and two small sidebar responses in parallel. Large READMEs can push the About section beyond the first 240 KiB, requiring a fourth fetch. If GitHub omits an expected section, the Worker can fill gaps from the public REST API. When both the page and API are busy, a matching public About panel can still supply the description and counts. A click on a GitHub link skips all of this.
 

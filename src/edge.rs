@@ -1,6 +1,7 @@
 use crate::providers::X;
 
-#[derive(Default, spelter_worker::Worker)]
+#[cfg_attr(not(target_arch = "wasm32"), derive(Default))]
+#[derive(spelter_worker::Worker)]
 pub struct Sharing {
     #[binding(flatten)]
     pub x: X,
@@ -140,7 +141,7 @@ mod runtime {
             };
             let reserved = u8::from(resolved) + translate;
             let client = (reserved > 0 && crawler.is_some())
-                .then(|| Client::for_lookup(PREVIEW_REQUESTS.saturating_sub(reserved)));
+                .then(|| Client::for_post(&link.post, PREVIEW_REQUESTS.saturating_sub(reserved)));
             if let Some(crawler) = crawler
                 && let Some(data) = self.lookup(&link.post, origin, &ctx, client.as_ref()).await
             {
@@ -231,7 +232,6 @@ mod runtime {
             ctx: &Context,
             image_client: Option<&Client>,
         ) -> Option<Preview> {
-            let extra = self.x.fxtwitter_counts && image_client.is_none_or(|c| c.remaining() >= 4);
             let key = match post {
                 Post::GitHub(crate::link::GitHub::Repository, _) => {
                     format!("{origin}/repository-v2/{:016x}", digest(post))
@@ -239,8 +239,7 @@ mod runtime {
                 Post::GitHub(..) => format!("{origin}/github/{:016x}", digest(post)),
                 Post::HuggingFace(..) => format!("{origin}/hf/{:016x}", digest(post)),
                 Post::Shared(kind, id) => format!("{origin}{}", kind.path(id)),
-                Post::X(id) if self.x.fxtwitter_previews => format!("{origin}/x/{id}?fx=2"),
-                Post::X(id) => format!("{origin}/x/{id}?extra={extra}"),
+                Post::X(id) => format!("{origin}/x/{id}?widget=1"),
                 Post::Reddit(id) => format!("{origin}/rd/{id}"),
                 Post::SoundCloud(path) => format!("{origin}/sc/{path}"),
                 Post::YouTube(id) => format!("{origin}/{id}"),
@@ -257,7 +256,7 @@ mod runtime {
             let client = match image_client {
                 Some(client) => client,
                 None => {
-                    page_client = Client::for_lookup(PREVIEW_REQUESTS);
+                    page_client = Client::for_post(post, PREVIEW_REQUESTS);
                     &page_client
                 }
             };

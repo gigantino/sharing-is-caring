@@ -1,0 +1,13 @@
+name = "sharing-is-caring-x"
+main = "index.js"
+compatibility_date = "2026-10-01"
+workers_dev = false
+preview_urls = false
+
+[browser]
+binding = "BROWSER"
+
+[[ratelimits]]
+name = "LAUNCHES"
+namespace_id = "2134009075"
+simple = { limit = 10, period = 60 }
