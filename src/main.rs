@@ -7,7 +7,7 @@ mod tests;
 use axum::{
     Router,
     body::Bytes,
-    extract::{DefaultBodyLimit, OriginalUri, Path, State},
+    extract::{DefaultBodyLimit, OriginalUri, Path, State, rejection::StringRejection},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{Html, IntoResponse, Redirect, Response},
     routing::{get, post},
@@ -52,6 +52,7 @@ struct App {
     client: Client,
     cache: Cache<Post, Entry>,
     cards: Cache<String, Card>,
+    destinations: Cache<String, String>,
     translations: Cache<translation::Request, Translations>,
     slots: Semaphore,
     origin: Option<String>,
@@ -83,6 +84,10 @@ impl App {
                 })
                 .expire_after(Expiration)
                 .build(),
+            destinations: Cache::builder()
+                .max_capacity(1024)
+                .time_to_live(Duration::from_secs(300))
+                .build(),
             cards: Cache::builder()
                 .max_capacity(4 * 1024 * 1024)
                 .weigher(|key: &String, image: &Card| (key.len() + image.png.len()) as u32)
@@ -103,16 +108,25 @@ impl App {
             return Ok(link);
         }
         let short = Short::parse(input).ok_or(ResolveError::Invalid)?;
+        if let Some(path) = self.destinations.get(&short.url).await
+            && let Some(link) = Link::parse(&path)
+        {
+            return Ok(short.apply(link));
+        }
         let _slot = self
             .slots
             .try_acquire()
             .map_err(|_| ResolveError::Unavailable)?;
-        timeout(
+        let link = timeout(
             Duration::from_secs(3),
             providers::resolve(&self.client, &short),
         )
         .await
-        .unwrap_or(Err(ResolveError::Unavailable))
+        .unwrap_or(Err(ResolveError::Unavailable))?;
+        self.destinations
+            .insert(short.url.clone(), link.share_path.clone())
+            .await;
+        Ok(short.apply(link))
     }
 
     async fn translate(&self, link: &Link, preview: &Preview) -> Translations {
@@ -246,6 +260,15 @@ fn router(app: Arc<App>) -> Router {
         binary!("/icon.png", "image/png"),
         binary!("/social.png", "image/png"),
         binary!("/share.js", "text/javascript"),
+        binary!("/preview.js", "text/javascript"),
+        binary!("/icon-192.png", "image/png"),
+        binary!("/right-click.zip", "application/zip"),
+        binary!("/app.webmanifest", "application/manifest+json"),
+        (
+            "/redirect.js",
+            "text/javascript",
+            include_bytes!("../assets/receive.js").as_slice(),
+        ),
         (
             "/shorten.js",
             "text/javascript",
@@ -262,10 +285,24 @@ fn router(app: Arc<App>) -> Router {
             "/link",
             post(make_link).layer(DefaultBodyLimit::max(LINK_LIMIT)),
         )
+        .route(
+            "/preview",
+            post(preview).layer(DefaultBodyLimit::max(LINK_LIMIT)),
+        )
+        .route(
+            "/receive",
+            post(receive_share).layer(DefaultBodyLimit::max(sharing_is_caring::SHARE_FORM_LIMIT)),
+        )
         .route("/media/instagram/{code}/{file}", get(instagram_media))
         .route("/card/{*link}", get(image_card))
         .route("/{*link}", get(share))
         .with_state(app)
+}
+
+async fn receive_share(form: Result<String, StringRejection>) -> Redirect {
+    Redirect::to(&sharing_is_caring::received_share(
+        &form.unwrap_or_default(),
+    ))
 }
 
 async fn image_card(
@@ -321,6 +358,32 @@ async fn make_link(State(app): State<Arc<App>>, raw: String) -> Response {
         Ok(link) => link.share_path.into_response(),
         Err(error) => link_error(error, StatusCode::BAD_REQUEST),
     }
+}
+
+async fn preview(State(app): State<Arc<App>>, raw: String) -> Response {
+    let link = match app.parse_link(&raw).await {
+        Ok(link) => link,
+        Err(error) => return link_error(error, StatusCode::BAD_REQUEST),
+    };
+    let Some(data) = app.lookup(&link.post).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let translations = app.translate(&link, &data).await;
+    let payload = render::page(
+        &link,
+        &data,
+        app.origin.as_deref(),
+        Crawler::Preview,
+        &translations,
+    );
+    (
+        [
+            (header::CONTENT_TYPE, "application/json"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        payload,
+    )
+        .into_response()
 }
 
 async fn share(

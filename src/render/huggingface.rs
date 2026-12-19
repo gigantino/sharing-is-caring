@@ -185,7 +185,7 @@ pub(super) fn page(
             dimensions: None,
         }
     });
-    let component = (crawler == Crawler::Discord)
+    let component = (crawler.discord())
         .then(|| {
             let mut parts = vec![];
             if let Some(image) = &image {

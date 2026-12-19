@@ -6,7 +6,7 @@
     "dev": "wrangler dev -c wrangler.toml -c widget/wrangler.toml --local",
     "test:dev": "node scripts/test-dev.js",
     "build": "cargo run --locked --features deploy --bin spelter -- build",
-    "test": "npm run build && node --test tests/worker.cjs",
+    "test": "npm run build && node --test tests/*.cjs",
     "check": "wrangler deploy --dry-run -c widget/wrangler.toml && wrangler deploy --dry-run",
     "deploy": "wrangler deploy",
     "deploy:widget": "wrangler deploy -c widget/wrangler.toml"

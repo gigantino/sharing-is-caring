@@ -8,13 +8,15 @@ The [link builder](https://sharing.sh/) gives you a complete URL. [`POST /link`]
 | Instagram | `/p/CmUv48DLvxd?i=2` | The caption and the second slide of a carousel |
 | Instagram Reels | `/r/Dg4LBFxBQFx` | A video if Instagram supplies one, otherwise a thumbnail |
 | YouTube | `/jNQXAC9IVRw?t=65` | The YouTube player at 1:05 if the video allows embedding |
+| SoundCloud | `/sc/excision/robokitty?t=83` | Track, artist, duration and artwork. The link opens at 1:23. |
+| Reddit | `/rd/1b82ahh/comment/ktqi0g4` | Discussion title, subreddit and comment author when available. Open the link to read the comment. |
 | Bluesky | `/b/bsky.app/3n4dna47nzk2g` | Post text, photos, link cards and video thumbnails |
 
 When X includes a quoted post or repost, Discord shows its author, text and media below the post you shared. Each author links to their own post. Counts belong to the post you shared. A second nested quote or an unavailable post stays a link when X supplies its ID.
 
 ## What survives shortening
 
-The browser form and API rebuild the link from the post ID, any required account name and the options below. This drops tracking parameters such as `si`, `s`, `igsh`, `cnvx` and `utm_source`. It also drops unrelated options such as YouTube playlists. Opening a link still takes you to the original platform, where its usual cookies and analytics apply.
+The browser form and API rebuild the link from the post ID, any required account name and the options below. This drops tracking parameters such as `si`, `s`, `igsh`, `cnvx` and `utm_source`. YouTube links keep the playlist, index and highlighted comment. A SoundCloud timestamp such as `#t=1:23` becomes `?t=83` for chat and returns to a timestamp when opened. Opening a link still takes you to the original platform, where its usual cookies and analytics apply.
 
 Keep the query string when you paste a link. The shortener converts `t=1m5s` to `t=65` and `img_index=2` to `i=2`. An X link to a specific attachment ends with a selector, as in `/x/elonmusk/1585341984679469056/v1`.
 
@@ -40,7 +42,9 @@ When editing a file link in chat, insert `sharing.sh/` after `https://` and chan
 
 In Discord, click a count below the image to see the releases, commits, open issues or pull requests. The README link jumps to the project’s introduction.
 
-The image shows stars, forks and contributors, with up to three contributor photos. The bar names the main language and shows the others in GitHub’s colors. The image description lists the languages and counts. GitHub caps large issue and pull request counts at **5K+**.
+Repositories with a custom social preview on GitHub keep that image. Discord shows the primary language, license and available counts below the artwork. For example, [frame-rust](https://sharing.sh/gh/aliumutidiz/frame-rust) shows the project’s own screenshot.
+
+Otherwise the generated image shows stars, forks and contributors, with up to three contributor photos. The bar names the main language and shows the others in GitHub’s colors. The image description lists the languages and counts. GitHub caps large issue and pull request counts at **5K+**.
 
 Long descriptions, links and text the image fonts can’t draw stay in the Discord message above the stats.
 
@@ -118,7 +122,7 @@ On X, Instagram and Bluesky, Discord shows public counts below the post as text.
 - **Instagram** supplies captions, media and counts through its public embed. If that fails, the server checks the post's Open Graph tags.
 - **YouTube** supplies the title and thumbnail through oEmbed. The server also checks the watch page for a description, likes and views. If that takes longer than 1.8 seconds, the player still works without counts.
 - **Reddit** supplies the post title and subreddit through oEmbed. If Reddit blocks or rate-limits a host such as Cloudflare Workers, sharing.sh redirects to the original post.
-- **SoundCloud** supplies the artist, track or playlist title, description and artwork through oEmbed.
+- **SoundCloud** supplies artwork, titles and artist credits through oEmbed. A parallel request checks the public page for duration, release type and track count. The card omits long descriptions and promotional links.
 - **Bluesky** publishes posts, attachments and counts through its public API.
 
 Browsers follow a [local or server redirect](redirects.md). Chat crawlers get HTML with Open Graph tags. The original platforms serve photos and videos directly in most cases. When the X widget fails, sharing.sh can combine the public player’s video and audio into an MP4 for clips up to 90 seconds and 10 MiB. Longer clips or unsupported streams may show a still image instead.
@@ -127,6 +131,6 @@ Share only public URLs. The path identifies the post and may appear in server lo
 
 ## Missing or stale previews
 
-The shortener checks the URL format without fetching the post. It follows one redirect for `on.soundcloud.com` and Reddit `/r/.../s/...` app links and rejects private SoundCloud links with a secret token. The server never signs in, so private posts have no preview. Deleted posts and rate limits can also prevent a preview.
+The `/link` endpoint checks the URL format without fetching the post. The builder starts a separate preview request when you copy, preview or share. It follows one redirect for `on.soundcloud.com` and Reddit `/r/.../s/...` app links and rejects private SoundCloud links with a secret token. The server never signs in, so private posts have no preview. Deleted posts and rate limits can also prevent a preview.
 
 The server normally caches metadata for five minutes and failed lookups for 15 seconds. On sharing.sh, an oEmbed fallback, an Open Graph-only X fallback or a failed X lookup leaves the usual preview cache empty so the next request can try the widget again. During a failure, sharing.sh can reuse media links for up to 30 minutes if X still shows the same post, author and attachment link. The server caches assembled MP4s for five minutes. The standalone server retries text-only X fallbacks after one minute. Both retry YouTube previews missing both counts after one minute. Chat apps may keep previews longer. To see what the server returns, [request the link as a crawler](self-hosting.md#check-a-deployment) or use the [Discord Embed Debugger](https://discord.com/developers/embeds).

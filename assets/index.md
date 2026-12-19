@@ -43,6 +43,10 @@ For a translated preview, prefix the request body with one or two [language code
 
 The API accepts a UTF-8 text body up to 4,096 bytes. It returns HTTP 200 with a relative path, HTTP 400 for an empty or unsupported URL, or HTTP 413 for a larger body. Send the URL itself without JSON quotes or a form field name.
 
+## Check a preview
+
+Send a public share path such as `/x/jack/20` as a plain text body to `POST /preview`. It fetches the post and returns JSON with a `component` field. The builder uses the same component as Discord, or an approximation with the thumbnail for YouTube players. The response is HTTP 404 when no preview is available. You can still share the path. Copying, sharing and opening the Discord preview in the builder all request this endpoint.
+
 ## What happens when someone opens a link?
 
 Shortening a link checks its format. It does not fetch the post or verify access. The path identifies the post, so anyone with the link can see which post you shared. Only send public URLs.

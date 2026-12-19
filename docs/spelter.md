@@ -33,7 +33,7 @@ Use the [maintainer checks](#maintainer-checks) to confirm the account
 and plan before deploying.
 
 Deploy the private Worker with Wrangler before the first site deployment
-and whenever its code or configuration changes. It has no public route.
+and whenever its code or configuration changes. It has no public route. Wrangler also manages its per-post Durable Object namespace and migrations.
 Spelter manages the site and domain.
 
 ```sh
@@ -64,7 +64,7 @@ directory for each release.
 cargo install --locked --git https://github.com/OneNoted/spelter --rev a273684dc131383391d9193c8d3137ccad3c4d3e cargo-spelter
 cargo spelter document --stage prod
 cargo spelter build --stage prod --out target/release-site
-node --test tests/worker.cjs
+node --test tests/*.cjs
 ```
 
 The same stack is also an ordinary Cargo binary. For example,

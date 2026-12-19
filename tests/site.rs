@@ -25,5 +25,5 @@ async fn the_application_supplies_its_worker_to_another_stack() {
         })
     );
     assert_eq!(props["cpu_ms"], 20);
-    assert_eq!(props["subrequests"], 9);
+    assert_eq!(props["subrequests"], 11);
 }

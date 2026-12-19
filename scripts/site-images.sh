@@ -2,6 +2,7 @@
 set -eu
 cd "$(dirname "$0")/../assets"
 
+rsvg-convert --width 192 --page-width 192 --page-height 192 --top 30 icon.svg -o icon-192.png
 rsvg-convert --width 512 --page-width 512 --page-height 512 --top 81 icon.svg -o icon.png
 rsvg-convert -o social.png <<SVG
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">

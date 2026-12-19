@@ -2,7 +2,13 @@
 
 Paste a public post, video, GitHub link or Hugging Face URL into [sharing.sh](https://sharing.sh/). Copy the short link into Discord, Slack or Telegram to preview the post. Clicking it opens the original.
 
-The shortener runs in your browser. It strips tracking parameters like `si`, `s` and `igsh` and keeps video timestamps, photo selections and GitHub line ranges.
+Use **Discord preview** to check the card before sending it. **Copy link** and **Share** prepare the preview in the background. Each action sends the clean public path to sharing.sh. Pasting alone keeps the URL in the browser on sharing.sh.
+
+On phones with a share menu, choose **Share**. Install sharing.sh to receive links from other apps on devices that support web share targets.
+
+For Chrome or Edge 116 and later, [download the extension](https://sharing.sh/right-click.zip), unzip it, open the browser’s Extensions page, enable Developer mode and choose **Load unpacked**. Select the extracted folder. Right-click a page or link and choose **Copy sharing.sh link**. The [extension](extension/) parses links locally and always uses sharing.sh.
+
+The shortener runs in your browser. It strips tracking parameters like `si`, `s` and `igsh`. It keeps SoundCloud and YouTube timestamps, YouTube playlist positions, Reddit comment links, photo selections and GitHub line ranges.
 
 | Paste | Copy |
 | --- | --- |
@@ -17,7 +23,7 @@ The shortener runs in your browser. It strips tracking parameters like `si`, `s`
 
 Share public SoundCloud tracks and playlists only. For `on.soundcloud.com` and Reddit `/r/.../s/...` app links, the server follows one redirect to find the original.
 
-The [GitHub example](docs/previews.md#github) highlights three lines of code. Click the link to open the same selection on GitHub. Share a [repository](https://sharing.sh/gh/notes-supply/sharing-is-caring) for its stats and language breakdown, a pull request for its status, or **Files changed** for a diff.
+The [GitHub example](docs/previews.md#github) highlights three lines of code. Click the link to open the same selection on GitHub. Share a [repository](https://sharing.sh/gh/notes-supply/sharing-is-caring) for its own artwork and linked stats, a pull request for its status, or **Files changed** for a diff.
 
 [Hugging Face previews](docs/previews.md#hugging-face) show model size, downloads and likes, with links to the files and discussion. You can also share datasets, Spaces and papers.
 
@@ -66,6 +72,6 @@ Use `link.can_select_lines()` to show a line selector and `link.lines` to read t
 
 Run `docker compose up --build` or `cargo run --release --locked`, then open `http://127.0.0.1:8080`.
 
-You can [run the Rust server behind a reverse proxy](docs/self-hosting.md) or [deploy a Cloudflare Worker](docs/cloudflare.md). Pushes to `main` deploy sharing.sh with [Spelter](docs/spelter.md).
+You can [run the Rust server behind a reverse proxy](docs/self-hosting.md) or [deploy a Cloudflare Worker](docs/cloudflare.md). Maintainers deploy sharing.sh with [Spelter](docs/spelter.md).
 
 [MIT license](LICENSE)

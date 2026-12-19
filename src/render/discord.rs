@@ -194,6 +194,13 @@ fn author(preview: &Preview, url: &str) -> (String, Option<String>) {
         |s: &str| !s.is_empty() && s.chars().all(|c| !decoration(c) || " .-'’/".contains(c));
     let name = title.trim_matches(decoration);
     if !can_link(name) {
+        if preview.music.is_some() {
+            let artist = handle
+                .as_deref()
+                .map(|s| format!("{} · ", markdown(s)))
+                .unwrap_or_default();
+            return (markdown(&title), Some(format!("{artist}[Listen]({url})")));
+        }
         let label = handle.as_deref().filter(|h| can_link(h)).unwrap_or("Post");
         return (markdown(&title), Some(format!("[{label}]({url})")));
     }
@@ -225,6 +232,7 @@ fn header(link: &Link, preview: &Preview) -> Value {
     let (title, handle) = author(preview, &link.original);
     let mut meta = Vec::new();
     meta.extend(handle);
+    meta.extend(super::music_details(link, preview));
     meta.push(link.post.site().to_owned());
     if preview.quote.as_ref().is_some_and(|q| q.repost) {
         meta.push("Reposted".to_owned());

@@ -53,7 +53,9 @@ impl Request {
         if targets.is_empty() {
             return None;
         }
-        let source = if matches!(link.post, Post::YouTube(_)) {
+        let source = if matches!(link.post, Post::YouTube(_))
+            || (preview.music.is_some() && preview.text.trim().is_empty())
+        {
             &preview.title
         } else {
             &preview.text

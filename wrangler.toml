@@ -14,7 +14,7 @@ watch_dir = ["src", "links/src", "spelter.rs"]
 
 [limits]
 cpu_ms = 20
-subrequests = 9
+subrequests = 11
 
 [[services]]
 binding = "X_WIDGET"

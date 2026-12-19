@@ -8,7 +8,7 @@ pub struct Sharing {
 }
 
 #[cfg(any(target_arch = "wasm32", feature = "deploy"))]
-const SUBREQUEST_LIMIT: u8 = 9;
+const SUBREQUEST_LIMIT: u8 = 11;
 
 #[cfg(all(feature = "deploy", not(target_arch = "wasm32")))]
 impl Sharing {
@@ -41,7 +41,7 @@ mod runtime {
     use worker::{Cache, Context, Method, Request, Response, ResponseBuilder, Result};
 
     const CACHE_OPS_PER_ENTRY: u8 = 2;
-    const PREVIEW_REQUESTS: u8 = SUBREQUEST_LIMIT - CACHE_OPS_PER_ENTRY;
+    const PREVIEW_REQUESTS: u8 = SUBREQUEST_LIMIT - 2 * CACHE_OPS_PER_ENTRY;
     const IMAGE_REQUESTS: u8 = PREVIEW_REQUESTS - CACHE_OPS_PER_ENTRY;
 
     impl spelter_worker::Fetch for Sharing {
@@ -53,24 +53,36 @@ mod runtime {
             let start = url.len() - rest.len() + rest.find('/').unwrap_or(rest.len());
             let (origin, path_and_query) = url.split_at(start);
             let path = path_and_query.split('?').next().unwrap_or_default();
-            if path == "/link" {
+            let preview = path == "/preview";
+            let input = if preview || matches!(path, "/link" | "/receive") {
                 if req.method() != Method::Post {
                     return Response::error("Use POST.", 405);
                 }
                 let Ok(stream) = req.stream() else {
                     return Response::error("Missing URL.", 400);
                 };
-                return match read_text(stream, LINK_LIMIT).await {
-                    Err(status) => Response::error("Invalid request body.", status),
-                    Ok(raw) => match parse_link(&raw).await {
-                        Ok((link, _)) => Response::ok(link.share_path),
-                        Err(error) => link_error(error, 400),
-                    },
+                let limit = if path == "/receive" {
+                    crate::SHARE_FORM_LIMIT
+                } else {
+                    LINK_LIMIT
                 };
-            }
-            if !matches!(req.method(), Method::Get | Method::Head) {
+                match read_text(stream, limit).await {
+                    result if path == "/receive" => {
+                        let raw = result.unwrap_or_default();
+                        return Ok(Response::builder()
+                            .with_status(303)
+                            .with_header("Location", &crate::received_share(&raw))?
+                            .with_header("Cache-Control", "no-store")?
+                            .empty());
+                    }
+                    Err(status) => return Response::error("Invalid request body.", status),
+                    Ok(raw) => Some(raw),
+                }
+            } else if matches!(req.method(), Method::Get | Method::Head) {
+                None
+            } else {
                 return Response::error("Use GET or HEAD.", 405);
-            }
+            };
 
             if path.starts_with("/media/x/") {
                 if !super::X::video_path(path_and_query) {
@@ -130,12 +142,22 @@ mod runtime {
                 }
                 return Response::error("Media unavailable.", 404);
             }
-            let (link, resolved) = match parse_link(path_and_query).await {
-                Ok(result) => result,
-                Err(error) => return link_error(error, 404),
-            };
+            let (link, resolved) =
+                match parse_link(input.as_deref().unwrap_or(path_and_query), origin, &ctx).await {
+                    Ok(result) => result,
+                    Err(error) => {
+                        return link_error(error, if input.is_some() { 400 } else { 404 });
+                    }
+                };
+            if path == "/link" {
+                return Response::ok(link.share_path);
+            }
             let agent = req.headers().get("User-Agent")?.unwrap_or_default();
-            let crawler = Crawler::from_user_agent(&agent);
+            let crawler = if preview {
+                Some(Crawler::Preview)
+            } else {
+                Crawler::from_user_agent(&agent)
+            };
             let response = if crawler.is_some() {
                 share_response(crawler)?
             } else {
@@ -156,25 +178,44 @@ mod runtime {
                 && let Some(data) = self.lookup(&link.post, origin, &ctx, client.as_ref()).await
             {
                 let translations = translations(&link, &data, origin, &ctx).await;
-                return response.from_html(render::page(
-                    &link,
-                    &data,
-                    Some(origin),
-                    crawler,
-                    &translations,
-                ));
+                let payload = render::page(&link, &data, Some(origin), crawler, &translations);
+                if preview {
+                    return Ok(response
+                        .with_header("Content-Type", "application/json")?
+                        .fixed(payload.into_bytes()));
+                }
+                return response.from_html(payload);
+            }
+            if preview {
+                return Response::error("Preview unavailable.", 404);
             }
             redirect(response, &link.into_destination(&agent))
         }
     }
 
-    async fn parse_link(input: &str) -> std::result::Result<(Link, bool), ResolveError> {
+    async fn parse_link(
+        input: &str,
+        origin: &str,
+        ctx: &Context,
+    ) -> std::result::Result<(Link, bool), ResolveError> {
         if let Some(link) = Link::parse(input) {
             return Ok((link, false));
         }
         let short = Short::parse(input).ok_or(ResolveError::Invalid)?;
+        let key = format!(
+            "{origin}/destinations/{}",
+            short.url.trim_start_matches("https://")
+        );
+        let cache = Cache::open("destinations-v1".into()).await;
+        if let Ok(Some(mut response)) = cache.get(&key, false).await
+            && let Ok(path) = response.json::<String>().await
+            && let Some(link) = Link::parse(&path)
+        {
+            return Ok((short.apply(link), true));
+        }
         let link = providers::resolve(&Client::for_lookup(1), &short).await?;
-        Ok((link, true))
+        store(cache, key, &link.share_path, 300, ctx);
+        Ok((short.apply(link), true))
     }
 
     fn link_error(error: ResolveError, invalid: u16) -> Result<Response> {
@@ -244,14 +285,14 @@ mod runtime {
         ) -> Option<Preview> {
             let key = match post {
                 Post::GitHub(crate::link::GitHub::Repository, _) => {
-                    format!("{origin}/repository-v2/{:016x}", digest(post))
+                    format!("{origin}/repository-v3/{:016x}", digest(post))
                 }
                 Post::GitHub(..) => format!("{origin}/github/{:016x}", digest(post)),
                 Post::HuggingFace(..) => format!("{origin}/hf/{:016x}", digest(post)),
                 Post::Shared(kind, id) => format!("{origin}{}", kind.path(id)),
-                Post::X(id) => format!("{origin}/x/{id}?widget=2"),
+                Post::X(id) => format!("{origin}/x/{id}?widget=3"),
                 Post::Reddit(id) => format!("{origin}/rd/{id}"),
-                Post::SoundCloud(path) => format!("{origin}/sc/{path}"),
+                Post::SoundCloud(path) => format!("{origin}/soundcloud-v2/{path}"),
                 Post::YouTube(id) => format!("{origin}/{id}"),
                 Post::Instagram(code) => format!("{origin}/p/{code}"),
                 Post::Bluesky { actor, key } => format!("{origin}/b/{key}?actor={actor}"),
@@ -295,7 +336,13 @@ mod runtime {
             if matches!(post, Post::X(_)) && entry.as_ref().is_none_or(|p| p.fallback) {
                 return entry;
             }
-            let ttl = preview_ttl(post, entry.as_ref());
+            let ttl = entry
+                .as_ref()
+                .and_then(|p| p.edge_ttl)
+                .unwrap_or_else(|| preview_ttl(post, entry.as_ref()));
+            if ttl == 0 {
+                return entry;
+            }
             store(cache, key, &entry, ttl, ctx);
             entry
         }

@@ -70,7 +70,15 @@ pub(super) fn page(
     crawler: Crawler,
 ) -> String {
     let state = details.state.as_ref().map_or("", State::label);
-    let accent = image::theme(kind, details, &post.title);
+    let accent = details
+        .repository
+        .as_ref()
+        .filter(|_| !post.media.is_empty())
+        .and_then(|repo| repo.languages.first())
+        .map_or_else(
+            || image::theme(kind, details, &post.title),
+            |lang| lang.color,
+        );
     let snippet = snippet(link, post, details);
     let mut facts = Vec::new();
     if !snippet.language.is_empty() {
@@ -141,6 +149,7 @@ pub(super) fn page(
         accent,
     };
     let image = origin
+        .filter(|_| post.media.is_empty())
         .filter(|_| image::available(kind, post, details, &snippet))
         .and_then(|origin| {
             card_url(
@@ -166,7 +175,8 @@ pub(super) fn page(
                 excerpt(&alt, 1000, 20)
             },
         });
-    let component = (crawler == Crawler::Discord)
+    let component = crawler
+        .discord()
         .then(|| {
             if let Some(repo) = details.repository.as_deref() {
                 return card.repository(&link.original, repo, image.as_ref());
@@ -286,7 +296,40 @@ impl Card<'_> {
         header
     }
 
+    fn artwork_stats(url: &str, repo: &Repository, compact: bool) -> String {
+        let mut stats = Vec::new();
+        if let Some(lang) = repo.languages.first() {
+            stats.push(format!("{} {}", markdown(&lang.name), lang.percentage()));
+        }
+        if let Some(license) = &repo.license {
+            stats.push(markdown(license));
+        }
+        for (metric, n) in highlights(repo).filter(|(_, n)| *n > 0) {
+            let label = format!("{} {}", count(metric, n), metric.label(n).to_lowercase());
+            let path = match metric {
+                Metric::Stars => "stargazers",
+                Metric::Forks => "forks",
+                Metric::Contributors => "graphs/contributors",
+                Metric::Authors => {
+                    stats.push(format!("{label} (including anonymous)"));
+                    continue;
+                }
+                Metric::Watchers => "watchers",
+                Metric::Tags => "tags",
+                _ => continue,
+            };
+            stats.push(if compact {
+                label
+            } else {
+                format!("[{label}]({url}/{path})")
+            });
+        }
+        stats.join(" · ")
+    }
+
     fn repository(&self, url: &str, repo: &Repository, image: Option<&Media>) -> Option<String> {
+        let artwork = self.post.media.first();
+        let image = artwork.or(image);
         let mut links = Vec::new();
         if repo.readme {
             links.push(format!("[README]({url}#readme)"));
@@ -332,7 +375,8 @@ impl Card<'_> {
             links.push(format!("[{text}]({url}/{path})"));
         }
         let title = &self.post.title;
-        let covered = image.is_some() && image::cover(self.post, self.details).is_some();
+        let covered =
+            artwork.is_none() && image.is_some() && image::cover(self.post, self.details).is_some();
         if covered && links.is_empty() {
             links.push(format!("[{title}]({url})"));
         }
@@ -348,9 +392,18 @@ impl Card<'_> {
                 if !body.is_empty() {
                     write!(header, "\n{body}").unwrap();
                 }
-                parts.push(self.heading(header, !compact && !body.is_empty()));
+                parts.push(self.heading(header, artwork.is_none() && !compact && !body.is_empty()));
             }
-            if let Some(image) = image {
+            if let Some(art) = artwork {
+                let alt = if compact { title } else { &art.alt };
+                parts.push(
+                    json!({"type":12,"items":[{"media":{"url":art.image},"description":alt}]}),
+                );
+                let stats = Self::artwork_stats(url, repo, compact);
+                if !stats.is_empty() {
+                    parts.push(display(format!("-# {stats}")));
+                }
+            } else if let Some(image) = image {
                 let mut alt = format!("{title} · {}", self.footer);
                 if covered && !self.post.text.is_empty() {
                     write!(alt, "\n{}", self.post.text).unwrap();

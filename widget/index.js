@@ -1,5 +1,6 @@
 import puppeteer from '@cloudflare/puppeteer'
 import { video } from './video.js'
+import { PostCache } from './posts.js'
 import { remotePost } from './script.js'
 
 const widget = 'https://platform.twitter.com/embed/Tweet.html?id='
@@ -25,6 +26,21 @@ async function readPost(env, ctx, id, signal) {
   }
 }
 
+function response({ tweet, status }) {
+  return tweet ? Response.json(tweet) : new Response(null, { status })
+}
+
+export class PublicPost extends PostCache {
+  constructor(state, env) {
+    super(state, id => remotePost(env, state, id, widget + id, allowedDomains))
+  }
+
+  async fetch(request) {
+    const id = new URL(request.url).searchParams.get('id')
+    return response(await this.read(id))
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url)
@@ -34,7 +50,12 @@ export default {
       return new Response(null, { status: 400 })
     }
     if (process.env.NODE_ENV !== 'development' && typeof env.BROWSER?.script === 'function') {
-      return remotePost(env, ctx, id, request.url, allowedDomains)
+      if (env.POSTS) {
+        try {
+          return await env.POSTS.getByName(id).fetch(request)
+        } catch {}
+      }
+      return response(await remotePost(env, ctx, id, request.url, allowedDomains))
     }
     const { success } = await env.LAUNCHES.limit({ key: 'widget' })
     if (!success) return new Response(null, { status: 429 })
