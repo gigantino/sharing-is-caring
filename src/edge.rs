@@ -292,7 +292,7 @@ mod runtime {
                 Post::Shared(kind, id) => format!("{origin}{}", kind.path(id)),
                 Post::X(id) => format!("{origin}/x/{id}?widget=3"),
                 Post::Reddit(id) => format!("{origin}/rd/{id}"),
-                Post::SoundCloud(path) => format!("{origin}/soundcloud-v2/{path}"),
+                Post::SoundCloud(path) => format!("{origin}/soundcloud-v3/{path}"),
                 Post::YouTube(id) => format!("{origin}/{id}"),
                 Post::Instagram(code) => format!("{origin}/p/{code}"),
                 Post::Bluesky { actor, key } => format!("{origin}/b/{key}?actor={actor}"),

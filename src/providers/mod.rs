@@ -4,7 +4,7 @@ pub(crate) mod http;
 pub mod huggingface;
 mod instagram;
 mod shared;
-mod soundcloud;
+pub mod soundcloud;
 pub mod translation;
 mod x;
 mod youtube;
@@ -33,7 +33,7 @@ pub struct Preview {
     #[serde(skip)]
     pub edge_ttl: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub music: Option<String>,
+    pub music: Option<Box<soundcloud::Details>>,
     pub media: Vec<Media>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attachment_indices: Option<Vec<usize>>,
