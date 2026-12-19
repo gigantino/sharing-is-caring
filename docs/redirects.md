@@ -12,7 +12,7 @@ YouTube usually redirects phone browsers from `www.youtube.com` to `m.youtube.co
 2. **Browser cache.** Without the service worker, the browser can reuse a previous HTTP 307 for the same URL for up to a day. The response is private and varies by User-Agent. Reloads and separate browser profiles may still hit the server.
 3. **Server.** A first-time visitor usually pays for a connection and a round trip. The Worker or standalone Rust server parses the path and returns an empty 307. It never waits for a post, a translation or a database lookup.
 
-The service worker handles GET navigations on the share origin. It leaves the homepage, API requests and Instagram media requests alone. If the parser is missing or can't handle a link, the server takes over. Chat crawlers get uncached responses, including when a failed lookup falls back to a redirect.
+The service worker handles GET navigations on the share origin. It leaves the homepage, API requests and media requests alone. If the parser is missing or can't handle a link, the server takes over. Chat crawlers get uncached responses, including when a failed lookup falls back to a redirect.
 
 The trade-off is an earlier download of the same parser the builder uses to shorten links, about 33 KiB gzipped. With Data Saver enabled it waits until you shorten a link. The service worker stores the parser only. The browser manages its own HTTP cache and history. Clearing site data removes local routing. The standalone server uses the HTTP cache and server paths.
 

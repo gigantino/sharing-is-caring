@@ -1,4 +1,6 @@
-async function load({ send, on }, url, hosts) {
+import { recover, remember, restoreVideo } from './recovery.js'
+
+async function load({ send, on }, url, hosts, video) {
   await send('Network.enable')
   await send('Fetch.enable', { patterns: [{ urlPattern: '*' }] })
   const post = new Promise((resolve, reject) => {
@@ -14,8 +16,13 @@ async function load({ send, on }, url, hosts) {
     on('Network.requestWillBeSent', ({ requestId, request }) => {
       if (request.url === url) page = requestId
     })
-    on('Network.responseReceived', ({ requestId, response }) => {
-      const data = response.url.startsWith('https://cdn.syndication.twimg.com/tweet-result?')
+    on('Network.responseReceived', ({ requestId, response, type }) => {
+      if (type === 'Preflight') return
+      const target = new URL(response.url)
+      const data = video
+        ? ['https://api.twitter.com', 'https://api.x.com'].includes(target.origin)
+          && target.pathname === '/1.1/videos/tweet/config/' + video + '.json'
+        : response.url.startsWith('https://cdn.syndication.twimg.com/tweet-result?')
       if ((requestId === page || data) && response.status >= 400) {
         resolve({ status: response.status })
       } else if (data && response.status === 200) {
@@ -31,15 +38,13 @@ async function load({ send, on }, url, hosts) {
   })
   const navigation = send('Page.navigate', { url }).then(result => {
     if (result.errorText) throw Error('Widget unavailable')
+    return post
   })
-  const [result] = await Promise.all([post, navigation])
-  return result
+  return Promise.race([post, navigation])
 }
 
-async function attempt(env, ctx, code, id, stateless) {
-  const limiter = stateless ? env.STATELESS : env.LAUNCHES
+async function run(env, ctx, code, limiter, options) {
   if (!(await limiter.limit({ key: 'widget' })).success) throw Error('Busy')
-  const options = stateless ? { browser: 'kitesurf', timeout: 3500 } : { keepAlive: 10000, timeout: 4300 }
   const response = await env.BROWSER.script(code, options)
   const session = response.headers.get('cf-browser-session-id')
   if (session) ctx.waitUntil(env.BROWSER.closeSession(session))
@@ -50,7 +55,22 @@ async function attempt(env, ctx, code, id, stateless) {
   const body = result.base64Encoded
     ? new TextDecoder().decode(Uint8Array.from(atob(result.body), c => c.charCodeAt(0)))
     : result.body
-  const tweet = JSON.parse(body)
+  return { data: JSON.parse(body) }
+}
+
+async function player(env, ctx, id) {
+  const url = 'https://x.com/i/videos/tweet/' + id
+  const hosts = ['x.com', 'api.x.com', 'api.twitter.com', 'abs.twimg.com', 'video.twimg.com', 'pbs.twimg.com']
+  const code = `client => (${load})(client, ${JSON.stringify(url)}, ${JSON.stringify(hosts)}, "${id}")`
+  const { data } = await run(env, ctx, code, env.PLAYERS, { keepAlive: 10000, timeout: 3200 })
+  return data
+}
+
+async function attempt(env, ctx, code, id, stateless) {
+  const limiter = stateless ? env.STATELESS : env.LAUNCHES
+  const options = stateless ? { browser: 'kitesurf', timeout: 3500 } : { keepAlive: 10000, timeout: 4300 }
+  const { data: tweet, status } = await run(env, ctx, code, limiter, options)
+  if (status) return { status }
   if (tweet?.__typename === 'TweetTombstone' || tweet?.user?.protected) return { status: 404 }
   if (tweet?.id_str !== id) throw Error('Unexpected post')
   const handle = tweet.user?.screen_name
@@ -66,26 +86,59 @@ async function attempt(env, ctx, code, id, stateless) {
 
 const pending = new Map()
 
-async function lookup(env, ctx, id, code) {
-  const primary = attempt(env, ctx, code, id, false)
-  ctx.waitUntil(primary.catch(() => {}))
+async function within(promise, ms) {
   let timer
-  const slow = new Promise(resolve => { timer = setTimeout(resolve, 1300) })
-  const first = await Promise.race([primary.catch(() => null), slow])
-  clearTimeout(timer)
-  if (first) return first
+  const slow = new Promise(resolve => { timer = setTimeout(resolve, ms) })
+  try {
+    return await Promise.race([promise, slow])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function lookup(env, ctx, id, code, signal, progress) {
+  const primary = attempt(env, ctx, code, id, false)
+  const ready = primary.catch(() => null)
+  ctx.waitUntil(ready)
+  const first = within(ready, 1300)
+  const quick = await within(ready, 400)
+  if (quick) return quick
+  const recovery = recover(id, signal, async post => {
+    if (!await first && !signal.aborted) return player(env, ctx, post)
+  }, progress).catch(() => null)
+  ctx.waitUntil(recovery)
+  const winner = await first
+  if (winner) return winner
   const backup = attempt(env, ctx, code, id, true)
   ctx.waitUntil(backup.catch(() => {}))
-  return Promise.any([primary, backup]).catch(() => ({ status: 502 }))
+  const result = await Promise.any([primary, backup]).catch(() => null)
+  if (result) return result
+  const tweet = await recovery
+  return tweet ? { tweet } : { status: 502 }
 }
 
 export async function remotePost(env, ctx, id, url, hosts) {
   let result = pending.get(id)
   if (!result) {
     const code = `client => (${load})(client, ${JSON.stringify(url)}, ${JSON.stringify(hosts)})`
-    let timer
-    const deadline = new Promise(resolve => { timer = setTimeout(() => resolve({ status: 504 }), 5000) })
-    result = Promise.race([lookup(env, ctx, id, code), deadline]).finally(() => {
+    const controller = new AbortController()
+    let timer, partial
+    const deadline = new Promise(resolve => {
+      timer = setTimeout(() => resolve(partial ? { tweet: partial } : { status: 504 }), 4650)
+    })
+    const fresh = lookup(env, ctx, id, code, controller.signal, tweet => { partial = tweet })
+    result = Promise.race([fresh, deadline]).then(response => {
+      const tweet = response.tweet
+      if (tweet?.mediaDetails || tweet?.quoted_tweet?.mediaDetails) {
+        if (partial && tweet !== partial) {
+          restoreVideo(tweet, partial)
+          restoreVideo(tweet.quoted_tweet, partial.quoted_tweet)
+        }
+        ctx.waitUntil(remember(tweet).catch(() => {}))
+      }
+      return response
+    }).finally(() => {
+      controller.abort()
       clearTimeout(timer)
       pending.delete(id)
     })

@@ -1,4 +1,5 @@
 import puppeteer from '@cloudflare/puppeteer'
+import { video } from './video.js'
 import { remotePost } from './script.js'
 
 const widget = 'https://platform.twitter.com/embed/Tweet.html?id='
@@ -26,7 +27,9 @@ async function readPost(env, ctx, id, signal) {
 
 export default {
   async fetch(request, env, ctx) {
-    const id = new URL(request.url).searchParams.get('id')
+    const url = new URL(request.url)
+    if (url.pathname.startsWith('/media/x/')) return video(request, env, ctx)
+    const id = url.searchParams.get('id')
     if (request.method !== 'GET' || !/^[1-9][0-9]{0,19}$/.test(id) || request.url !== widget + id) {
       return new Response(null, { status: 400 })
     }

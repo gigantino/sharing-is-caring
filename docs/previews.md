@@ -114,14 +114,14 @@ On X, Instagram and Bluesky, Discord shows public counts below the post as text.
 
 ## Where the data comes from
 
-- **X** supplies the post, quoted text, media links and available counts through its [embedded post widget](https://docs.x.com/x-for-websites/embedded-posts/overview). On a cache miss, sharing.sh loads the widget with the post ID. X may provide only an excerpt of a long post or quote. If the widget is unavailable, the server can still use the public X page. [Standalone servers](self-hosting.md#settings) also read from X directly.
+- **X** supplies the post, quoted text, media links and available counts through its [embedded post widget](https://docs.x.com/x-for-websites/embedded-posts/overview). On a cache miss, sharing.sh loads the widget with the post ID. X may provide only an excerpt of a long post or quote. If the widget stalls or fails, sharing.sh can recover the caption, one quote and media from [X’s oEmbed response](https://docs.x.com/x-for-websites/oembed-api) and its public video player. Counts may be missing. The public X page can still supply text or video if those requests fail or return only part of the post. [Standalone servers](self-hosting.md#settings) also read from X directly.
 - **Instagram** supplies captions, media and counts through its public embed. If that fails, the server checks the post's Open Graph tags.
 - **YouTube** supplies the title and thumbnail through oEmbed. The server also checks the watch page for a description, likes and views. If that takes longer than 1.8 seconds, the player still works without counts.
 - **Reddit** supplies the post title and subreddit through oEmbed. If Reddit blocks or rate-limits a host such as Cloudflare Workers, sharing.sh redirects to the original post.
 - **SoundCloud** supplies the artist, track or playlist title, description and artwork through oEmbed.
 - **Bluesky** publishes posts, attachments and counts through its public API.
 
-Browsers follow a [local or server redirect](redirects.md). Chat crawlers get HTML with Open Graph tags. The original platforms serve all photos and videos.
+Browsers follow a [local or server redirect](redirects.md). Chat crawlers get HTML with Open Graph tags. The original platforms serve photos and videos directly in most cases. When the X widget fails, sharing.sh can combine the public player’s video and audio into an MP4 for clips up to 90 seconds and 10 MiB. Longer clips or unsupported streams may show a still image instead.
 
 Share only public URLs. The path identifies the post and may appear in server logs.
 
@@ -129,4 +129,4 @@ Share only public URLs. The path identifies the post and may appear in server lo
 
 The shortener checks the URL format without fetching the post. It follows one redirect for `on.soundcloud.com` and Reddit `/r/.../s/...` app links and rejects private SoundCloud links with a secret token. The server never signs in, so private posts have no preview. Deleted posts and rate limits can also prevent a preview.
 
-The server normally caches metadata for five minutes and failed lookups for 15 seconds. On sharing.sh, a failed X lookup or a text-only fallback leaves the cache empty so the next request can recover missing media immediately. The standalone server retries text-only X fallbacks after one minute. Both retry YouTube previews missing both counts after one minute. Chat apps may keep previews longer. To see what the server returns, [request the link as a crawler](self-hosting.md#check-a-deployment) or use the [Discord Embed Debugger](https://discord.com/developers/embeds).
+The server normally caches metadata for five minutes and failed lookups for 15 seconds. On sharing.sh, an oEmbed fallback, an Open Graph-only X fallback or a failed X lookup leaves the usual preview cache empty so the next request can try the widget again. During a failure, sharing.sh can reuse media links for up to 30 minutes if X still shows the same post, author and attachment link. The server caches assembled MP4s for five minutes. The standalone server retries text-only X fallbacks after one minute. Both retry YouTube previews missing both counts after one minute. Chat apps may keep previews longer. To see what the server returns, [request the link as a crawler](self-hosting.md#check-a-deployment) or use the [Discord Embed Debugger](https://discord.com/developers/embeds).

@@ -24,6 +24,29 @@ impl Default for X {
 }
 
 impl X {
+    pub(crate) fn video_path(path: &str) -> bool {
+        let Some(path) = path
+            .strip_prefix("/media/x/")
+            .and_then(|p| p.strip_suffix(".mp4"))
+        else {
+            return false;
+        };
+        let mut parts = path.split('/');
+        matches!(parts.next(), Some("amplify_video" | "ext_tw_video"))
+            && parts.next().is_some_and(|id| {
+                (1..=20).contains(&id.len())
+                    && !id.starts_with('0')
+                    && id.bytes().all(|b| b.is_ascii_digit())
+            })
+            && parts.next().is_some_and(|key| {
+                key.len() == 16
+                    && key
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+            })
+            && parts.next().is_none()
+    }
+
     #[cfg(target_arch = "wasm32")]
     async fn widget(&self, client: &Client, id: &str) -> Option<Value> {
         let url = format!("https://platform.twitter.com/embed/Tweet.html?id={id}");
@@ -53,6 +76,22 @@ impl X {
             && tweet["id_str"] == id
             && let Some(mut preview) = parse(&tweet)
         {
+            if cfg!(target_arch = "wasm32") && tweet["recovered"] == true {
+                if missing_media(&preview)
+                    && let Some(post) = public_post(client, id, &tweet).await
+                    && let Some(page) = parse(&normalize(post, true))
+                    && has_video(&page)
+                    && preview.quote.as_ref().is_none_or(|quote| {
+                        page.quote
+                            .as_ref()
+                            .is_some_and(|q| q.url.eq_ignore_ascii_case(&quote.url))
+                    })
+                {
+                    preview = page;
+                }
+                preview.fallback = true;
+                return Ok(preview);
+            }
             if (preview.truncated
                 || preview
                     .quote
@@ -67,6 +106,25 @@ impl X {
         }
         fetch_embedded(client, id).await
     }
+}
+
+fn media_posts(preview: &Preview) -> impl Iterator<Item = &Preview> {
+    std::iter::once(preview).chain(preview.quote.iter().map(|q| &q.post))
+}
+
+fn has_video(preview: &Preview) -> bool {
+    media_posts(preview).any(|p| p.media.iter().any(|m| m.video.is_some()))
+}
+
+fn missing_media(preview: &Preview) -> bool {
+    !has_video(preview)
+        && media_posts(preview).any(|p| {
+            p.text.contains("https://t.co/")
+                || p.media.iter().any(|m| {
+                    m.image
+                        .starts_with("https://jf.x.com/images/media-preview/")
+                })
+        })
 }
 
 fn missing_counts(counts: &Counts) -> bool {
@@ -120,7 +178,7 @@ async fn fetch_embedded(client: &Client, id: &str) -> Result<Preview> {
     Ok(Preview {
         text: text.into(),
         truncated: text.ends_with('…'),
-        text_fallback: true,
+        fallback: true,
         ..Preview::author(name, user)
     })
 }
@@ -342,6 +400,17 @@ fn referenced(tweet: &Value) -> Option<(&Value, Link, bool)> {
     ))
 }
 
+fn attachment_image(tweet: &Value, item: &Value) -> Option<Media> {
+    let image = item["media_url_https"].as_str()?;
+    if let Some(id) = image.strip_prefix("https://jf.x.com/images/media-preview/") {
+        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) || tweet["id_str"] != id {
+            return None;
+        }
+        return Media::new(image, &["jf.x.com"]);
+    }
+    Media::new(image, &["pbs.twimg.com"])
+}
+
 fn caption(tweet: &Value, raw: &str, urls: &Value, quote: Option<&QuotedPost>) -> String {
     if quote.is_some_and(|q| q.repost) {
         return String::new();
@@ -350,7 +419,7 @@ fn caption(tweet: &Value, raw: &str, urls: &Value, quote: Option<&QuotedPost>) -
     let attached: Vec<_> = array(&tweet["mediaDetails"])
         .take(4)
         .filter_map(|item| {
-            cdn_url(item["media_url_https"].as_str()?, &["pbs.twimg.com"])?;
+            attachment_image(tweet, item)?;
             item["url"]
                 .as_str()
                 .filter(|s| s.starts_with("https://t.co/"))
@@ -491,10 +560,7 @@ fn parse_post(tweet: &Value, quote: Option<Box<QuotedPost>>) -> Option<Preview> 
     let mut media = Vec::new();
     let mut indices = Vec::new();
     for (index, item) in array(&tweet["mediaDetails"]).take(4).enumerate() {
-        let Some(mut m) = item["media_url_https"]
-            .as_str()
-            .and_then(|url| Media::new(url, &["pbs.twimg.com"]))
-        else {
+        let Some(mut m) = attachment_image(tweet, item) else {
             continue;
         };
         m.alt = item["ext_alt_text"].as_str().unwrap_or_default().into();
@@ -502,6 +568,12 @@ fn parse_post(tweet: &Value, quote: Option<Box<QuotedPost>>) -> Option<Preview> 
         m.video = mp4(
             array(&item["video_info"]["variants"]).filter(|v| v["content_type"] == "video/mp4")
         );
+        if cfg!(target_arch = "wasm32") && m.video.is_none() {
+            m.video = item["playback"]
+                .as_str()
+                .filter(|s| X::video_path(s))
+                .map(String::from);
+        }
         indices.push(index);
         media.push(m);
     }

@@ -72,6 +72,16 @@ mod runtime {
                 return Response::error("Use GET or HEAD.", 405);
             }
 
+            if path.starts_with("/media/x/") {
+                if !super::X::video_path(path_and_query) {
+                    return Response::error("Unknown video.", 404);
+                }
+                let mut media = Request::new(&url, req.method())?;
+                if let Some(range) = req.headers().get("Range")? {
+                    media.headers_mut()?.set("Range", &range)?;
+                }
+                return self.x.x_widget.fetch_request(media).await;
+            }
             if path.starts_with("/card/") {
                 let Some(card) = render::card_link(path_and_query) else {
                     return Response::error("Unknown card.", 404);
@@ -260,7 +270,19 @@ mod runtime {
                     &page_client
                 }
             };
-            let entry = providers::fetch(client, post, &self.x).await.ok();
+            let mut entry = providers::fetch(client, post, &self.x).await.ok();
+            if matches!(post, Post::X(_))
+                && let Some(data) = entry.as_mut()
+            {
+                let quoted = data.quote.iter_mut().flat_map(|q| &mut q.post.media);
+                for media in data.media.iter_mut().chain(quoted) {
+                    if let Some(video) = &mut media.video
+                        && video.starts_with("/media/x/")
+                    {
+                        video.insert_str(0, origin);
+                    }
+                }
+            }
             if image_client.is_some()
                 && let Some(repo) = entry
                     .as_ref()
@@ -270,7 +292,7 @@ mod runtime {
                 client.release_reservation();
                 return entry;
             }
-            if matches!(post, Post::X(_)) && entry.as_ref().is_none_or(|p| p.text_fallback) {
+            if matches!(post, Post::X(_)) && entry.as_ref().is_none_or(|p| p.fallback) {
                 return entry;
             }
             let ttl = preview_ttl(post, entry.as_ref());

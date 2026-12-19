@@ -16,3 +16,13 @@ simple = { limit = 10, period = 60 }
 name = "STATELESS"
 namespace_id = "2134009076"
 simple = { limit = 10, period = 60 }
+
+[[ratelimits]]
+name = "VIDEOS"
+namespace_id = "2134009077"
+simple = { limit = 10, period = 60 }
+
+[[ratelimits]]
+name = "PLAYERS"
+namespace_id = "2134009078"
+simple = { limit = 10, period = 60 }
