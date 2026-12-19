@@ -287,13 +287,24 @@ test('SoundCloud previews share oEmbed data across app links and chat clients', 
   assert.equal(fallback.headers.get('Location'), target + '-missing')
 })
 
+function widgetMode(t, mode) {
+  const previous = process.env.NODE_ENV
+  process.env.NODE_ENV = mode
+  t.after(() => {
+    if (previous === undefined) delete process.env.NODE_ENV
+    else process.env.NODE_ENV = previous
+  })
+}
+
 test('the private X worker only launches the official widget and closes every browser', async t => {
   const { default: widget } = await import('../widget/index.js')
   const { default: puppeteer } = await import('@cloudflare/puppeteer')
   const endpoint = 'https://platform.twitter.com/embed/Tweet.html?id=20'
   let allowed = false
   let tweet = { id_str: '20', text: 'Hello' }
-  const env = { BROWSER: {}, LAUNCHES: { limit: async () => ({ success: allowed }) } }
+  widgetMode(t, 'development')
+  const missing = t.mock.fn(async () => { throw Error('The RPC receiver does not implement the method "script".') })
+  const env = { BROWSER: new Proxy({}, { get: () => missing }), LAUNCHES: { limit: async () => ({ success: allowed }) } }
   const tasks = []
   const ctx = { waitUntil: promise => tasks.push(promise) }
   const fetch = url => widget.fetch(new Request(url), env, ctx)
@@ -329,6 +340,147 @@ test('the private X worker only launches the official widget and closes every br
   assert.equal((await fetch(endpoint)).status, 404)
   await Promise.all(tasks)
   assert.equal(close.mock.callCount(), 3)
+  assert.equal(missing.mock.callCount(), 0)
+})
+
+function scriptedWidget(t, widget, script) {
+  widgetMode(t, 'production')
+  const tasks = []
+  const closed = []
+  const ctx = { waitUntil: p => tasks.push(p) }
+  const env = {
+    LAUNCHES: { limit: async () => ({ success: true }) },
+    STATELESS: { limit: async () => ({ success: true }) },
+    BROWSER: { script, closeSession: async id => { closed.push(id) } }
+  }
+  const fetch = () => widget.fetch(new Request('https://platform.twitter.com/embed/Tweet.html?id=20'), env, ctx)
+  return { env, closed, fetch, tasks }
+}
+
+test('the browser script only loads the X widget and returns its completed data response', async t => {
+  const { default: widget } = await import('../widget/index.js')
+  const { runInNewContext } = require('node:vm')
+  const tweet = { id_str: '20', user: { screen_name: 'jack' }, text: 'Hello' }
+  const actions = []
+  const events = {}
+  let redirected = false
+  const script = async code => {
+    const result = await runInNewContext(code, { URL })({
+      on: (name, fn) => { events[name] = fn },
+      send: async (method, params) => {
+        if (method === 'Page.navigate') {
+          assert.equal(params.url, 'https://platform.twitter.com/embed/Tweet.html?id=20')
+          events['Network.requestWillBeSent']({ requestId: 'page', request: { url: params.url } })
+          if (redirected) {
+            const url = 'https://platform.twitter.com/embed/denied'
+            events['Network.requestWillBeSent']({ requestId: 'page', request: { url }, redirectResponse: { status: 302 } })
+            events['Network.responseReceived']({ requestId: 'page', response: { url, status: 403 } })
+            return {}
+          }
+          for (const url of [params.url, 'http://abs.twimg.com/a', 'https://platform.twitter.com.example.org']) {
+            events['Fetch.requestPaused']({ requestId: 'page', request: { url } })
+          }
+          events['Network.responseReceived']({
+            requestId: 'iframe', type: 'Document', response: { status: 403, url: 'https://abs.twimg.com/frame' }
+          })
+          events['Network.loadingFailed']({ requestId: 'other-frame', type: 'Document' })
+          for (const host of ['example.org', 'cdn.syndication.twimg.com']) {
+            const response = { status: 200, url: 'https://' + host + '/tweet-result?id=20' }
+            events['Network.responseReceived']({ requestId: host, response })
+            events['Network.loadingFinished']({ requestId: host })
+          }
+          return {}
+        }
+        if (method === 'Network.getResponseBody') {
+          assert.equal(params.requestId, 'cdn.syndication.twimg.com')
+          return { body: JSON.stringify(tweet) }
+        }
+        actions.push(method)
+      }
+    })
+    return Response.json({ result }, { headers: { 'cf-browser-session-id': 'first' } })
+  }
+  const { fetch, closed } = scriptedWidget(t, widget, script)
+  assert.deepEqual(await (await fetch()).json(), tweet)
+  assert.deepEqual(actions, ['Network.enable', 'Fetch.enable', 'Fetch.continueRequest', 'Fetch.failRequest', 'Fetch.failRequest'])
+  assert.deepEqual(closed, ['first'])
+  redirected = true
+  assert.equal((await fetch()).status, 403)
+})
+
+test('the X widget retries transient errors and empty results but respects X access decisions', async t => {
+  const { default: widget } = await import('../widget/index.js')
+  const tweet = { id_str: '20', user: { screen_name: 'sam' }, text: '🌊' }
+  const calls = []
+  let first
+  const { fetch, env } = scriptedWidget(t, widget, async (code, options) => {
+    calls.push(options.browser || 'chromium')
+    if (!options.browser) return Response.json({ result: first })
+    return Response.json({ result: { body: Buffer.from(JSON.stringify(tweet)).toString('base64'), base64Encoded: true } })
+  })
+  for (first of [{ status: 503 }, { body: 'invalid' }, { body: JSON.stringify({ ...tweet, id_str: '21' }) },
+    { body: JSON.stringify({ ...tweet, text: '' }) }, { body: JSON.stringify({ ...tweet, user: { screen_name: 'i' } }) }]) {
+    assert.deepEqual(await (await fetch()).json(), tweet)
+    assert.deepEqual(calls.splice(0), ['chromium', 'kitesurf'])
+  }
+  for (const status of [403, 404, 429]) {
+    first = { status }
+    assert.equal((await fetch()).status, status)
+  }
+  first = { body: JSON.stringify({ ...tweet, user: { protected: true } }) }
+  assert.equal((await fetch()).status, 404)
+  first = { body: JSON.stringify({ __typename: 'TweetTombstone' }) }
+  assert.equal((await fetch()).status, 404)
+  assert.deepEqual(calls.splice(0), Array(5).fill('chromium'))
+  env.LAUNCHES.limit = async () => ({ success: false })
+  assert.deepEqual(await (await fetch()).json(), tweet)
+  env.STATELESS.limit = env.LAUNCHES.limit
+  assert.equal((await fetch()).status, 502)
+  assert.deepEqual(calls, ['kitesurf'])
+})
+
+test('concurrent X requests share a stalled lookup, its backup and cleanup', { timeout: 3000 }, async t => {
+  const { default: widget } = await import('../widget/index.js')
+  const tweet = { id_str: '20', user: { screen_name: 'sam' }, text: 'Video' }
+  const calls = []
+  const primary = Promise.withResolvers()
+  const { fetch, closed, tasks } = scriptedWidget(t, widget, async (code, options) => {
+    calls.push(options.browser || 'chromium')
+    if (!options.browser) return primary.promise
+    return Response.json({ result: { body: JSON.stringify(tweet) } })
+  })
+  const responses = await Promise.all([fetch(), fetch()])
+  for (const response of responses) assert.deepEqual(await response.json(), tweet)
+  assert.deepEqual(calls, ['chromium', 'kitesurf'])
+  primary.resolve(new Response(null, { status: 502, headers: { 'cf-browser-session-id': 'late' } }))
+  await Promise.all(tasks)
+  assert.deepEqual(closed, ['late'])
+})
+
+test('a stuck browser acquisition expires and the next X request starts fresh', { timeout: 1500 }, async t => {
+  const { default: widget } = await import('../widget/index.js')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let started = false
+  const stalled = Promise.withResolvers()
+  const { fetch, closed, tasks } = scriptedWidget(t, widget, async (code, options) => {
+    if (options.browser) return new Response(null, { status: 503 })
+    if (!started) {
+      started = true
+      return stalled.promise
+    }
+    const tweet = { id_str: '20', user: { screen_name: 'sam' }, text: 'Recovered' }
+    return Response.json({ result: { body: JSON.stringify(tweet) } })
+  })
+  const first = fetch()
+  await new Promise(setImmediate)
+  t.mock.timers.tick(1300)
+  await new Promise(setImmediate)
+  t.mock.timers.tick(3700)
+  assert.equal((await first).status, 504)
+  assert.equal((await (await fetch()).json()).text, 'Recovered')
+  stalled.resolve(new Response(null, { status: 502, headers: { 'cf-browser-session-id': 'expired' } }))
+  await Promise.all(tasks)
+  assert.deepEqual(closed, ['expired'])
 })
 
 test('a failed widget navigation immediately falls back to the public X page', { timeout: 2000 }, async t => {
@@ -523,6 +675,30 @@ test('X can supply a matching public text card when browser capacity runs out', 
   assert.ok(header.content.includes('[Sam](https://x.com/sam/status/20)'))
   assert.equal(body.content, 'Sand & sun')
   assert.equal((await request('/x/21')).status, 307)
+})
+
+test('a later embed immediately recovers video after a text-only X fallback', async t => {
+  let lookups = 0
+  const video = 'https://video.twimg.com/720.mp4'
+  const request = worker(t, url => {
+    if (url.hostname === 'platform.twitter.com') {
+      if (++lookups === 1) return new Response(null, { status: 504 })
+      return Response.json({
+        id_str: '20', user: { screen_name: 'sam' }, text: 'Launch',
+        quoted_tweet: {
+          id_str: '21', user: { screen_name: 'lee' }, text: 'Video',
+          mediaDetails: [{ media_url_https: 'https://pbs.twimg.com/poster.jpg',
+            video_info: { variants: [{ content_type: 'video/mp4', url: video }] } }]
+        }
+      })
+    }
+    if (url.pathname === '/i/status/20') return Response.redirect('https://x.com/sam/status/20', 307)
+    return new Response('<meta property="og:url" content="https://x.com/sam/status/20"><meta property="og:description" content="Launch">')
+  })
+  assert.equal(discord(await (await request('/x/20')).text())[1].content, 'Launch')
+  assert.ok((await (await request('/x/sam/20')).text()).includes(video))
+  assert.ok((await (await request('/x/20', slackbot)).text()).includes(video))
+  assert.equal(lookups, 2)
 })
 
 test('X rejects unexpected post redirects and unavailable pages before following them', async t => {
@@ -723,7 +899,7 @@ test('X notes keep their full text, expanded link, card image and counts', async
   assert.deepEqual(request.calls.map(url => url.hostname), ['platform.twitter.com', 'x.com'])
 })
 
-test('clicks skip providers, aliases share a lookup, and failures are cached', async t => {
+test('clicks skip providers and X aliases share only successful lookups', async t => {
   const request = worker(t, url => {
     if (url.searchParams.get('id') !== '20') return new Response(null, { status: 404 })
     return Response.json({ id_str: '20', user: { name: 'Jack', screen_name: 'jack' }, text: 'Hello', favorite_count: 7 })
@@ -752,6 +928,8 @@ test('clicks skip providers, aliases share a lookup, and failures are cached', a
   assert.equal((await request('/x/21')).status, 307)
   assert.deepEqual(request.calls.map(url => url.href), [
     'https://platform.twitter.com/embed/Tweet.html?id=20',
+    'https://platform.twitter.com/embed/Tweet.html?id=21',
+    'https://x.com/i/status/21',
     'https://platform.twitter.com/embed/Tweet.html?id=21',
     'https://x.com/i/status/21'
   ])
