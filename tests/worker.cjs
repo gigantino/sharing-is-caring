@@ -88,12 +88,13 @@ const slackbot = {
   }
 }
 
-function discord(html) {
+function discord(html, accent) {
   const [, raw] = html.match(/<script id="discord:component-embed" type="application\/json">(.*?)<\/script>/)
   assert.ok(Buffer.byteLength(raw) <= 3000)
   const { component } = JSON.parse(raw)
   assert.equal(component.type, 17)
   assert.ok(Number.isInteger(component.accent_color))
+  if (accent !== undefined) assert.equal(component.accent_color, accent)
   assert.doesNotMatch(raw, /"type":[12]\b/)
   return component.components
 }
@@ -2079,7 +2080,7 @@ test('GitHub selections survive editing and shortening in the browser', async t 
 
 function card(parts) {
   const item = parts.find(p => p.type === 12)?.items[0]
-  assert.ok(item?.media.url.startsWith('https://sharing.sh/card/v4/discord/'))
+  assert.ok(item?.media.url.startsWith('https://sharing.sh/card/v5/discord/'))
   assert.ok(item.description.length > 0 && item.description.length <= 1024)
   return item
 }
@@ -2113,7 +2114,7 @@ test('one bounded source fetch feeds Discord selections, Slack and the full file
   const html = await (await request('/github.com/test/repo/blob/dev/cli%2Fmy_file.blood?L3-L5')).text()
   const parts = discord(html)
   const item = card(parts)
-  assert.equal(item.media.url, 'https://sharing.sh/card/v4/discord' + file + '.png?L3-L5')
+  assert.equal(item.media.url, 'https://sharing.sh/card/v5/discord' + file + '.png?L3-L5')
   assert.ok(parts.at(-1).content.includes('[cli/my_file.blood](' + target + ')'))
   assert.ok(parts.at(-1).content.includes('[Raw](https://raw.githubusercontent.com/test/repo/dev/cli/my_file.blood)'))
   assert.ok(parts.at(-1).content.includes('[Blame](https://github.com/test/repo/blame/dev/cli/my_file.blood#L3-L5)'))
@@ -2128,7 +2129,7 @@ test('one bounded source fetch feeds Discord selections, Slack and the full file
   const slack = await (await request(file + '?L1', slackbot)).text()
   assert.match(slack, /twitter:description" content="namespace sample;"/)
   assert.doesNotMatch(slack, /hello|discord:component-embed/)
-  const lineOne = 'https://sharing.sh/card/v4' + file + '.png?L1'
+  const lineOne = 'https://sharing.sh/card/v5' + file + '.png?L1'
   assert.ok(slack.includes('name="twitter:image" content="' + lineOne + '"'))
   assert.notDeepEqual(await readCard(request, lineOne), png)
   const full = card(discord(await (await request('/sv' + file)).text()))
@@ -2226,6 +2227,61 @@ test('GitHub API fallback uses the public page and follows only numeric reposito
   ])
 })
 
+const greenAvatar = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAFQAAABUCAMAAAArteDzAAAAA1BMVEUTv0cy/0a3AAAAHklEQVRYw+3BAQ0AAADCoPdPbQ43oAAAAAAAAIAnAxvkAAEeS6SYAAAAAElFTkSuQmCC', 'base64')
+
+test('a GitHub cover fits the full description, shows the owner and links into the README', async t => {
+  const path = '/gh/notes-supply/hyvel'
+  const base = 'https://github.com/notes-supply/hyvel'
+  const owner = 'https://avatars.githubusercontent.com/u/270898359'
+  const description = 'An Android keyboard for English, Swedish and the sentences in between. Tap or swipe with both languages active, on device.'
+  const toc = [
+    { level: 2, text: 'Try it', anchor: 'try-it' },
+    { level: 2, text: 'Install the public alpha', anchor: 'install-the-public-alpha' },
+    { level: 2, text: 'License', anchor: 'license' }
+  ]
+  const data = {
+    refInfo: { name: 'main' }, commitCount: 33,
+    overviewFiles: [{ preferredFileType: 'readme', headerInfo: { toc } }],
+    sidebarAboutData: {
+      description, stargazerCount: 1, forksCount: 1,
+      repo: { ownerAvatarUrl: owner + '?s=60&v=4', license: { spdxId: 'MIT' } }
+    }
+  }
+  const request = worker(t, ({ href }) => {
+    if (href === owner + '?s=84&v=4') return new Response(greenAvatar)
+    if (href.endsWith('/contributors')) return Response.json({ contributorCount: 2 })
+    if (href.endsWith('/languages')) return Response.json({ languages: [
+      { name: 'Other', percentage: 50, color: '#ededed' },
+      { name: 'Java', percentage: 17.1, color: '#b07219' },
+      { name: 'Rust', percentage: 32.9, color: '#dea584' }
+    ] })
+    assert.equal(href, base)
+    return new Response(`<meta property="og:url" content="${base}">
+      <script data-target="react-app.embeddedData">${JSON.stringify(data)}</script>`)
+  })
+  await visit(request, path, base)
+  assert.deepEqual(request.calls, [])
+  const page = await (await request(path)).text()
+  assert.match(page, /name="theme-color" content="#dea584"/)
+  const parts = discord(page, 0xdea584)
+  assert.deepEqual(parts.map(p => p.type), [12, 10, 10])
+  const item = card(parts)
+  assert.ok(item.description.endsWith('\n' + description))
+  assert.match(item.description, /MIT · Rust 32\.9% · Java 17\.1% · Other 50% · default branch main/)
+  assert.equal(parts[1].content, [
+    `[README](${base}#readme)`, `[Try it](${base}#try-it)`, `[Install the public alpha](${base}#install-the-public-alpha)`
+  ].join(' · '))
+  assert.equal(parts[2].content, `[33 commits](${base}/commits)`)
+  const anchored = await (await request('/preview', { method: 'POST', body: path + '#installation' })).json()
+  assert.deepEqual(anchored.component.components, parts)
+  assert.equal(request.calls.length, 3)
+  const png = await readCard(request, item.media.url)
+  assert.ok(png.readUInt32BE(20) > 500)
+  assert.ok(png.includes(Buffer.from([0x13, 0xbf, 0x47])))
+  assert.deepEqual(await readCard(request, origin + '/card/v4/discord' + path + '.png?r=1234567890abcdef'), png)
+  assert.deepEqual(request.calls.slice(3).map(u => u.href), [owner + '?s=84&v=4'])
+})
+
 test('GitHub custom social artwork stays full size alongside native details and shortcuts', async t => {
   const project = 'aliumutidiz/frame-rust'
   const base = 'https://github.com/' + project
@@ -2254,7 +2310,7 @@ test('GitHub custom social artwork stays full size alongside native details and 
   assert.equal(request.calls.length, 0)
   const page = await (await request(path)).text()
   assert.match(page, /name="theme-color" content="#dea584"/)
-  const parts = discord(page)
+  const parts = discord(page, 0xdea584)
   const preview = await (await request('/preview', { method: 'POST', body: path })).json()
   assert.deepEqual(preview.component.components, parts)
   assert.equal(parts[0].content, `## [${project}](${base})\nA lightweight wallpaper engine`)
@@ -2319,7 +2375,7 @@ test('one repository lookup feeds the compact image, activity links, alt text an
   const path = '/gh/owner/my_repo'
   await visit(request, path, base)
   assert.deepEqual(request.calls, [])
-  const parts = discord(await (await request(path)).text())
+  const parts = discord(await (await request(path)).text(), 0xdea584)
   assert.equal(parts[0].components[0].content, '## [owner/my_repo](' + base + ')\n' + about.description)
   assert.equal(parts[0].accessory.media.url, 'https://avatars.githubusercontent.com/u/1?s=192&v=4')
   const item = card(parts)
@@ -2347,9 +2403,8 @@ test('one repository lookup feeds the compact image, activity links, alt text an
 
 test('only an uncached repository image asks for up to three contributor portraits', async t => {
   const cdn = 'https://avatars.githubusercontent.com/u/'
-  const avatar = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAFQAAABUCAMAAAArteDzAAAAA1BMVEUTv0cy/0a3AAAAHklEQVRYw+3BAQ0AAADCoPdPbQ43oAAAAAAAAIAnAxvkAAEeS6SYAAAAAElFTkSuQmCC', 'base64')
   const request = worker(t, ({ href }) => {
-    if (href.startsWith(cdn + '1?')) return new Response(avatar)
+    if (href.startsWith(cdn + '1?') || href.startsWith(cdn + '9?')) return new Response(greenAvatar)
     if (href.startsWith(cdn + '2?')) return Response.redirect('https://example.org/avatar')
     if (href.startsWith(cdn + '3?')) return new Response('x'.repeat(32769))
     if (href.endsWith('/contributors')) return Response.json({
@@ -2361,7 +2416,8 @@ test('only an uncached repository image asks for up to three contributor portrai
     ] })
     return new Response(`<meta property="og:url" content="${href}">
       <script data-target="react-app.embeddedData">{"commitCount":42,"sidebarAboutData":{
-        "description":"A small project","stargazerCount":5,"forksCount":2}}</script>`)
+        "description":"A small project","stargazerCount":5,"forksCount":2,
+        "repo":{"ownerId":${href.endsWith('/cold') ? 9 : 1}}}}</script>`)
   })
   const path = '/gh/o/r'
   await visit(request, path, 'https://github.com/o/r')
@@ -2371,19 +2427,20 @@ test('only an uncached repository image asks for up to three contributor portrai
   assert.match(card(parts).description, /o\/r · 5 stars · 2 forks · 4 contributors .*Go 100%\nA small project/)
   assert.equal(parts[1].content, '[42 commits](https://github.com/o/r/commits)')
   assert.equal(request.calls.length, 3)
-  for (const url of [card(parts).media.url, 'https://sharing.sh/card/v4/gh/o/cold.png']) {
+  for (const url of [card(parts).media.url, 'https://sharing.sh/card/v5/gh/o/cold.png']) {
     request.calls.length = 0
     const png = await readCard(request, url)
     assert.ok(png.readUInt32BE(20) > 500)
     assert.ok(png.includes(Buffer.from([0x13, 0xbf, 0x47])))
     assert.deepEqual(await readCard(request, url), png)
-    assert.equal(request.calls.length, url.includes('cold') ? 6 : 3)
-    assert.deepEqual(request.calls.slice(-3).map(url => url.href).sort(), [1, 2, 3].map(id => cdn + id + '?s=84&v=4'))
+    const ids = url.includes('cold') ? [1, 2, 3, 9] : [1, 2, 3]
+    assert.equal(request.calls.length, url.includes('cold') ? 7 : 3)
+    assert.deepEqual(request.calls.slice(-ids.length).map(url => url.href).sort(), ids.map(id => cdn + id + '?s=84&v=4'))
   }
 })
 
 test('activity updates change the links without invalidating the same repository image', async t => {
-  async function preview(stars, pulls, commits, description = '', user = 7) {
+  async function preview(stars, pulls, commits, { description = '', user = 7, owner = 6 } = {}) {
     const request = worker(t, ({ href }) => {
       if (href.endsWith('/contributors')) return Response.json({
         contributors: [{ avatarUrl: 'https://avatars.githubusercontent.com/u/' + user }]
@@ -2392,7 +2449,8 @@ test('activity updates change the links without invalidating the same repository
       return new Response(`<meta property="og:url" content="https://github.com/o/r">
         <script>{"localNavigation":[{"id":"pull-requests","count":${pulls}}]}</script>
         <script data-target="react-app.embeddedData">{"commitCount":${commits},
-          "sidebarAboutData":{"stargazerCount":${stars},"forksCount":2,"description":"${description}"}}</script>`)
+          "sidebarAboutData":{"stargazerCount":${stars},"forksCount":2,"description":"${description}",
+            "repo":{"ownerAvatarUrl":"https://avatars.githubusercontent.com/u/${owner}"}}}</script>`)
     })
     return discord(await (await request('/gh/o/r')).text())
   }
@@ -2402,8 +2460,9 @@ test('activity updates change the links without invalidating the same repository
   assert.equal(more.at(-1).content, '[1 commit](https://github.com/o/r/commits) · [2 PRs](https://github.com/o/r/pulls)')
   assert.equal(card(first).media.url, card(more).media.url)
   assert.notEqual(card(more).media.url, card(await preview(41, 2, 1)).media.url)
-  assert.notEqual(card(more).media.url, card(await preview(40, 2, 1, 'New text')).media.url)
-  assert.notEqual(card(more).media.url, card(await preview(40, 2, 1, '', 8)).media.url)
+  for (const change of [{ description: 'New text' }, { user: 8 }, { owner: 9 }]) {
+    assert.notEqual(card(more).media.url, card(await preview(40, 2, 1, change)).media.url)
+  }
 })
 
 test('a lone repository counter stays in native text', async t => {
@@ -2443,21 +2502,21 @@ test('repository sidebars recover independently, and a complete chart replaces a
     })
   }
   const busy = preview(true)
-  const partial = card(discord(await (await busy('/gh/o/r')).text()))
+  const partial = card(discord(await (await busy('/gh/o/r')).text(), 0x66e0c3))
   assert.doesNotMatch(partial.description, /%|contributors/)
   const old = await readCard(busy, partial.media.url, 60)
   assert.deepEqual(api, ['/repos/o/r/languages'])
   api.length = 0
   const healthy = preview(false)
-  const full = card(discord(await (await healthy('/gh/o/r')).text()))
+  const full = card(discord(await (await healthy('/gh/o/r')).text(), 0xdea584))
   assert.notEqual(full.media.url, partial.media.url)
   assert.match(full.description, /125 authors \(including anonymous\) · 42 commits · Rust 75% · Shell 25%/)
   assert.deepEqual(api, ['/repos/o/r/languages', '/repos/o/r/contributors?anon=1&per_page=1'])
   const png = await readCard(healthy, full.media.url)
   assert.ok(png.readUInt32BE(20) > old.readUInt32BE(20))
   assert.deepEqual(await readCard(healthy, partial.media.url), png)
-  assert.equal((await healthy('/card/v4/gh/o/r.png?r=invalid')).status, 404)
-  assert.equal((await healthy('/card/v4/gh/o/r/b/main/a.rs.png?r=1234567890abcdef')).status, 404)
+  assert.equal((await healthy('/card/v5/gh/o/r.png?r=invalid')).status, 404)
+  assert.equal((await healthy('/card/v5/gh/o/r/b/main/a.rs.png?r=1234567890abcdef')).status, 404)
   assert.deepEqual(api.slice(2), ['/repos/o/r/contributors?per_page=3'])
   assert.deepEqual(avatars, ['/u/42'])
 })
@@ -2486,6 +2545,16 @@ test('a busy GitHub edge can use the About panel only for a matching public repo
   }
 })
 
+test('a known primary language sets the accent even without a breakdown', async t => {
+  const request = worker(t, ({ hostname, pathname }) => {
+    if (hostname === 'github.com' || pathname.endsWith('/languages')) return new Response('', { status: 503 })
+    return Response.json({ full_name: 'o/r', stargazers_count: 7, forks_count: 1, language: 'Go' })
+  })
+  const item = card(discord(await (await request('/gh/o/r')).text(), 0x00add8))
+  assert.match(item.description, /Go/)
+  assert.doesNotMatch(item.description, /%/)
+})
+
 test('REST recovery separates issues from PRs and respects the tighter cold PNG budget', async t => {
   const request = worker(t, ({ hostname, pathname, search }) => {
     if (hostname === 'github.com') {
@@ -2504,7 +2573,7 @@ test('REST recovery separates issues from PRs and respects the tighter cold PNG 
   await readCard(request, item.media.url, 60)
   assert.equal(request.calls.length, 7)
   request.calls.length = 0
-  await readCard(request, 'https://sharing.sh/card/v4/gh/other/repo.png', 60)
+  await readCard(request, 'https://sharing.sh/card/v5/gh/other/repo.png', 60)
   assert.equal(request.calls.length, 5)
 })
 
@@ -2536,7 +2605,7 @@ test('a private repository never gets a card, even when a sidebar responds', asy
     ? Response.json({ contributorCount: 4 })
     : new Response('<meta property="og:url" content="https://github.com/o/r"><meta name="octolytics-dimension-repository_public" content="false">'))
   assert.equal((await request('/gh/o/r')).status, 307)
-  assert.equal((await request('/card/v4/gh/o/r.png')).status, 404)
+  assert.equal((await request('/card/v5/gh/o/r.png')).status, 404)
 })
 
 test('public GitHub pages use their own content and omit private Gists', async t => {
@@ -2739,12 +2808,12 @@ test('GitHub pages follow one repository move and keep the original resource', a
 test('card URLs accept only canonical GitHub paths and skip unsupported glyphs', async t => {
   const request = worker(t, () => new Response('const key = "你好世界";\nnext();'))
   for (const path of [
-    '/card/v4/discord/discord/gh/o/r.png', '/card/v4/discord/sv/hf/org/data.png',
-    '/card/v4/x/20.png', '/card/v4/gh/org/project/b/dev/a.js.png?L2-L1',
-    '/card/v4/https://github.com/org/project.png', '/card/v4/gh/org/project.png?unused',
-    '/card/v4/gh/org/project/b/dev/a.js', '/card/v4/gh/org/project/blob/dev/a.js.png',
-    '/card/v4/xx/gh/o/r.png', '/card/v4/sv/sv/gh/o/r.png', '/card/v4/sv/gh/org/project/blob/dev/a.js.png',
-    '/card/v4/sv/hf/org/data.png', '/card/v4/sv/https://github.com/org/project.png'
+    '/card/v5/discord/discord/gh/o/r.png', '/card/v5/discord/sv/hf/org/data.png',
+    '/card/v5/x/20.png', '/card/v5/gh/org/project/b/dev/a.js.png?L2-L1',
+    '/card/v5/https://github.com/org/project.png', '/card/v5/gh/org/project.png?unused',
+    '/card/v5/gh/org/project/b/dev/a.js', '/card/v5/gh/org/project/blob/dev/a.js.png',
+    '/card/v5/xx/gh/o/r.png', '/card/v5/sv/sv/gh/o/r.png', '/card/v5/sv/gh/org/project/blob/dev/a.js.png',
+    '/card/v5/sv/hf/org/data.png', '/card/v5/sv/https://github.com/org/project.png'
   ]) {
     assert.equal((await request(path)).status, 404, path)
   }
@@ -2753,7 +2822,7 @@ test('card URLs accept only canonical GitHub paths and skip unsupported glyphs',
   const native = discord(await (await request(file)).text())
   assert.ok(!native.some(p => p.type === 12))
   assert.match(native[1].content, /你好世界/)
-  assert.equal((await request('/card/v4' + file + '.png')).status, 404)
+  assert.equal((await request('/card/v5' + file + '.png')).status, 404)
   const selected = card(discord(await (await request(file + '?L2')).text()))
   await readCard(request, selected.media.url)
   for (const code of ['sv', 'de,es']) {
@@ -2884,8 +2953,8 @@ test('Hub clicks skip all upstream work and one model lookup covers files, Slack
   for (const prefix of [path, '/huggingface.co/Qwen/Qwen3-8B', '/' + target]) {
     await visit(request, prefix + file, target + file, 'Mozilla/5.0')
   }
-  assert.equal((await request('/card/v4' + path + '/tree/main.png')).status, 404)
-  assert.equal((await request('/card/v4' + path + '.png?r=nope')).status, 404)
+  assert.equal((await request('/card/v5' + path + '/tree/main.png')).status, 404)
+  assert.equal((await request('/card/v5' + path + '.png?r=nope')).status, 404)
   assert.deepEqual(request.calls, [])
   const parts = discord(await (await request('/huggingface.co/Qwen/Qwen3-8B')).text())
   const image = card(parts)
@@ -2895,7 +2964,7 @@ test('Hub clicks skip all upstream work and one model lookup covers files, Slack
   assert.ok(parts.at(-1).content.startsWith('[Model card](' + target + ')'))
   assert.ok(parts.at(-1).content.includes('[Community](' + target + '/discussions)'))
   assert.ok(parts.at(-1).content.includes('[Base model](' + target + '-Base)'))
-  assert.match(image.media.url, /^https:\/\/sharing\.sh\/card\/v4\/discord\/hf\/Qwen\/Qwen3-8B\.png\?r=[0-9a-f]{16}$/)
+  assert.match(image.media.url, /^https:\/\/sharing\.sh\/card\/v5\/discord\/hf\/Qwen\/Qwen3-8B\.png\?r=[0-9a-f]{16}$/)
   const png = await readCard(request, image.media.url)
   assert.deepEqual(await readCard(request, image.media.url), png)
   const download = discord(await (await request(path + file)).text())
@@ -3023,7 +3092,7 @@ test('Hub collections omit private items, profiles handle 404s and unsupported s
   assert.match(card(await preview('Acme')).description, /Organization · Acme Inc.*42 datasets/s)
   const text = JSON.stringify(await preview('spaces/lab/test'))
   assert.match(text, /測試空間/)
-  assert.doesNotMatch(text, /card\/v4/)
+  assert.doesNotMatch(text, /card\/v5/)
 })
 
 test('Hub posts embed only public media and blog posts keep their own covers', async t => {

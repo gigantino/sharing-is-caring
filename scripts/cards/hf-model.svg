@@ -13,12 +13,12 @@
       <stop stop-color="#fff"/><stop offset="1" stop-color="#999"/>
     </linearGradient>
     <g id="layer">
-      <path d="M75 64V79Q75 84 84 88L168 130Q180 136 192 130L276 88Q285 84 285 79V64Z" fill="url(#edge)" stroke="#858585" stroke-width="2.5"/>
-      <path d="M84 56L168 14Q180 8 192 14L276 56Q294 64 276 72L192 114Q180 120 168 114L84 72Q66 64 84 56Z" fill="url(#lid)" stroke="url(#glint)" stroke-width="3"/>
+      <path d="M75 64V80Q75 82.5 80 85L170 130Q180 135 190 130L280 85Q285 82.5 285 80V64Z" fill="url(#edge)" stroke="#858585" stroke-width="2.5"/>
+      <path d="M80 59L170 14Q180 9 190 14L280 59Q290 64 280 69L190 114Q180 119 170 114L80 69Q70 64 80 59Z" fill="url(#lid)" stroke="url(#glint)" stroke-width="3"/>
       <path d="M180 119V130" stroke="#aaa" stroke-width="2"/>
     </g>
   </defs>
-  <use xlink:href="#layer" y="71" opacity=".62"/>
+  <use xlink:href="#layer" y="72" opacity=".62"/>
   <use xlink:href="#layer" y="36" opacity=".86"/>
   <use xlink:href="#layer"/>
   <g transform="matrix(1 .5 -1 .5 180 19)" stroke-width="2">

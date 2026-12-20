@@ -10,7 +10,10 @@ use url::Url;
 
 mod diff;
 mod repository;
-pub use repository::{AVATAR_SIZE, Language, Metric, Repository, avatars};
+pub(crate) use repository::avatar_id;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use repository::portrait_requests;
+pub use repository::{AVATAR_SIZE, Avatars, Language, Metric, Repository, avatars};
 mod source;
 mod web;
 

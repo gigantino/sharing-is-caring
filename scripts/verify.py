@@ -75,7 +75,7 @@ def verify():
             raise SystemExit("/x/jack/20 has the wrong Slack preview")
         repo = "/gh/notes-supply/sharing-is-caring"
         images = []
-        for agent, root in (("Discordbot/2.0", "/card/v4/discord"), (slack, "/card/v4")):
+        for agent, root in (("Discordbot/2.0", "/card/v5/discord"), (slack, "/card/v5")):
             image = f"{root}/gh/anomalyco/thorn/b/dev/cli/ui.blood.png?L21-L23"
             card = f"{root}{repo}.png"
             page = check(repo, 200, agent=agent, mime="text/html")

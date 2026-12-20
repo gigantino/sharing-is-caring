@@ -57,15 +57,7 @@ pub(super) fn page(
     crawler: Crawler,
 ) -> String {
     let state = details.state.as_ref().map_or("", State::label);
-    let accent = details
-        .repository
-        .as_ref()
-        .filter(|_| !post.media.is_empty())
-        .and_then(|repo| repo.languages.first())
-        .map_or_else(
-            || image::theme(kind, details, &post.title),
-            |lang| lang.color,
-        );
+    let accent = image::theme(kind, details, &post.title);
     let snippet = snippet(link, post, details);
     let mut facts = Vec::new();
     if !snippet.language.is_empty() {
@@ -166,7 +158,8 @@ pub(super) fn page(
         .discord()
         .then(|| {
             if let Some(repo) = details.repository.as_deref() {
-                return card.repository(&link.original, repo, image.as_ref());
+                let base = link.original.split('#').next().unwrap();
+                return card.repository(base, repo, image.as_ref());
             }
             image
                 .as_ref()
@@ -285,7 +278,7 @@ impl Card<'_> {
 
     fn artwork_stats(url: &str, repo: &Repository, compact: bool) -> String {
         let mut stats = Vec::new();
-        if let Some(lang) = repo.languages.first() {
+        if let Some(lang) = repo.primary_language() {
             stats.push(format!("{} {}", markdown(&lang.name), lang.percentage()));
         }
         if let Some(license) = &repo.license {
@@ -402,8 +395,23 @@ impl Card<'_> {
             } else if !self.footer.is_empty() {
                 parts.push(display(markdown(self.footer)));
             }
-            if !links.is_empty() {
-                parts.push(display(links.join(" · ")));
+            let mut actions = links.as_slice();
+            if repo.readme
+                && !compact
+                && !repo.readme_sections.is_empty()
+                && let Some((readme, rest)) = links.split_first()
+            {
+                let mut sections = vec![readme.clone()];
+                sections.extend(
+                    repo.readme_sections
+                        .iter()
+                        .map(|(label, anchor)| format!("[{label}]({url}#{anchor})")),
+                );
+                parts.push(display(sections.join(" · ")));
+                actions = rest;
+            }
+            if !actions.is_empty() {
+                parts.push(display(actions.join(" · ")));
             }
             let payload = container(parts, self.accent);
             if payload.len() <= MAX_BYTES {
@@ -563,6 +571,13 @@ fn snippet(link: &Link, post: &Preview, details: &Details) -> Snippet {
         .unwrap_or_default()
 }
 
+pub(crate) fn cover_owner(post: &Preview) -> Option<u64> {
+    let id = crate::providers::github::avatar_id(post.avatar.as_deref()?)?;
+    let details = post.github.as_deref()?;
+    details.repository.as_ref()?;
+    image::cover(post, details).map(|_| id)
+}
+
 pub(super) use image::draw;
 
 fn card_url(
@@ -581,9 +596,13 @@ fn card_url(
         post.text.hash(&mut hash);
         details.context.hash(&mut hash);
         stats.avatar_ids.hash(&mut hash);
+        post.avatar.hash(&mut hash);
+        stats.license.hash(&mut hash);
+        stats.branch.hash(&mut hash);
         for total in highlights(stats) {
             total.hash(&mut hash);
         }
+        stats.primary_color.hash(&mut hash);
         stats.languages.hash(&mut hash);
         write!(url, "?r={:016x}", hash.finish()).unwrap();
     }

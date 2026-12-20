@@ -114,8 +114,8 @@ fn illustrate(
                 bottom,
                 include_bytes!("../../art/conversation.deflate"),
             );
-            let x = badge.center - 34;
-            let y = (bottom + 107) / 2 - 15;
+            let x = badge.center - 36;
+            let y = (bottom + 107) / 2 - 18;
             match icon {
                 Icon::Issue | Icon::Completed | Icon::Approved => {
                     c.icon(x - 30, y, 60, ACCENT, icon)

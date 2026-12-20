@@ -16,15 +16,16 @@ mod research;
 mod slack;
 
 pub(crate) use caption::translation_source;
+pub(crate) use github::cover_owner;
 
-pub(crate) const REPOSITORY_CARDS: &str = "github-cards-repository-v3";
+pub(crate) const REPOSITORY_CARDS: &str = "github-cards-repository-v4";
 
 pub(crate) const HUB_CARDS: &str = "huggingface-cards-v1";
 const TITLE_BYTES: usize = 70;
 
 // Discord caches images separately from the page. Bump this when the layout
 // changes so even an existing share link can advertise the new artwork.
-const CARD_ROOT: &str = "/card/v4";
+const CARD_ROOT: &str = "/card/v5";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Layout {
@@ -49,7 +50,7 @@ impl Layout {
     }
 
     fn key(self, origin: &str, link: &Link) -> String {
-        let path = &link.share_path;
+        let path = link.share_path.split('#').next().unwrap();
         let (base, query) = path.split_at(path.find('?').unwrap_or(path.len()));
         format!("{origin}{CARD_ROOT}{}{base}.png{query}", self.prefix())
     }
@@ -61,7 +62,9 @@ pub struct CardRequest {
 }
 
 pub fn card_link(path: &str) -> Option<CardRequest> {
-    let path = path.strip_prefix(CARD_ROOT)?;
+    let path = path
+        .strip_prefix(CARD_ROOT)
+        .or_else(|| path.strip_prefix("/card/v4"))?;
     let (layout, path) = match path.strip_prefix(Layout::Gallery.prefix()) {
         Some(rest) if rest.starts_with('/') => (Layout::Gallery, rest),
         _ => (Layout::Full, path),
@@ -108,7 +111,11 @@ impl CardRequest {
         self.layout.key(origin, &self.link)
     }
 
-    pub fn image(&self, post: &Preview, avatars: &[Vec<u8>]) -> Option<Vec<u8>> {
+    pub fn image(
+        &self,
+        post: &Preview,
+        avatars: &crate::providers::github::Avatars,
+    ) -> Option<Vec<u8>> {
         match self.link.post {
             Post::HuggingFace(..) => huggingface::draw(self.layout, post, post.hub.as_deref()?),
             _ => github::draw(self.layout, &self.link, post, avatars),

@@ -41,7 +41,8 @@ mod runtime {
     use worker::{Cache, Context, Method, Request, Response, ResponseBuilder, Result};
 
     const CACHE_OPS_PER_ENTRY: u8 = 2;
-    const PREVIEW_REQUESTS: u8 = SUBREQUEST_LIMIT - 2 * CACHE_OPS_PER_ENTRY;
+    const SHORT_LINK_RESERVATION: u8 = CACHE_OPS_PER_ENTRY;
+    const PREVIEW_REQUESTS: u8 = SUBREQUEST_LIMIT - SHORT_LINK_RESERVATION - CACHE_OPS_PER_ENTRY;
     const IMAGE_REQUESTS: u8 = PREVIEW_REQUESTS - CACHE_OPS_PER_ENTRY;
 
     impl spelter_worker::Fetch for Sharing {
@@ -288,7 +289,7 @@ mod runtime {
                     format!("{origin}/research-v1/{:016x}", digest(post))
                 }
                 Post::GitHub(crate::link::GitHub::Repository, _) => {
-                    format!("{origin}/repository-v3/{:016x}", digest(post))
+                    format!("{origin}/repository-v4/{:016x}", digest(post))
                 }
                 Post::GitHub(..) => format!("{origin}/github/{:016x}", digest(post)),
                 Post::HuggingFace(..) => format!("{origin}/hf/{:016x}", digest(post)),
@@ -327,14 +328,15 @@ mod runtime {
                     }
                 }
             }
-            if image_client.is_some()
-                && let Some(repo) = entry
-                    .as_ref()
-                    .and_then(|p| p.github.as_ref()?.repository.as_ref())
-                && repo.avatar_ids.len() > usize::from(client.remaining())
-            {
-                client.release_reservation();
-                return entry;
+            if let Some(client) = image_client {
+                client.release_reservation(SHORT_LINK_RESERVATION);
+                if let Some(preview) = entry.as_ref()
+                    && providers::github::portrait_requests(preview)
+                        > usize::from(client.remaining())
+                {
+                    client.release_reservation(1);
+                    return entry;
+                }
             }
             if matches!(post, Post::X(_)) && entry.as_ref().is_none_or(|p| p.fallback) {
                 return entry;

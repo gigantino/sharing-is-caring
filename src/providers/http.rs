@@ -57,8 +57,8 @@ impl Client {
         self.remaining.get()
     }
 
-    pub fn release_reservation(&self) {
-        self.remaining.set(self.remaining.get() + 1);
+    pub fn release_reservation(&self, requests: u8) {
+        self.remaining.set(self.remaining.get() + requests);
     }
 }
 
