@@ -384,8 +384,8 @@ async fn github_images_use_the_configured_origin_and_have_a_separate_bounded_cac
     );
     app.cache.insert(key.clone(), Some(preview)).await;
     let selection = format!("{file}?L2");
-    let path = format!("/card/v4/discord{file}.png?L2");
-    let full = format!("/card/v4{file}.png?L2");
+    let path = format!("/card/v5/discord{file}.png?L2");
+    let full = format!("/card/v5{file}.png?L2");
     for (agent, path) in [
         ("Discordbot", &path),
         ("Slackbot-LinkExpanding", &full),
@@ -442,7 +442,7 @@ async fn github_images_use_the_configured_origin_and_have_a_separate_bounded_cac
     assert_eq!(to_bytes(hit.into_body(), 256 * 1024).await.unwrap(), image);
     assert!(!app.cache.contains_key(&key));
     assert_eq!(
-        get_path(&app, "/card/v4/x/20.png", "Discordbot")
+        get_path(&app, "/card/v5/x/20.png", "Discordbot")
             .await
             .status(),
         StatusCode::NOT_FOUND

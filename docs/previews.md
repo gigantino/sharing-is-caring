@@ -40,11 +40,13 @@ Paste a public file URL into the builder. **Choose lines** lets you select a ran
 
 When editing a file link in chat, insert `sharing.sh/` after `https://` and change `#L21-L23` to `?L21-L23`. Chat apps omit fragments when fetching previews. The builder makes this change for you and the redirect puts the highlight back. Use a commit permalink to keep the selection stable as the branch changes.
 
-In Discord, click a count below the image to see the releases, commits, open issues or pull requests. The README link jumps to the project’s introduction.
+In Discord, click a count below the image to see releases, commits, open issues or pull requests. The README link jumps to the project’s introduction. When GitHub supplies a table of contents, the preview can link directly to sections such as installation and examples.
 
 Repositories with a custom social preview on GitHub keep that image. Discord shows the primary language, license and available counts below the artwork. For example, [frame-rust](https://sharing.sh/gh/aliumutidiz/frame-rust) shows the project’s own screenshot.
 
-Otherwise the generated image shows stars, forks and contributors, with up to three contributor photos. The bar names the main language and shows the others in GitHub’s colors. The image description lists the languages and counts. GitHub caps large issue and pull request counts at **5K+**.
+The accent follows GitHub’s color for the most-used language. If GitHub reports no language, the accent stays mint. The language bar shows the proportions and labels as many languages as fit.
+
+Generated covers show the owner’s avatar, default branch and license when available. They include stars, forks and contributors, with up to three contributor photos. The image description lists the languages and counts. GitHub caps large issue and pull request counts at **5K+**.
 
 Long descriptions, links and text the image fonts can’t draw stay in the Discord message above the stats.
 

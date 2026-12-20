@@ -101,13 +101,24 @@ fn partition(bins: &mut [Bin], colors: &mut [u8], start: Ink, inks: &mut [Ink]) 
 }
 
 impl Canvas {
-    pub fn portraits(&mut self, images: &[Vec<u8>], right: i32, center: i32) {
+    pub fn portraits(
+        &mut self,
+        images: &[Vec<u8>],
+        right: i32,
+        center: i32,
+        owner: Option<(&[u8], i32, i32)>,
+    ) -> bool {
+        let owner = owner.and_then(|(data, x, y)| Some((decode(data)?, x, y)));
         let photos: Vec<_> = images.iter().take(3).filter_map(|b| decode(b)).collect();
-        if photos.is_empty() {
-            return;
+        if photos.is_empty() && owner.is_none() {
+            return false;
         }
         let mut bins = vec![Bin::default(); 4096];
-        for p in photos.iter().flat_map(|img| img.chunks_exact(3)) {
+        for p in photos
+            .iter()
+            .chain(owner.iter().map(|(img, ..)| img))
+            .flat_map(|img| img.chunks_exact(3))
+        {
             let key = key(p);
             let b = &mut bins[key];
             b.key = key;
@@ -126,6 +137,26 @@ impl Canvas {
             &mut inks,
         );
         let radius = SIZE as i32 / 2;
+        if let Some((img, left, y)) = &owner {
+            let r = 18;
+            let size = SIZE as i32;
+            self.round(
+                left - 2,
+                y - radius - 2,
+                size + 4,
+                size + 4,
+                r + 2,
+                super::RULE,
+            );
+            let d = |i: i32| ((2 * i + 1 - size).abs() - (size - 2 * r)).max(0);
+            for (j, p) in img.chunks_exact(3).enumerate() {
+                let x = (j % SIZE) as i32;
+                let dy = (j / SIZE) as i32;
+                if d(x).pow(2) + d(dy).pow(2) <= (2 * r).pow(2) {
+                    self.pixels[((y + dy - radius) * WIDTH + left + x) as usize] = inks[key(p)];
+                }
+            }
+        }
         for (i, img) in photos.iter().rev().enumerate() {
             let cx = right - radius - i as i32 * 60;
             self.dot(cx, center, radius + 4, BG);
@@ -137,5 +168,6 @@ impl Canvas {
                 }
             }
         }
+        owner.is_some()
     }
 }

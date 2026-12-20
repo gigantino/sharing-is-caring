@@ -4,11 +4,9 @@
     <linearGradient id="rim" x2=".5" y2="1"><stop stop-color="#eee"/><stop offset="1" stop-color="#777"/></linearGradient>
     <linearGradient id="box" x2="1" y2=".38"><stop stop-color="#3a3a3a"/><stop offset=".48" stop-color="#292929"/><stop offset=".5" stop-color="#151515"/><stop offset="1" stop-color="#0e0e0e"/></linearGradient>
   </defs>
-  <g stroke="url(#rim)" stroke-width="3">
-    <path d="M92 75L185 110L284 75V140Q284 146 277 150L196 189Q188 193 180 189L99 150Q92 146 92 140Z" fill="url(#box)"/>
-    <path d="M188 114V189" stroke="#666"/>
-    <path d="M180 26Q188 22 196 26L285 68Q295 73 285 78L196 120Q188 124 180 120L91 78Q81 73 91 68Z" fill="url(#top)"/>
-    <path d="M125 94L224 39L253 53L153 107V138L142 124L125 124Z" fill="#bcbcbc" stroke="#eee" stroke-width="2"/>
-    <path d="M248 120V150M234 141L248 120L262 127" fill="none" stroke="#eee" stroke-width="5"/>
-  </g>
+  <path d="M84 72V140Q84 146 92 150L172 190Q180 194 188 190L268 150Q276 146 276 140V72Z" fill="url(#box)" stroke="url(#rim)" stroke-width="3"/>
+  <path d="M180 120V190" stroke="#777" stroke-width="3"/>
+  <path d="M172 26Q180 22 188 26L270 67Q280 72 270 77L188 118Q180 122 172 118L90 77Q80 72 90 67Z" fill="url(#top)" stroke="url(#rim)" stroke-width="3"/>
+  <path d="M116 90L214 41L244 56L146 105V140L131 122L116 125Z" fill="#bcbcbc" stroke="#eee" stroke-width="2"/>
+  <path d="M228 149V115M213 137.5L228 115L243 122.5" fill="none" stroke="#eee" stroke-width="5"/>
 </svg>

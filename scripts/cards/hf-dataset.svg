@@ -4,18 +4,18 @@
     <linearGradient id="sides"><stop stop-color="#222"/><stop offset=".22" stop-color="#525252"/><stop offset=".55" stop-color="#292929"/><stop offset="1" stop-color="#101010"/></linearGradient>
     <linearGradient id="top" x2=".3" y2="1"><stop stop-color="#626262"/><stop offset="1" stop-color="#171717"/></linearGradient>
     <g id="disk">
-      <path d="M94 50V84C94 130 266 130 266 84V50Z" fill="url(#sides)" stroke="url(#rim)" stroke-width="3"/>
+      <path d="M94 50V84A86 33 0 0 0 266 84V50Z" fill="url(#sides)" stroke="url(#rim)" stroke-width="3"/>
       <ellipse cx="180" cy="50" rx="86" ry="33" fill="url(#top)" stroke="url(#rim)" stroke-width="3"/>
-      <circle cx="235" cy="93" r="4" fill="#eee"/>
-      <path d="M208 99l12-2" stroke="#aaa" stroke-width="4"/>
+      <circle cx="235" cy="92.4" r="4" fill="#eee"/>
+      <path d="M208 98.2A86 33 0 0 0 220 96.2" stroke="#aaa" stroke-width="4"/>
     </g>
   </defs>
   <use xlink:href="#disk" y="82" opacity=".8"/>
   <use xlink:href="#disk" y="41" opacity=".92"/>
   <use xlink:href="#disk"/>
-  <g transform="matrix(1 .37 -1 .37 180 28)" stroke="#dfdfdf" fill="none" stroke-width="3">
-    <rect width="60" height="60" rx="6"/>
-    <path d="M1 18H59M1 39H59M22 18V59"/>
-    <path d="M4 10H56" stroke-width="11" stroke-linecap="butt" stroke="#ccc"/>
+  <g transform="matrix(1 .38372 -1 .38372 180 50)" stroke="#dfdfdf" fill="none" stroke-width="3">
+    <rect x="-30" y="-30" width="60" height="60" rx="6"/>
+    <path d="M-30 -10V-24A6 6 0 0 1 -24 -30H24A6 6 0 0 1 30 -24V-10Z" fill="#ccc"/>
+    <path d="M-30 10H30M-10 -10V30"/>
   </g>
 </svg>

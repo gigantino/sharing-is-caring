@@ -1,7 +1,7 @@
 use super::{GitHub, Link, Preview, Snippet, State, canvas::*};
 use crate::{
     link::Post,
-    providers::github::{Code, Details},
+    providers::github::{Avatars, Code, Details},
 };
 
 mod editor;
@@ -25,7 +25,10 @@ pub(super) fn theme(kind: GitHub, details: &Details, title: &str) -> u32 {
         Some(State::Draft) => 0xa2b4d2,
         Some(State::Closed) => 0xff7081,
         Some(State::Completed | State::Merged) => 0xb390ff,
-        None if kind == GitHub::Repository => repository::MINT,
+        None if kind == GitHub::Repository => details
+            .repository
+            .as_deref()
+            .map_or(repository::MINT, repository::accent),
         None if kind == GitHub::Release => 0xffc674,
         None => match filename.rsplit('.').next().unwrap_or("") {
             "blood" | "rb" => 0xff607e,
@@ -79,7 +82,7 @@ pub(in super::super) fn draw(
     layout: Layout,
     link: &Link,
     post: &Preview,
-    avatars: &[Vec<u8>],
+    avatars: &Avatars,
 ) -> Option<Vec<u8>> {
     let Post::GitHub(kind, ref path) = link.post else {
         return None;

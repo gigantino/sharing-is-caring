@@ -2,18 +2,16 @@
   <defs>
     <linearGradient id="rail" gradientUnits="userSpaceOnUse" x1="1" x2="359"><stop stop-color="#000"/><stop offset=".18" stop-color="#555"/><stop offset=".64" stop-color="#888"/><stop offset=".82" stop-color="#ddd"/><stop offset="1" stop-color="#000"/></linearGradient>
     <linearGradient id="path"><stop stop-color="#797979"/><stop offset=".48" stop-color="#ddd"/><stop offset="1" stop-color="#fff"/></linearGradient>
-    <radialGradient id="aura"><stop stop-color="#999"/><stop offset=".5" stop-color="#303030"/><stop offset="1"/></radialGradient>
   </defs>
-  <circle cx="277" cy="147" r="68" fill="url(#aura)"/>
-  <g fill="none" stroke-width="5">
-    <path d="M1 147H359" stroke="url(#rail)"/>
-    <path d="M65 147C121 147 91 61 151 61H188C245 61 220 147 277 147" stroke="url(#path)"/>
+  <g fill="none" stroke-width="6">
+    <path d="M1 166H359" stroke="url(#rail)"/>
+    <path d="M54 166C130 166 104 50 180 50C256 50 230 166 306 166" stroke="url(#path)"/>
   </g>
-  <g fill="#101010" stroke-width="4">
-    <circle cx="65" cy="147" r="10" stroke="#828282"/>
-    <circle cx="169" cy="61" r="12" stroke="#ddd"/>
-    <circle cx="169" cy="147" r="7" stroke="#555"/>
-    <circle cx="277" cy="147" r="24" stroke="#eee"/>
+  <g fill="#101010" stroke-width="5">
+    <circle cx="54" cy="166" r="13" stroke="#999"/>
+    <circle cx="180" cy="50" r="13" stroke="#ccc"/>
+    <circle cx="180" cy="166" r="10" stroke="#777"/>
+    <circle cx="306" cy="166" r="27" stroke="#eee"/>
   </g>
-  <path d="m266 147 7 7 15-15" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M293 165L302 174L319 157" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

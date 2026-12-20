@@ -35,6 +35,7 @@ pub const PURPLE: Ink = 143;
 pub const PINK: Ink = 159;
 pub const ACCENT: Ink = 175;
 pub const DIM: Ink = 191;
+const SWATCH: Ink = DIM - 15;
 pub const RULE: Ink = 2;
 const GLOW: Ink = 192;
 pub const TINT: Ink = GLOW + 27;
@@ -224,10 +225,15 @@ impl Mask {
         let size = PxScale::from(font.height_unscaled() * scale);
         if let Some(outline) = font.outline_glyph(id.with_scale(size)) {
             let bounds = outline.px_bounds();
-            mask.left = bounds.min.x as i32;
-            mask.top = bounds.min.y as i32;
-            mask.width = bounds.width() as usize;
-            mask.alpha.resize(mask.width * bounds.height() as usize, 0);
+            let width = bounds.width() as i32;
+            let height = bounds.height() as i32;
+            (mask.left, mask.top) = if style.face == Face::Icon {
+                ((style.px - width) / 2, -height / 2)
+            } else {
+                (bounds.min.x as i32, bounds.min.y as i32)
+            };
+            mask.width = width as usize;
+            mask.alpha.resize(mask.width * height as usize, 0);
             outline.draw(|x, y, a| {
                 mask.alpha[y as usize * mask.width + x as usize] = (a * 15. + 0.5).min(15.) as u8;
             });
@@ -239,6 +245,13 @@ impl Mask {
 fn shade(bg: Ink, ink: Ink, alpha: u8) -> Ink {
     if alpha == 15 {
         return ink;
+    }
+    if (SWATCH..SWATCH + 7).contains(&ink) {
+        return match alpha {
+            0..=3 => bg,
+            4..=11 => ink + 7,
+            _ => ink,
+        };
     }
     if ink >= GLOW && bg >= GLOW {
         let a = u16::from(alpha);
@@ -333,6 +346,8 @@ impl Canvas {
     }
 
     pub fn illustration(&mut self, badge: &Badge, bottom: i32, compressed: &[u8]) {
+        let left = badge.center - ART_WIDTH / 2;
+        let top = (bottom + 107 - ART_HEIGHT) / 2;
         let mut mask = vec![0; (ART_WIDTH * ART_HEIGHT) as usize];
         let size = miniz_oxide::inflate::decompress_slice_iter_to_slice(
             &mut mask,
@@ -342,14 +357,12 @@ impl Canvas {
         )
         .expect("embedded illustration");
         debug_assert_eq!(size, mask.len());
-        let left = badge.center - ART_WIDTH / 2;
-        let top = (bottom + 107 - ART_HEIGHT) / 2;
         let start = (top * WIDTH + left) as usize;
         for (row, line) in self.pixels[start..]
             .chunks_mut(WIDTH as usize)
             .zip(mask.chunks_exact(ART_WIDTH as usize))
         {
-            for (p, index) in row.iter_mut().zip(line) {
+            for (p, index) in row.iter_mut().take((WIDTH - left) as usize).zip(line) {
                 *p = (*p).max(*index);
             }
         }
@@ -409,8 +422,10 @@ impl Canvas {
     }
 
     pub fn language_color(&mut self, i: usize, color: u32) -> Ink {
-        let ink = DIM as usize - 15 + i;
+        let ink = usize::from(SWATCH) + i;
         self.palette[ink * 3..ink * 3 + 3].copy_from_slice(&color.to_be_bytes()[1..]);
+        let edge = (ink + 7) * 3;
+        self.palette[edge..edge + 3].copy_from_slice(&mix(color, 1, 2));
         ink as Ink
     }
 
@@ -447,12 +462,11 @@ impl Canvas {
 
     pub fn text(&mut self, x: i32, cap_center_y: i32, style: Style, s: &str) -> i32 {
         let mut pen = x as f32;
-        let baseline = cap_center_y
-            + if style.face == Face::Icon {
-                style.px / 2
-            } else {
-                (style.px * 36 + 50) / 100
-            };
+        let baseline = if style.face == Face::Icon {
+            cap_center_y
+        } else {
+            cap_center_y + (style.px * 36 + 50) / 100
+        };
         for c in s.chars() {
             let mask = self
                 .glyphs
@@ -532,15 +546,61 @@ mod tests {
                     canvas.pixels.fill(BG);
                     canvas.illustration(&badge, 400, mask);
                     let mut bounds = (WIDTH as usize, 0);
-                    for row in canvas.pixels.chunks_exact(WIDTH as usize) {
+                    let mut vertical = (height as usize, 0);
+                    for (y, row) in canvas.pixels.chunks_exact(WIDTH as usize).enumerate() {
                         if let Some(start) = row.iter().position(|&p| p != BG) {
+                            vertical.0 = vertical.0.min(y);
+                            vertical.1 = y;
                             bounds.0 = bounds.0.min(start);
                             bounds.1 = bounds.1.max(row.iter().rposition(|&p| p != BG).unwrap());
                         }
                     }
                     assert!(bounds.0 < bounds.1 && bounds.1 < visible);
                     assert!((bounds.0 + bounds.1).abs_diff(left + right) <= 2);
+                    assert!(vertical.0 > 107 && vertical.1 < 400);
+                    assert!((vertical.0 + vertical.1).abs_diff(107 + 400 - 1) <= 2);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn octicons_are_centered_within_their_allocated_square() {
+        let mut canvas = Canvas::new(Layout::Full, 96, 0x66e0c3);
+        for px in [31, 36, 45, 60] {
+            for id in 0..=Icon::Draft as u32 {
+                canvas.pixels.fill(BG);
+                let symbol = char::from_u32(0xe000 + id).unwrap();
+                canvas.text(
+                    24,
+                    48,
+                    Style {
+                        face: Face::Icon,
+                        px,
+                        ink: WHITE,
+                    },
+                    symbol.encode_utf8(&mut [0; 4]),
+                );
+                let mut x = (WIDTH, 0);
+                let mut y = (96, 0);
+                for (i, _) in canvas
+                    .pixels
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, ink)| **ink != BG)
+                {
+                    let i = i as i32;
+                    x = (x.0.min(i % WIDTH), x.1.max(i % WIDTH));
+                    y = (y.0.min(i / WIDTH), y.1.max(i / WIDTH));
+                }
+                assert!(
+                    (x.0 + x.1 + 1).abs_diff(48 + px) <= 2,
+                    "icon {id} at {px}px, x {x:?}"
+                );
+                assert!(
+                    (y.0 + y.1 + 1).abs_diff(96) <= 2,
+                    "icon {id} at {px}px, y {y:?}"
+                );
             }
         }
     }
