@@ -1,4 +1,4 @@
-import { shorten } from './shorten.js?v=3'
+import { shorten } from './shorten.js?v=4'
 
 const prefix = /^\/(?!(?:gh|hf|sc|rd)\/)([a-z]{2}(?:,[a-z]{2})?)\/(?!status(?:es)?\/)/i
 

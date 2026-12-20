@@ -12,13 +12,14 @@ pub enum Research {
     MedRxiv,
     Archive,
     OpenReview,
+    AlphaXivSlug,
 }
 
 impl Research {
     pub fn site(self) -> &'static str {
         match self {
             Self::Arxiv => "arXiv",
-            Self::AlphaXiv => "alphaXiv",
+            Self::AlphaXiv | Self::AlphaXivSlug => "alphaXiv",
             Self::PubMed => "PubMed",
             Self::Pmc => "PubMed Central",
             Self::Doi => "DOI",
@@ -224,6 +225,19 @@ fn unversioned(s: &str) -> Option<&str> {
     }
 }
 
+fn alpha_slug(id: &str) -> bool {
+    let Some((month, slug)) = id.split_once('.') else {
+        return false;
+    };
+    month.len() == 4
+        && digits(month)
+        && date_part(&month[2..], 12)
+        && handle(slug, 160, "-")
+        && slug.bytes().any(|c| c.is_ascii_alphabetic())
+        && (slug.starts_with(|c: char| c.is_ascii_alphabetic()) || slug.contains('-'))
+        && slug.split('-').all(|part| !part.is_empty())
+}
+
 fn arxiv(alias: &str, parts: &[&str]) -> Option<Link> {
     let (site, host) = if alias == "alpha" {
         (Research::AlphaXiv, "www.alphaxiv.org")
@@ -245,11 +259,24 @@ fn arxiv(alias: &str, parts: &[&str]) -> Option<Link> {
     let raw = parts.last()?;
     let (name, ext) = match view {
         "pdf" => (raw.strip_suffix(".pdf").unwrap_or(raw), ""),
-        "abs" if site == Research::AlphaXiv && raw.ends_with(".md") => {
-            (raw.strip_suffix(".md")?, ".md")
-        }
+        "abs" if site == Research::AlphaXiv => [".md", ".pdf"]
+            .into_iter()
+            .find_map(|ext| raw.strip_suffix(ext).map(|name| (name, ext)))
+            .unwrap_or((*raw, "")),
         _ => (*raw, ""),
     };
+    let short = if view == "abs" {
+        String::new()
+    } else {
+        format!("{view}/")
+    };
+    if site == Research::AlphaXiv && parts.len() == 1 && alpha_slug(name) {
+        return Some(Research::AlphaXivSlug.link(
+            name,
+            format!("{host}/{locale}{view}/{name}{ext}"),
+            format!("/{alias}/{locale}{short}{name}{ext}"),
+        ));
+    }
     let base = unversioned(name)?;
     let (month, seq, id) = match parts {
         [_] => {
@@ -291,11 +318,6 @@ fn arxiv(alias: &str, parts: &[&str]) -> Option<Link> {
     {
         return None;
     }
-    let short = if view == "abs" {
-        String::new()
-    } else {
-        format!("{view}/")
-    };
     Some(site.link(
         &id,
         format!("{host}/{locale}{view}/{id}{ext}"),
@@ -332,6 +354,9 @@ mod tests {
             "/overview/2601.22040 | /alpha/overview/2601.22040 | www.alphaxiv.org/overview/2601.22040",
             "alphaxiv.org/de/abs/2601.22040.md | /alpha/de/2601.22040.md | www.alphaxiv.org/de/abs/2601.22040.md",
             "alphaxiv.org/pdf/2601.22040v3 | /alpha/pdf/2601.22040v3 | www.alphaxiv.org/pdf/2601.22040v3",
+            "www.alphaxiv.org/abs/2612.video-review-v2?ref=x | /alpha/2612.video-review-v2 | www.alphaxiv.org/abs/2612.video-review-v2",
+            "alphaxiv.org/abs/2612.video-review-v2.pdf#page=5 | /alpha/2612.video-review-v2.pdf?page=5 | www.alphaxiv.org/abs/2612.video-review-v2.pdf#page=5",
+            "alphaxiv.org/es/overview/2611.3d-scenes | /alpha/es/overview/2611.3d-scenes | www.alphaxiv.org/es/overview/2611.3d-scenes",
             "pubmed.ncbi.nlm.nih.gov/31452104/?utm_medium=feed#abstract | /pubmed/31452104?section=abstract | pubmed.ncbi.nlm.nih.gov/31452104/#abstract",
             "www.ncbi.nlm.nih.gov/pubmed/123 | /pubmed/123 | pubmed.ncbi.nlm.nih.gov/123/",
             "www.ncbi.nlm.nih.gov/pmc/articles/pmc1234/ | /pmc/PMC1234 | pmc.ncbi.nlm.nih.gov/articles/PMC1234/",
@@ -368,6 +393,7 @@ mod tests {
         for row in [
             "/arxiv/1706.03762v1 | /sv,de/arxiv/pdf/1706.03762v1?page=8 | 1706.03762v1",
             "/alpha/2601.22040 | /sv,de/alpha/overview/2601.22040 | 2601.22040",
+            "/alpha/2612.video-review-v2 | /sv,de/alpha/2612.video-review-v2.md | 2612.video-review-v2",
             "/doi/10.1000/a%28b%29 | /sv,de/doi/10.1000/a(b) | 10.1000/a(b)",
             "/pmc/123 | /sv,de/pmc/PMC123 | PMC123",
             "/biorxiv/10.1101/123456v2 | /sv,de/biorxiv/10.1101/123456v2.full.pdf | 10.1101/123456v2",
@@ -404,6 +430,14 @@ mod tests {
             "https://alphaxiv.org.example/abs/2601.22040",
             "https://alpha/2601.22040",
             "alphaxiv.org/abs/../1706.03762",
+            "arxiv.org/abs/2612.video-review",
+            "/alpha/2613.video-review",
+            "/alpha/2612.12345v0",
+            "/alpha/2612.review--notes",
+            "/alpha/2612.-review",
+            "/alpha/2612.review-",
+            "/alpha/2612.review%2Fother",
+            "/alpha/2612.review.other",
             "pubmed.ncbi.nlm.nih.gov/?term=abc",
             "pubmed.ncbi.nlm.nih.gov/0",
             "/pubmed/+123",

@@ -6,6 +6,10 @@ use url::Url;
 
 pub(super) async fn fetch(client: &Client, kind: Research, id: &str) -> Result<Preview> {
     let page = |host: &str| Url::parse(&format!("https://{host}/abs/{id}")).expect("fixed host");
+    if kind == Research::AlphaXivSlug {
+        let html = http::get_for(client, page("www.alphaxiv.org"), 3000).await?;
+        return named_preview(id, &html).ok_or("missing alphaXiv paper");
+    }
     let arxiv = http::get_for(client, page("arxiv.org"), 2100);
     let alpha = async {
         if kind == Research::AlphaXiv || !id.contains('/') {
@@ -145,8 +149,31 @@ fn activity(article: &Value, citations: Option<u64>) -> Option<String> {
     (!counts.is_empty()).then(|| format!("{} on alphaXiv", counts.join(" · ")))
 }
 
+fn named_preview(id: &str, html: &str) -> Option<Preview> {
+    let paper = Paper {
+        html,
+        head: html::metadata(html, Some(256 * 1024)),
+        version: None,
+    };
+    let url = format!("https://www.alphaxiv.org/abs/{id}");
+    if paper.meta("og:url")? != url {
+        return None;
+    }
+    let mut preview = record(id, id, None, Some(&paper), paper.article(id)?)?;
+    if let Some(pdf) = paper.meta("citation_pdf_url")
+        && pdf == format!("{url}.pdf")
+    {
+        preview
+            .research
+            .as_mut()?
+            .links
+            .push(("PDF".into(), pdf.into()));
+    }
+    Some(preview)
+}
+
 fn preview(id: &str, arxiv: Option<&str>, alpha: Option<&str>) -> Option<Preview> {
-    let (base, requested) = split_version(id);
+    let (base, _) = split_version(id);
     let arxiv = arxiv.and_then(|html| Paper::read(html, id, false));
     let alpha = alpha
         .and_then(|html| Paper::read(html, id, true))
@@ -155,16 +182,25 @@ fn preview(id: &str, arxiv: Option<&str>, alpha: Option<&str>) -> Option<Preview
                 p.version.is_none() || other.version.is_none() || p.version == other.version
             })
         });
-    let paper = if requested.is_some() {
-        arxiv.as_ref()?
-    } else {
-        arxiv.as_ref().or(alpha.as_ref())?
-    };
     let article = alpha
         .as_ref()
         .and_then(|a| a.article(base))
         .unwrap_or_default();
-    let fallback = requested.is_none().then_some(&article);
+    let mut preview = record(id, base, arxiv.as_ref(), alpha.as_ref(), article)?;
+    preview.fallback = arxiv.is_none() || (!id.contains('/') && alpha.is_none());
+    Some(preview)
+}
+
+fn record(
+    id: &str,
+    base: &str,
+    arxiv: Option<&Paper<'_>>,
+    alpha: Option<&Paper<'_>>,
+    article: Value,
+) -> Option<Preview> {
+    let pinned = id != base;
+    let paper = if pinned { arxiv? } else { arxiv.or(alpha)? };
+    let fallback = (!pinned).then_some(&article);
     let title = clean(
         paper
             .meta("citation_title")
@@ -173,7 +209,7 @@ fn preview(id: &str, arxiv: Option<&str>, alpha: Option<&str>) -> Option<Preview
     );
     let text = paper
         .meta("citation_abstract")
-        .or_else(|| arxiv.as_ref()?.meta("og:description"))
+        .or_else(|| arxiv?.meta("og:description"))
         .or_else(|| fallback?["abstract"].as_str())?
         .split("\n\n")
         .map(clean)
@@ -209,6 +245,13 @@ fn preview(id: &str, arxiv: Option<&str>, alpha: Option<&str>) -> Option<Preview
         date: paper
             .date("citation_date")
             .or_else(|| paper.date("citation_publication_date"))
+            .or_else(|| {
+                fallback?["datePublished"]
+                    .as_str()?
+                    .split('T')
+                    .next()
+                    .map(super::date)
+            })
             .unwrap_or_default(),
         kind: "Preprint".into(),
         doi: paper
@@ -217,9 +260,7 @@ fn preview(id: &str, arxiv: Option<&str>, alpha: Option<&str>) -> Option<Preview
             .map(str::to_owned),
         ..Details::default()
     };
-    if requested.is_none()
-        && let Some(n) = &paper.version
-    {
+    if !pinned && let Some(n) = &paper.version {
         details.facts.push(format!("v{n}"));
     }
     if let Some(revised) = paper.date("citation_online_date")
@@ -227,17 +268,16 @@ fn preview(id: &str, arxiv: Option<&str>, alpha: Option<&str>) -> Option<Preview
     {
         details.facts.push(format!("Revised {revised}"));
     }
-    if let Some(page) = &arxiv {
+    if let Some(page) = arxiv {
         table(page, base, &title, &mut details);
     }
-    if let Some(activity) = activity(&article, alpha.as_ref().and_then(|a| a.citations(base))) {
+    if let Some(activity) = activity(&article, alpha.and_then(|a| a.citations(base))) {
         details.facts.push(activity);
     }
     let mut preview = Preview {
         title,
         text,
         research: Some(Box::new(details)),
-        fallback: arxiv.is_none() || (!id.contains('/') && alpha.is_none()),
         ..Preview::default()
     };
     if let Some(alpha) = alpha {

@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#5146de">
   <meta name="referrer" content="no-referrer">
   <link rel="manifest" href="/app.webmanifest">
-  <link rel="modulepreload" href="/share.js?v=9">
-  <link rel="modulepreload" href="/shorten.js?v=3">
+  <link rel="modulepreload" href="/share.js?v=10">
+  <link rel="modulepreload" href="/shorten.js?v=4">
   <link rel="modulepreload" href="/preview.js?v=3">
   <title>Sharing is Caring | Link previews for Discord, Slack and Telegram</title>
   <meta name="description" content="Share research papers, posts, videos, GitHub links and Hugging Face models with previews in Discord, Slack and Telegram. Each short link opens the original.">
@@ -161,33 +161,36 @@
     .gallery > img:not(:only-child) { aspect-ratio: 1.5; object-fit: cover }
     output { grid-area: 1 / 2; min-height: 1lh; color: var(--violet); font-weight: 600 }
     output.error { color: #a42c46 }
-    .examples { display: grid; grid-template-columns: repeat(6, auto); align-items: center; justify-content: center; gap: 0 4px; color: var(--muted); margin: 6px auto 0; font-size: .9rem }
-    @media (min-width: 701px) {
-      .examples button:nth-last-child(-n+3) { grid-column: span 2 }
-    }
-    .examples span { grid-column: 1 / -1 }
-    .examples button { padding: 10px 6px; gap: 6px; white-space: nowrap }
+    .examples { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 6px; max-width: 39rem; color: var(--muted); margin: 14px auto 0; font-size: .9rem }
+    .examples span { width: 100%; margin-bottom: 4px }
+    .examples button { padding: 10px 7px; gap: 6px; white-space: nowrap }
     .examples button:hover { color: var(--violet); background: #e4e6ff }
-    .shortcut { margin-top: 22px; font-size: .94rem }
-    .shortcut code { overflow-wrap: anywhere; font-size: .95em }
+    main > footer { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0 12px; margin-top: 28px }
+    main > footer > * { display: inline-flex; gap: 6px; align-items: center; padding: 10px 6px; color: var(--muted); font-size: .86rem; text-decoration: none; font-weight: 400 }
+    main > footer > :is(:hover, :focus-visible) { color: var(--violet); text-decoration: underline; text-underline-offset: 3px }
+    #shortcut code { overflow-wrap: anywhere; font-size: .95em }
     #prefix { max-width: 100%; padding: 6px 9px; gap: 5px; background: #e4e6ff; color: #4034be; border-radius: 7px; vertical-align: middle }
     #prefix:hover { background: #d7d9ff }
-    .source { display: inline-flex; gap: 6px; align-items: center; margin-top: 24px; padding: 8px; color: var(--muted); font-size: .86rem; text-decoration: none; font-weight: 400 }
-    .source:hover, .source:focus-visible { color: var(--violet); text-decoration: underline; text-underline-offset: 3px }
+    #shortcut footer { margin-top: 12px; align-items: center; font-size: .9rem }
     #setup { width: min(440px, 94vw) }
-    #setup ol { margin: 0; padding-left: 1.3em; font-size: .94rem }
+    #setup summary { cursor: pointer; color: var(--violet); font-weight: 650 }
+    #setup details p { margin: 12px 0 }
+    #setup ol { margin: 0 0 16px; padding-left: 1.3em; font-size: .94rem }
     #setup li + li { margin-top: 8px }
     #setup code { overflow-wrap: anywhere }
-    #setup a { background: var(--violet); color: white; text-decoration: none; padding: 10px 14px; border-radius: 12px; font-weight: 650 }
-    @media (pointer: coarse), (max-width: 560px) { #extension { display: none } }
+    #setup a { display: inline-block; background: #efedff; color: #4034be; text-decoration: none; padding: 10px 14px; border-radius: 12px; font-weight: 650 }
+    #install { background: var(--violet); color: white; margin-bottom: 20px }
     @media (max-width: 700px) {
-      .examples { grid-template-columns: repeat(3, auto) }
+      .examples { display: grid; grid-template-columns: repeat(3, max-content); justify-items: center }
+      .examples span { grid-column: 1 / -1 }
     }
     @media (max-width: 560px) {
       p { font-size: 1rem }
       main > form { flex-direction: column; align-items: stretch; margin-top: 28px }
-      .examples { gap: 0 2px }
-      .examples button { font-size: .84rem }
+      .examples { gap: 0 2px; margin-top: 8px }
+      .examples button { font-size: .84rem; padding-inline: 5px }
+      main > footer { gap: 0 6px; margin-top: 20px }
+      main > footer > * { font-size: .8rem; gap: 4px; padding-inline: 4px }
       .tools { padding: 0; font-size: .86rem; column-gap: 2px }
       .tools button { padding: 8px 4px; gap: 5px }
       output { grid-area: 2 / 1 / auto / -1 }
@@ -200,8 +203,13 @@
     }
     @media (max-width: 350px) {
       #preview span, .arrow { display: none }
-      .examples { grid-template-columns: repeat(2, auto) }
+      #preview { min-width: 32px }
+      .examples button { padding-inline: 2px; gap: 4px }
+      main > footer svg { display: none }
       output { min-height: 2lh }
+    }
+    @media (max-width: 315px) {
+      .examples { display: flex }
     }
   </style>
 </head>
@@ -320,39 +328,58 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 6Q7 3 2 4v15q5-1 10 2 5-3 10-2V4q-5-1-10 2v15"/></svg>PubMed
       </button>
     </div>
-    <p class="shortcut">
-      Already in chat? Insert
-      <button id="prefix" type="button" aria-label="Copy link prefix" title="Copy link prefix">
-        <code>sharing.sh/</code>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></svg>
+    <footer>
+      <button id="open-shortcut" type="button" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2ZM6 9h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M6 12h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M8 15h8"/></svg>
+        Chat shortcut
       </button>
-      after <code id="scheme">https://</code>
-    </p>
-    <a class="source" href="https://github.com/notes-supply/sharing-is-caring" target="_blank" rel="noopener" aria-label="Source on GitHub (opens in a new tab)">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5m-3-13-4 16"/></svg>
-      Source on GitHub
-    </a>
-    <button class="source" id="extension" type="button" aria-haspopup="dialog">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m4 3 6 17 2-7 7-2Z"/><path d="m13 13 7 7"/></svg>
-      Right-click extension
-    </button>
-    <dialog id="setup" aria-labelledby="setup-title" closedby="any">
-      <h2 id="setup-title">Right-click to copy</h2>
-      <p>Right-click a public link or page in Chrome or Chromium 116 and later. The extension always uses sharing.sh, even on a self-hosted site.</p>
-      <ol>
-        <li>Download the ZIP and extract it to a folder.</li>
-        <li>Open <code>chrome://extensions</code> in a new tab and turn on <strong>Developer mode</strong>.</li>
-        <li>Choose <strong>Load unpacked</strong> and select the extracted folder.</li>
-      </ol>
-      <footer>
-        <button type="button">Close</button>
-        <a href="/right-click.zip" download>Download ZIP</a>
-      </footer>
+      <a href="https://github.com/notes-supply/sharing-is-caring" target="_blank" rel="noopener">
+        <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.39v-1.49c-2.23.48-2.7-1.08-2.7-1.08-.36-.93-.89-1.17-.89-1.17-.72-.5.06-.49.06-.49.8.06 1.22.83 1.22.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.88.31-1.6.82-2.16-.08-.2-.35-1.02.08-2.13 0 0 .67-.21 2.2.83a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.83 2.2-.83.43 1.11.16 1.93.08 2.13.51.56.82 1.28.82 2.16 0 3.07-1.87 3.75-3.66 3.95.29.25.55.74.55 1.49v2.32c0 .22.14.46.55.39A8 8 0 0 0 8 0Z"/></svg>
+        Source code
+      </a>
+      <button id="open-setup" type="button" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14v5q0 1 1 1h14q1 0 1-1v-5M12 3v12m-5-5 5 5 5-5"/></svg>
+        Get the app
+      </button>
+    </footer>
+    <dialog id="shortcut" aria-labelledby="shortcut-title" closedby="any">
+      <h2 id="shortcut-title">Chat shortcut</h2>
+      <p>Insert
+        <button id="prefix" type="button" aria-label="Copy link prefix" title="Copy link prefix">
+          <code>sharing.sh/</code>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></svg>
+        </button>
+        after <code id="scheme">https://</code> in a public link.
+      </p>
+      <code id="example"></code>
+      <form method="dialog">
+        <footer>
+          <span role="status"></span>
+          <button>Close</button>
+        </footer>
+      </form>
     </dialog>
-    <button class="source" type="button" id="install" hidden>Install app</button>
+    <dialog id="setup" aria-labelledby="setup-title" closedby="any">
+      <h2 id="setup-title">Get the app</h2>
+      <p id="install-help">Look for <strong>Install app</strong> or <strong>Add to Home Screen</strong> in your browser’s menu. On iPhone or iPad, open the Share menu in Safari.</p>
+      <button type="button" id="install" hidden>Install app</button>
+      <details>
+        <summary>Right-click extension</summary>
+        <p>Right-click a public link or page in Chrome or Edge 116 and later to copy a short link. The extension always uses sharing.sh, even on a self-hosted site.</p>
+        <ol>
+          <li>Download the ZIP and extract it to a folder.</li>
+          <li>Open your browser’s Extensions page and turn on <strong>Developer mode</strong>.</li>
+          <li>Choose <strong>Load unpacked</strong> and select the extracted folder.</li>
+        </ol>
+        <a href="/right-click.zip" download>Download ZIP</a>
+      </details>
+      <form method="dialog">
+        <footer><button>Close</button></footer>
+      </form>
+    </dialog>
   </main>
   <script type="module">
-    import { repositoryInput, previewInput, registerShareTool, selectLines, shareLink } from '/share.js?v=9'
+    import { repositoryInput, previewInput, registerShareTool, selectLines, shareLink } from '/share.js?v=10'
     import { preview, previewCard, researchRecord } from '/preview.js?v=3'
 
     const field = document.querySelector('input')
@@ -363,17 +390,24 @@
     const prefixText = document.querySelector('#prefix code')
     prefixText.textContent = prefix
     document.querySelector('#scheme').textContent = scheme
+    const shortcut = document.querySelector('#shortcut')
+    const copied = shortcut.querySelector('[role=status]')
+    document.querySelector('#open-shortcut').onclick = () => {
+      copied.textContent = ''
+      document.querySelector('#example').textContent = scheme + prefix + 'x.com/jack/status/20'
+      shortcut.showModal()
+    }
     document.querySelector('#prefix').onclick = async () => {
       try {
         await navigator.clipboard.writeText(prefix)
-        report('Prefix copied.')
+        copied.textContent = 'Prefix copied.'
       } catch {
         const range = document.createRange()
         range.selectNodeContents(prefixText)
         const selection = window.getSelection()
         selection.removeAllRanges()
         selection.addRange(range)
-        report('Copy the selected prefix.')
+        copied.textContent = 'Copy the selected prefix.'
       }
     }
     function report(message = '', error = false) {
@@ -499,7 +533,7 @@
         resolved = link
         await action(link, preview(link.slice(location.origin.length)))
       } catch {
-        report('Try the prefix below.', true)
+        report('Try the chat shortcut.', true)
       }
     }
     async function send(link, native) {
@@ -619,13 +653,16 @@
     }
     const install = document.querySelector('#install')
     const setup = document.querySelector('#setup')
-    document.querySelector('#extension').onclick = () => setup.showModal()
-    setup.querySelector('button').onclick = () => setup.close()
+    const installHelp = document.querySelector('#install-help')
+    document.querySelector('#open-setup').onclick = () => setup.showModal()
     window.addEventListener('beforeinstallprompt', event => {
       event.preventDefault()
+      installHelp.hidden = true
       install.hidden = false
       install.onclick = () => {
         install.hidden = true
+        installHelp.hidden = false
+        setup.close()
         event.prompt()
       }
     })

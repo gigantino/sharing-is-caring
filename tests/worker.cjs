@@ -5,7 +5,7 @@ const { test } = require('node:test')
 const { Miniflare } = require('miniflare')
 
 const origin = 'https://sharing.sh'
-const parserPath = '/pkg/links_bg.wasm?v=3'
+const parserPath = '/pkg/links_bg.wasm?v=4'
 
 async function browserParser(t) {
   const calls = []
@@ -29,6 +29,7 @@ test('the browser parser shortens URLs without sending them to the Worker', asyn
   assert.equal(await shorten('https://youtu.be/jNQXAC9IVRw?list=PLabc&t=1m5s&index=03&lc=Ugj.123'), '/jNQXAC9IVRw?t=65&list=PLabc&index=3&lc=Ugj.123')
   assert.equal(await shorten('https://www.reddit.com/r/rust/comments/123/slug/abc/'), '/rd/123/comment/abc')
   assert.equal(await shorten('https://soundcloud.com/excision/robokitty#t=1:23'), '/sc/excision/robokitty?t=83')
+  assert.equal(await shorten('https://www.alphaxiv.org/abs/2612.video-review-v2'), '/alpha/2612.video-review-v2')
   assert.equal(await shorten('https://instagram.com/p/abc/?igsh=abc&img_index=2'), '/p/abc?i=2')
   assert.equal(await shorten('https://instagram.com/reel/abc/?cnvx=abc'), '/r/abc')
   assert.equal(await shorten('https://bsky.app/profile/a.test/post/xyz?utm_source=abc'), '/b/a.test/xyz')
@@ -3159,6 +3160,58 @@ test('research cards show the original abstract and the matching alphaXiv overvi
   assert.match(discord(still).find(p => p.type === 12).items[0].media.url, /2601\.22040\.png/)
   const slack = await (await request('/arxiv/2601.22040', slackbot)).text()
   assert.ok(slack.includes(title) && slack.includes(body))
+})
+
+test('named alphaXiv papers use only their own record, citation and verified PDF', async t => {
+  const id = '2612.video-review-v2'
+  const path = '/alpha/' + id
+  const source = 'https://www.alphaxiv.org/abs/' + id
+  const request = worker(t, url => {
+    assert.equal(url.href, source)
+    return new Response(`<head>
+      <meta property="og:url" content="${source}">
+      <meta property="og:image" content="https://api.alphaxiv.org/open-graph/v1/paper/${id}.png?v=2">
+      <meta name="citation_pdf_url" content="${source}.pdf">
+      <script type="application/ld+json">{"@type":"ScholarlyArticle",
+      "headline":"Video review","author":[{"name":"Sam Lee"}],"datePublished":"2026-12-19T00:00:00.000Z",
+      "citation":{"identifier":"${id}"},"abstract":"Original abstract."}</script></head>`)
+  })
+  const link = await request('/link', { method: 'POST', body: source })
+  assert.equal(await link.text(), path)
+  await visit(request, path, source)
+  await visit(request, path + '.pdf?page=3', source + '.pdf#page=3')
+  assert.equal(request.calls.length, 0)
+  const html = await (await request(path)).text()
+  const parts = discord(html, 0xd54258)
+  assert.match(parts[0].content, /Video review[\s\S]*Sam Lee[\s\S]*19 Dec 2026/)
+  assert.ok(parts.some(p => p.content === '**Abstract**\nOriginal abstract.'))
+  assert.equal(parts.at(-1).content, '[PDF](' + source + '.pdf)')
+  assert.ok(html.includes('/paper/' + id + '.png'))
+  assert.doesNotMatch(html, /arxiv\.org/)
+  const { research } = await (await request('/preview', { method: 'POST', body: path + '?page=3' })).json()
+  assert.equal(research.citation, 'Sam Lee. Video review. alphaXiv. 19 Dec 2026. ' + source)
+  assert.deepEqual(research.resources, [['PDF', source + '.pdf']])
+  assert.equal(request.calls.length, 1)
+})
+
+test('named alphaXiv previews reject unrelated records and omit unrelated or missing PDFs', async t => {
+  const request = worker(t, url => {
+    const id = url.pathname.split('/').pop()
+    const canonical = id === '2612.wrong-page' ? '2612.other' : id
+    const article = id === '2612.wrong-article' ? '2612.other' : id
+    const pdf = id === '2612.no-pdf' ? '' : '<meta name="citation_pdf_url" content="https://www.alphaxiv.org/abs/2612.other.pdf">'
+    return new Response(`<head><meta property="og:url" content="https://www.alphaxiv.org/abs/${canonical}">
+      ${pdf}<script type="application/ld+json">{"@type":"ScholarlyArticle",
+      "headline":"Study","citation":{"identifier":"${article}"},"abstract":"Original."}</script></head>`)
+  })
+  for (const id of ['2612.wrong-page', '2612.wrong-article']) {
+    assert.equal((await request('/alpha/' + id)).status, 307)
+  }
+  for (const id of ['2612.no-pdf', '2612.wrong-pdf']) {
+    const { research } = await (await request('/preview', { method: 'POST', body: '/alpha/' + id })).json()
+    assert.deepEqual(research.resources, [])
+    assert.equal(research.abstract, 'Original.')
+  }
 })
 
 test('long PubMed abstracts use the available Discord space and remain complete in the builder and metadata', async t => {

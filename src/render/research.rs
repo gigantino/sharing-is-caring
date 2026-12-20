@@ -46,7 +46,7 @@ fn accent(kind: Research) -> u32 {
     use Research::*;
     match kind {
         Arxiv => 0xc53532,
-        AlphaXiv => 0xd54258,
+        AlphaXiv | AlphaXivSlug => 0xd54258,
         PubMed | Pmc => 0x318acc,
         Doi => 0xf6a621,
         BioRxiv => 0xcf4337,
@@ -115,6 +115,7 @@ impl Paper<'_> {
     fn source(&self) -> String {
         match self.kind {
             Research::Arxiv | Research::AlphaXiv => format!("https://arxiv.org/abs/{}", self.id),
+            Research::AlphaXivSlug => format!("https://www.alphaxiv.org/abs/{}", self.id),
             Research::OpenReview => format!("https://openreview.net/forum?id={}", self.id),
             Research::BioRxiv | Research::MedRxiv => format!(
                 "https://www.{}.org/content/{}",
@@ -193,7 +194,7 @@ impl Paper<'_> {
         let source = self.kind.site();
         let key = match self.kind {
             Research::PubMed => format!("PMID {}", self.id),
-            Research::Archive | Research::OpenReview => String::new(),
+            Research::Archive | Research::OpenReview | Research::AlphaXivSlug => String::new(),
             _ => excerpt(self.id, 96, 1),
         };
         let info = joined([source, &key, &d.date, &d.kind], " · ");
