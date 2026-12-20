@@ -28,7 +28,7 @@ pub struct Details {
 pub(super) async fn fetch(client: &Client, kind: Research, id: &str) -> Result<Preview> {
     use Research::*;
     match kind {
-        Arxiv | AlphaXiv => arxiv::fetch(client, kind, id).await,
+        Arxiv | AlphaXiv | AlphaXivSlug => arxiv::fetch(client, kind, id).await,
         PubMed | Pmc => pubmed::fetch(client, kind, id).await,
         Doi => doi::fetch(client, id).await,
         BioRxiv | MedRxiv => preprint::fetch(client, kind, id).await,
