@@ -1468,6 +1468,39 @@ test('X notes keep their full text, expanded link, card image and counts', async
   assert.deepEqual(request.calls.map(url => url.hostname), ['platform.twitter.com', 'x.com'])
 })
 
+test('X completes matching public excerpts before rendering or translating them', async t => {
+  const full = 'Books & stories about "home".\nHere is the ending.'
+  const request = worker(t, target => {
+    const id = target.searchParams.get('id')
+    if (target.hostname === 'platform.twitter.com') {
+      if (id === '22') return new Response(null, { status: 503 })
+      return Response.json({
+        id_str: id, user: { name: 'Sam', screen_name: 'sam' }, lang: 'en',
+        text: 'Books &amp; stories…', favorite_count: 7,
+        ...(id === '20' ? { note_tweet: { id: 'note' } } : { recovered: true })
+      })
+    }
+    if (target.pathname === '/i/status/22') return Response.redirect('https://x.com/sam/status/22', 307)
+    const post = target.pathname.split('/').pop()
+    const url = 'https://x.com/sam/status/' + post
+    assert.equal(target.href, url)
+    return new Response(`<meta property="og:url" content="${url}">
+      <meta property="og:description" content="Books &amp; stories about…">
+      <script>{focalTweetId:"${post}",post:{canonicalPath:"/sam/status/${post}",canonicalUrl:"${url}",
+        replyCount:2,screenName:"sam",status:"available",text:${JSON.stringify(post === '23' ? 'Books & stories…' : full)}},isSinglePost:!0}</script>`)
+  })
+  await visit(request, '/en/x/sam/20', 'https://x.com/sam/status/20')
+  assert.equal(request.calls.length, 0)
+  const [, body, counts] = discord(await (await request('/en/x/sam/20')).text())
+  assert.equal(body.content, full)
+  assert.equal(counts.content, '-# 7 likes')
+  assert.deepEqual(request.calls.map(url => url.hostname), ['platform.twitter.com', 'x.com'])
+  for (const id of ['21', '22']) {
+    assert.equal(discord(await (await request('/x/' + id)).text())[1].content, full)
+  }
+  assert.equal(discord(await (await request('/x/23')).text())[1].content, 'Books & stories…')
+})
+
 test('clicks skip providers and X aliases share only successful lookups', async t => {
   const request = worker(t, url => {
     if (url.searchParams.get('id') !== '20') return new Response(null, { status: 404 })

@@ -81,32 +81,40 @@ impl X {
                 preview.edge_ttl =
                     Some((until.saturating_sub(worker::Date::now().as_millis()) / 1000).min(60));
             }
-            if cfg!(target_arch = "wasm32") && tweet["recovered"] == true {
-                if missing_media(&preview)
-                    && let Some(post) = public_post(client, id, &tweet).await
-                    && let Some(page) = parse(&normalize(post, true))
-                    && has_video(&page)
-                    && preview.quote.as_ref().is_none_or(|quote| {
-                        page.quote
-                            .as_ref()
-                            .is_some_and(|q| q.url.eq_ignore_ascii_case(&quote.url))
-                    })
-                {
-                    preview = page;
-                }
-                preview.fallback = true;
-                return Ok(preview);
-            }
-            if (preview.truncated
+            let recovered = cfg!(target_arch = "wasm32") && tweet["recovered"] == true;
+            let missing_video = recovered && missing_media(&preview);
+            let excerpt = preview.truncated || (recovered && preview.text.ends_with('…'));
+            if (excerpt
+                || missing_video
                 || preview
                     .quote
                     .as_ref()
                     .is_some_and(|q| !q.repost && q.post.truncated)
                 || (!cfg!(target_arch = "wasm32") && missing_counts(&preview.counts)))
-                && let Some(post) = public_post(client, id, &tweet).await
+                && let Some(user) = tweet["user"]["screen_name"].as_str()
+                && let Some(page) = post_page(client, user, id, 1500).await
             {
-                enrich(&mut preview, &tweet, &post);
+                if let Some(post) = embedded_post(&page, id) {
+                    if missing_video {
+                        recover_video(&mut preview, post);
+                    } else {
+                        enrich(&mut preview, &tweet, &post);
+                    }
+                } else if excerpt
+                    && let Some(short) = tweet["text"].as_str()
+                    && let Some(full) =
+                        public_text(&page, user, id, &html_escape::decode_html_entities(short))
+                {
+                    preview.text = caption(
+                        &tweet,
+                        &full,
+                        &tweet["entities"]["urls"],
+                        preview.quote.as_deref(),
+                    );
+                    preview.truncated = false;
+                }
             }
+            preview.fallback = recovered;
             return Ok(preview);
         }
         fetch_embedded(client, id).await
@@ -119,6 +127,20 @@ fn media_posts(preview: &Preview) -> impl Iterator<Item = &Preview> {
 
 fn has_video(preview: &Preview) -> bool {
     media_posts(preview).any(|p| p.media.iter().any(|m| m.video.is_some()))
+}
+
+fn recover_video(preview: &mut Preview, post: Value) {
+    if let Some(richer) = parse(&normalize(post, true))
+        && has_video(&richer)
+        && preview.quote.as_ref().is_none_or(|quote| {
+            richer
+                .quote
+                .as_ref()
+                .is_some_and(|q| q.url.eq_ignore_ascii_case(&quote.url))
+        })
+    {
+        *preview = richer;
+    }
 }
 
 fn missing_media(preview: &Preview) -> bool {
@@ -180,22 +202,30 @@ async fn fetch_embedded(client: &Client, id: &str) -> Result<Preview> {
         .filter(|s| !s.is_empty())
         .ok_or("missing text")?;
     let name = field("og:title").and_then(|title| title.strip_suffix(&format!(" (@{user}) on X")));
+    let full = text
+        .ends_with('…')
+        .then(|| public_text(&page, user, id, text))
+        .flatten();
     Ok(Preview {
-        text: text.into(),
-        truncated: text.ends_with('…'),
+        truncated: text.ends_with('…') && full.is_none(),
+        text: full.unwrap_or_else(|| text.into()),
         fallback: true,
         ..Preview::author(name, user)
     })
 }
 
-// Syndication can return only the first 280 characters and a note ID.
-async fn public_post(client: &Client, id: &str, tweet: &Value) -> Option<Value> {
-    let user = tweet["user"]["screen_name"].as_str()?;
-    if tweet["id_str"] != id || !valid_handle(user) {
-        return None;
-    }
-    let page = post_page(client, user, id, 1500).await?;
-    embedded_post(&page, id)
+fn public_text(page: &str, user: &str, id: &str, excerpt: &str) -> Option<String> {
+    let prefix = excerpt.trim().trim_end_matches('…').trim_end();
+    let (_, record) = page.rsplit_once(&format!(r#"focalTweetId:"{id}","#))?;
+    let (record, _) = record.split_once("},isSinglePost:")?;
+    let (_, post) = record.split_once(&format!(
+        r#",canonicalUrl:"https://x.com/{user}/status/{id}""#
+    ))?;
+    let (_, text) =
+        post.split_once(&format!(r#",screenName:"{user}",status:"available",text:"#))?;
+    let full = serde_json::from_str::<String>(text).ok()?;
+    let rest = full.strip_prefix(prefix)?.trim();
+    (!prefix.is_empty() && !rest.is_empty() && !full.ends_with('…')).then_some(full)
 }
 
 async fn post_page(client: &Client, user: &str, id: &str, timeout: u32) -> Option<String> {
@@ -629,6 +659,24 @@ fn parse_post(tweet: &Value, quote: Option<Box<QuotedPost>>) -> Option<Preview> 
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn public_text_requires_the_requested_post_and_a_matching_continuation() {
+        let page = r#"{focalTweetId:"20",post:{type:"post",canonicalUrl:"https://x.com/sam/status/20",screenName:"sam",status:"available",text:"A full post"},isSinglePost:!0}"#;
+        let complete = |page: &str| public_text(page, "sam", "20", "A full…");
+        assert_eq!(complete(page).as_deref(), Some("A full post"));
+        for (from, to) in [
+            ("status/20", "status/200"),
+            ("Id:\"20\"", "Id:\"22\""),
+            ("Name:\"sam\"", "Name:\"other\""),
+            ("available", "unavailable"),
+            ("A full post", "Some other post"),
+            ("A full post", "A full…"),
+            ("A full post", "A full"),
+        ] {
+            assert!(complete(&page.replace(from, to)).is_none());
+        }
+    }
 
     #[test]
     fn only_follow_canonical_post_redirects() {
