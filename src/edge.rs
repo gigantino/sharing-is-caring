@@ -176,8 +176,13 @@ mod runtime {
             let client = (reserved > 0 && crawler.is_some())
                 .then(|| Client::for_post(&link.post, PREVIEW_REQUESTS.saturating_sub(reserved)));
             if let Some(crawler) = crawler
-                && let Some(data) = self.lookup(&link.post, origin, &ctx, client.as_ref()).await
+                && let Some(mut data) = self.lookup(&link.post, origin, &ctx, client.as_ref()).await
             {
+                if crawler == Crawler::Slack && matches!(link.post, Post::X(_)) {
+                    let client = Client::for_lookup(1);
+                    super::X::replace_dark_poster(&client, &mut data, link.media_index, origin)
+                        .await;
+                }
                 let translations = translations(&link, &data, origin, &ctx).await;
                 let payload = render::page(&link, &data, Some(origin), crawler, &translations);
                 if preview {

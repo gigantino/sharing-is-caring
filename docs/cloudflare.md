@@ -37,6 +37,10 @@ npm run deploy
 
 [Check the deployment](self-hosting.md#check-a-deployment) with your public URL. The Worker uses the request hostname for Instagram gallery links.
 
+## Video thumbnails
+
+Slack previews replace an almost black X poster with a later frame from [Media Transformations](https://developers.cloudflare.com/stream/transform-videos/). In the Cloudflare dashboard, open **Transformations**, enable your zone and allow `video.twimg.com` as a source. Until then those previews have no thumbnail. Each frame counts as one transformation per month.
+
 ## Requests and costs
 
 Cloudflare serves the site and WebAssembly parser as [static assets](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/). The browser shortens pasted URLs locally. Copy, Share and Discord preview submit the clean path to `POST /preview`, which uses the crawler cache. Preview preparation runs independently of the clipboard. The packaged browser extension targets sharing.sh. After changing the parser, run `npm run build` and `python3 scripts/extension.py` to refresh its bundled copy.

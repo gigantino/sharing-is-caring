@@ -12,9 +12,8 @@ fn gallery() -> Preview {
         media: (0..10)
             .map(|i| Media {
                 image: format!("https://s.fbcdn.net/{i}.jpg?{}", "a".repeat(610)),
-                video: None,
                 dimensions: Some((300, 400)),
-                alt: String::new(),
+                ..Media::default()
             })
             .collect(),
         ..Preview::default()
@@ -110,6 +109,47 @@ fn slack_continues_long_captions_below_the_headline() {
     let html = super::page(&link, &post, None, Crawler::Slack, &[]);
     assert!(html.contains(r#"og:title" content="A new trail opens today.""#));
     assert!(html.contains("og:description\" content=\"Meet us at the lake.\n\nBring boots.\""));
+}
+
+#[test]
+fn slack_names_the_author_and_shows_the_video_length_first() {
+    let mut post = Preview {
+        title: "Kit".into(),
+        handle: Some("@kit".into()),
+        text: "BLOOD".into(),
+        media: vec![Media {
+            image: "https://pbs.twimg.com/a.jpg".into(),
+            seconds: Some(224),
+            ..Media::default()
+        }],
+        ..Preview::default()
+    };
+    post.counts.likes = Some(2103);
+    let link = Link::parse("/x/kit/20").unwrap();
+    let html = super::page(&link, &post, None, Crawler::Slack, &[]);
+    assert!(html.contains(r#"og:title" content="BLOOD""#));
+    assert!(html.contains(r#"og:site_name" content="Kit (@kit) · X""#));
+    assert!(html.contains(r#"og:description" content="3:44 video · 2.1K likes""#));
+    let other = super::page(&link, &post, None, Crawler::OpenGraph, &[]);
+    assert!(!other.contains("3:44"));
+}
+
+#[test]
+fn slack_repeats_text_when_one_title_line_cannot_show_all_of_it() {
+    let link = Link::parse("/x/sam/20").unwrap();
+    let description = |text: &str| {
+        let post = Preview {
+            title: "@sam".into(),
+            text: text.into(),
+            ..Preview::default()
+        };
+        let html = super::page(&link, &post, None, Crawler::Slack, &[]);
+        assert!(html.contains(&format!(r#"og:title" content="{text}""#)));
+        between(&html, r#"og:description" content=""#, "\"").to_owned()
+    };
+    let long = format!("{}end", "word ".repeat(20));
+    assert_eq!(description(&long), long);
+    assert_eq!(description("A short post"), "");
 }
 
 #[test]

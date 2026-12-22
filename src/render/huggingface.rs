@@ -185,8 +185,7 @@ pub(super) fn page(
                 hash.finish()
             ),
             alt: excerpt(&format!("{label} · {title}\n{summary}"), 960, 4),
-            video: None,
-            dimensions: None,
+            ..Media::default()
         }
     });
     let component = (crawler.discord())

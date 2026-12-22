@@ -465,8 +465,8 @@ async fn web_page(client: &Client, kind: Hub, key: &str) -> Result<Preview> {
             let media = Media {
                 image,
                 video,
-                dimensions: None,
                 alt: excerpt(string(&item["alt"]), 500, 4),
+                ..Media::default()
             };
             post.media.push(media);
         }

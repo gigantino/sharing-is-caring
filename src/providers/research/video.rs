@@ -19,8 +19,8 @@ pub(super) fn attach(preview: &mut Preview, page: &str) {
         preview.media.push(Media {
             image,
             video: Some(player),
-            dimensions: None,
             alt: preview.title.clone(),
+            ..Media::default()
         });
     }
 }

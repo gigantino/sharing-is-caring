@@ -186,6 +186,11 @@ pub fn page(
     if let Some(music) = &preview.music {
         stats = music.description(link, &stats, slack);
     }
+    if slack && let Some(seconds) = og_media.first().and_then(|m| m.seconds) {
+        let separator = if stats.is_empty() { "" } else { " · " };
+        let length = crate::link::playback_time(seconds);
+        stats = format!("{length} video{separator}{stats}");
+    }
     let caption = caption::Captions::new(preview, if youtube { &[] } else { &versions });
     let budget = if slack { 900usize } else { 350 }.saturating_sub(stats.len() + 2);
     let quoted = preview

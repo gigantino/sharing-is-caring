@@ -141,8 +141,6 @@ pub(super) fn page(
         })
         .map(|url| Media {
             image: url,
-            video: None,
-            dimensions: None,
             alt: {
                 let mut alt = format!("{site} · {title}");
                 if details.code.is_none()
@@ -153,6 +151,7 @@ pub(super) fn page(
                 write!(alt, "\n{description}").unwrap();
                 excerpt(&alt, 1000, 20)
             },
+            ..Media::default()
         });
     let component = crawler
         .discord()

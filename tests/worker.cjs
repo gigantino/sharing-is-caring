@@ -1335,7 +1335,7 @@ test('compact Slack cards show the Tesla post even when the description is hidde
   assert.ok(html.includes('<title>' + text + '</title>'))
   assert.ok(html.includes('property="og:title" content="' + text + '"'))
   assert.ok(html.includes('name="twitter:title" content="' + text + '"'))
-  assert.match(html, /og:site_name" content="@teslaeurope · X"/)
+  assert.match(html, /og:site_name" content="Tesla Europe, Middle East &amp; Africa \(@teslaeurope\) · X"/)
   assert.match(html, /og:description" content="42.5K likes · 1.9K replies · 5.7K reposts · 5.7M views"/)
   assert.match(html, /og:url" content="https:\/\/x.com\/teslaeurope\/status\/2132784551839637855"/)
   const avatar = 'https://pbs.twimg.com/profile_images/123/tesla_200x200.jpg'
@@ -1351,6 +1351,39 @@ test('compact Slack cards show the Tesla post even when the description is hidde
   assert.equal(card[0].components[1].content, text)
   await visit(request, path, 'https://x.com/i/status/2132784551839637855', 'Mozilla/5.0 (Android) Slack/26.1')
   assert.equal(request.calls.length, 1)
+})
+
+test('Slack replaces a black X poster with a later frame and keeps a normal one', async t => {
+  const dark = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDACgcHiMeGSgjISMtKygwPGRBPDc3PHtYXUlkkYCZlo+AjIqgtObDoKrarYqMyP/L2u71////m8H////6/+b9//j/2wBDASstLTw1PHZBQXb4pYyl+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj/wAARCAAIAAgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AIwAP//Z', 'base64')
+  const light = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDACgcHiMeGSgjISMtKygwPGRBPDc3PHtYXUlkkYCZlo+AjIqgtObDoKrarYqMyP/L2u71////m8H////6/+b9//j/2wBDASstLTw1PHZBQXb4pYyl+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj/wAARCAAIAAgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAP/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAwT/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCIA1b/2Q==', 'base64')
+  const clip = 'amplify_video/42/vid/avc1/480x270/abcdefghijklmnop'
+  const request = worker(t, url => {
+    if (url.hostname === 'pbs.twimg.com') {
+      if (url.pathname === '/gone') return new Response(null, { status: 404 })
+      return new Response(url.pathname === '/dark' ? dark : light)
+    }
+    const id = url.searchParams.get('id')
+    return Response.json({
+      id_str: id, user: { name: 'Kit', screen_name: 'kit' }, text: 'BLOOD', favorite_count: 2103,
+      mediaDetails: [{
+        media_url_https: 'https://pbs.twimg.com/' + { 20: 'dark', 21: 'light', 22: 'gone' }[id] + '.jpg',
+        video_info: { duration_millis: 223683, variants: [
+          { content_type: 'video/mp4', bitrate: 256000, url: 'https://video.twimg.com/' + clip + '.mp4?tag=29' }
+        ] }
+      }]
+    })
+  })
+  const image = async (path, options) =>
+    (await (await request(path, options)).text()).match(/property="og:image" content="([^"]+)"/)[1]
+  assert.equal(await image('/x/20', slackbot),
+    origin + '/cdn-cgi/media/mode=frame,time=5s,format=jpg/https://video.twimg.com/' + clip + '.mp4')
+  assert.equal(await image('/x/21', slackbot), 'https://pbs.twimg.com/light.jpg')
+  assert.equal(await image('/x/22', slackbot), 'https://pbs.twimg.com/gone.jpg')
+  assert.deepEqual(request.calls.filter(url => url.hostname === 'pbs.twimg.com').map(url => url.href),
+    ['dark', 'light', 'gone'].map(name => 'https://pbs.twimg.com/' + name + '?format=jpg&name=tiny'))
+  request.calls.length = 0
+  assert.equal(await image('/x/20'), 'https://pbs.twimg.com/dark.jpg')
+  assert.equal(request.calls.length, 0)
 })
 
 test('X quotes keep both authors, the original video and the outer counts in one Discord card', async t => {
@@ -1386,7 +1419,7 @@ test('X quotes keep both authors, the original video and the outer counts in one
   assert.equal(await (await request('/x/2132939004601639129')).text(), html)
   const slack = await (await request(path, { headers: { 'User-Agent': 'Slackbot' } })).text()
   assert.ok(slack.includes('og:title" content="Already in English — @thijs: The original post."'))
-  assert.match(slack, /og:site_name" content="@lavsuckss · X"/)
+  assert.match(slack, /og:site_name" content="lavvie🗜️𓅓 \(@lavsuckss\) · X"/)
   assert.match(slack, /og:description" content="Already in English\n\n@thijs: The original post/)
   assert.ok(slack.includes('property="og:video" content="' + video + '"'))
   assert.ok(slack.includes('name="twitter:image" content="https://pbs.twimg.com/poster.jpg"'))

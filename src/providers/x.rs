@@ -47,6 +47,29 @@ impl X {
             && parts.next().is_none()
     }
 
+    // Slack shows one small thumbnail, and a video that fades in has a black poster.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) async fn replace_dark_poster(
+        client: &Client,
+        preview: &mut Preview,
+        index: Option<usize>,
+        origin: &str,
+    ) {
+        let position = index.map_or(Some(0), |i| preview.attachment_position(i));
+        let media = match &mut preview.quote {
+            Some(q) if index.is_none() && preview.media.is_empty() => &mut q.post.media,
+            _ => &mut preview.media,
+        };
+        if let Some(media) = position.and_then(|i| media.get_mut(i))
+            && let Some(still) = &media.still
+            && let Some(url) = small_poster(&media.image)
+            && let Ok(jpeg) = super::http::avatar(client, url).await
+            && nearly_black(&jpeg)
+        {
+            media.image = format!("{origin}{still}");
+        }
+    }
+
     #[cfg(target_arch = "wasm32")]
     async fn widget(&self, client: &Client, id: &str) -> Option<Value> {
         let url = format!("https://platform.twitter.com/embed/Tweet.html?id={id}");
@@ -575,6 +598,46 @@ fn mp4<'a>(variants: impl Iterator<Item = &'a Value>) -> Option<String> {
         .map(|(_, url)| url)
 }
 
+// Slack's thumbnail is about 100 pixels high, so the smallest file has enough detail.
+// Cloudflare serves the frame once Media Transformations are on for the zone.
+fn still_path(info: &Value, seconds: Option<u32>) -> Option<String> {
+    let url = array(&info["variants"])
+        .filter(|v| v["content_type"] == "video/mp4")
+        .min_by_key(|v| v["bitrate"].as_u64().unwrap_or(u64::MAX))?["url"]
+        .as_str()?;
+    let video = cdn_url(url.split('?').next()?, &["video.twimg.com"])?;
+    let time = (seconds? / 2).min(5);
+    Some(format!(
+        "/cdn-cgi/media/mode=frame,time={time}s,format=jpg/{video}"
+    ))
+}
+
+// X ignores `name` when the path keeps its extension.
+#[cfg(any(target_arch = "wasm32", test))]
+fn small_poster(image: &str) -> Option<Url> {
+    let base = image
+        .strip_suffix(".jpg")
+        .filter(|s| s.starts_with("https://pbs.twimg.com/"))?;
+    Url::parse(&format!("{base}?format=jpg&name=tiny")).ok()
+}
+
+#[cfg(target_arch = "wasm32")]
+fn nearly_black(jpeg: &[u8]) -> bool {
+    use zune_jpeg::{
+        JpegDecoder,
+        zune_core::{bytestream::ZCursor, options::DecoderOptions},
+    };
+    let options = DecoderOptions::new_safe()
+        .set_max_width(64)
+        .set_max_height(64);
+    JpegDecoder::new_with_options(ZCursor::new(jpeg), options)
+        .decode()
+        .is_ok_and(|pixels| {
+            let total: u64 = pixels.iter().map(|&p| u64::from(p)).sum();
+            total < 10 * pixels.len() as u64
+        })
+}
+
 fn parse_post(tweet: &Value, quote: Option<Box<QuotedPost>>) -> Option<Preview> {
     let user = &tweet["user"];
     if !valid_handle(user["screen_name"].as_str()?) || user["protected"] == true {
@@ -600,6 +663,12 @@ fn parse_post(tweet: &Value, quote: Option<Box<QuotedPost>>) -> Option<Preview> 
         };
         m.alt = item["ext_alt_text"].as_str().unwrap_or_default().into();
         m.dimensions = dimensions(&item["original_info"]);
+        let info = &item["video_info"];
+        m.seconds = info["duration_millis"]
+            .as_u64()
+            .and_then(|ms| u32::try_from(ms.div_ceil(1000)).ok())
+            .filter(|&s| s > 0);
+        m.still = still_path(info, m.seconds);
         m.video = mp4(
             array(&item["video_info"]["variants"]).filter(|v| v["content_type"] == "video/mp4")
         );
@@ -969,6 +1038,40 @@ mod tests {
             parse(&data).unwrap().text,
             "Look  https://t.co/onetwo https://t.co/c"
         );
+    }
+
+    #[test]
+    fn video_stills_use_the_smallest_file_and_skip_the_fade_in() {
+        let still = |ms: u64, path: &str| {
+            let data = json!({"user":{"screen_name":"sam"}, "text":"Hi", "mediaDetails":[{
+                "media_url_https":"https://pbs.twimg.com/p.jpg",
+                "video_info":{"duration_millis":ms, "variants":[
+                    {"content_type":"application/x-mpegURL", "url":"https://video.twimg.com/a.m3u8"},
+                    {"content_type":"video/mp4", "bitrate":2000000, "url":"https://video.twimg.com/large.mp4"},
+                    {"content_type":"video/mp4", "bitrate":256000, "url":format!("https://video.twimg.com/{path}")}
+                ]}
+            }]});
+            let media = parse(&data).unwrap().media.remove(0);
+            (media.seconds, media.still)
+        };
+        let frame = |time: u32, path: &str| {
+            let options = format!("mode=frame,time={time}s,format=jpg");
+            Some(format!(
+                "/cdn-cgi/media/{options}/https://video.twimg.com/{path}"
+            ))
+        };
+        assert_eq!(
+            still(223_683, "a.mp4?tag=29"),
+            (Some(224), frame(5, "a.mp4"))
+        );
+        assert_eq!(still(4000, "a.mp4"), (Some(4), frame(2, "a.mp4")));
+        assert_eq!(still(0, "a.mp4"), (None, None));
+        let small = small_poster("https://pbs.twimg.com/a/img/b.jpg").unwrap();
+        assert_eq!(
+            small.as_str(),
+            "https://pbs.twimg.com/a/img/b?format=jpg&name=tiny"
+        );
+        assert!(small_poster("https://jf.x.com/images/media-preview/20").is_none());
     }
 
     #[test]

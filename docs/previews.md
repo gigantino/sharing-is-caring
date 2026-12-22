@@ -106,9 +106,11 @@ The keyless Google endpoint can rate-limit requests. If one translation fails, t
 
 ## How posts fit in Slack
 
-Slack’s compact preview can hide the description. For X, Instagram and Bluesky, the headline carries the post text and the source line shows the author and platform. If you request two translations, the first available one leads the card.
+Slack’s compact preview can hide the description. For X, Instagram and Bluesky, the headline carries the post text and the source line shows the author’s name, handle and platform. The headline gets one line, so the description repeats longer text in full. If you request two translations, the first available one leads the card.
 
 [Slack’s crawler](https://api.slack.com/robots) also gets a longer description with available counts, quoted text and translations. A selected photo or video takes priority over quoted media. Slack decides how much to show.
+
+For X videos, the counts start with the length, such as `3:44 video`. If X’s poster is almost black, as with a video that fades in, sharing.sh uses a frame from up to five seconds in. This needs [Media Transformations](cloudflare.md#video-thumbnails) on the domain.
 
 ## How posts fit in Discord
 

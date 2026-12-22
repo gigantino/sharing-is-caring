@@ -12,9 +12,7 @@ fn example() -> Entry {
         text: "Public caption".into(),
         media: vec![Media {
             image: "https://s.cdninstagram.com/photo.jpg".into(),
-            video: None,
-            dimensions: None,
-            alt: String::new(),
+            ..Media::default()
         }],
         ..Preview::default()
     }))

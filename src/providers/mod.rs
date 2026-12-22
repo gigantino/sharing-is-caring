@@ -67,12 +67,15 @@ pub struct QuotedPost {
 }
 
 impl Preview {
+    fn attachment_position(&self, index: usize) -> Option<usize> {
+        match &self.attachment_indices {
+            Some(indices) => indices.iter().position(|&i| i == index),
+            None => Some(index),
+        }
+    }
+
     pub(crate) fn attachment(&self, index: usize) -> Option<&Media> {
-        let position = match &self.attachment_indices {
-            Some(indices) => indices.iter().position(|&i| i == index)?,
-            None => index,
-        };
-        self.media.get(position)
+        self.media.get(self.attachment_position(index)?)
     }
 
     fn author(name: Option<&str>, username: &str) -> Self {
@@ -115,10 +118,15 @@ fn count(value: &Value) -> Option<u64> {
     value.as_u64().or_else(|| value.as_str()?.parse().ok())
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Media {
     pub image: String,
     pub video: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seconds: Option<u32>,
+    // Path to a later frame, for videos whose poster is nearly black.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub still: Option<String>,
     pub dimensions: Option<(u32, u32)>,
     pub alt: String,
 }
@@ -127,9 +135,7 @@ impl Media {
     fn new(image: &str, hosts: &[&str]) -> Option<Self> {
         Some(Self {
             image: cdn_url(image, hosts)?,
-            video: None,
-            dimensions: None,
-            alt: String::new(),
+            ..Self::default()
         })
     }
 }
