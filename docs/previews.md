@@ -110,7 +110,7 @@ Slack’s compact preview can hide the description. For X, Instagram and Bluesky
 
 [Slack’s crawler](https://api.slack.com/robots) also gets a longer description with available counts, quoted text and translations. A selected photo or video takes priority over quoted media. Slack decides how much to show.
 
-For X videos, the counts start with the length, such as `3:44 video`. If X’s poster is almost black, as with a video that fades in, sharing.sh uses a frame from up to five seconds in. This needs [Media Transformations](cloudflare.md#video-thumbnails) on the domain.
+For X videos, the counts start with the length, such as `3:44 video`. If X’s poster is almost black, as with a video that fades in, sharing.sh uses a frame from up to five seconds in. Videos over ten minutes keep their poster. This needs [Media Transformations](cloudflare.md#video-thumbnails) on the domain.
 
 ## How posts fit in Discord
 

@@ -600,13 +600,14 @@ fn mp4<'a>(variants: impl Iterator<Item = &'a Value>) -> Option<String> {
 
 // Slack's thumbnail is about 100 pixels high, so the smallest file has enough detail.
 // Cloudflare serves the frame once Media Transformations are on for the zone.
+// It rejects videos longer than ten minutes, so those keep their poster.
 fn still_path(info: &Value, seconds: Option<u32>) -> Option<String> {
     let url = array(&info["variants"])
         .filter(|v| v["content_type"] == "video/mp4")
         .min_by_key(|v| v["bitrate"].as_u64().unwrap_or(u64::MAX))?["url"]
         .as_str()?;
     let video = cdn_url(url.split('?').next()?, &["video.twimg.com"])?;
-    let time = (seconds? / 2).min(5);
+    let time = (seconds.filter(|&s| s <= 600)? / 2).min(5);
     Some(format!(
         "/cdn-cgi/media/mode=frame,time={time}s,format=jpg/{video}"
     ))
@@ -1066,6 +1067,8 @@ mod tests {
         );
         assert_eq!(still(4000, "a.mp4"), (Some(4), frame(2, "a.mp4")));
         assert_eq!(still(0, "a.mp4"), (None, None));
+        assert_eq!(still(600_000, "a.mp4"), (Some(600), frame(5, "a.mp4")));
+        assert_eq!(still(600_001, "a.mp4"), (Some(601), None));
         let small = small_poster("https://pbs.twimg.com/a/img/b.jpg").unwrap();
         assert_eq!(
             small.as_str(),
