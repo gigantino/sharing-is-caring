@@ -404,15 +404,19 @@ async fn share(
     let mut response = if let Some(crawler) = crawler
         && let Some(data) = app.lookup(&link.post).await
     {
-        let translations = app.translate(&link, &data).await;
-        Html(render::page(
-            &link,
-            &data,
-            app.origin.as_deref(),
-            crawler,
-            &translations,
-        ))
-        .into_response()
+        if let Some(video) = sharing_is_caring::direct_video(&link, &data, crawler) {
+            Redirect::temporary(video).into_response()
+        } else {
+            let translations = app.translate(&link, &data).await;
+            Html(render::page(
+                &link,
+                &data,
+                app.origin.as_deref(),
+                crawler,
+                &translations,
+            ))
+            .into_response()
+        }
     } else {
         Redirect::temporary(&link.into_destination(agent)).into_response()
     };

@@ -142,6 +142,30 @@ async fn media_route_only_serves_existing_items() {
 }
 
 #[tokio::test]
+async fn telegram_gets_the_instagram_video_file() {
+    let app = Arc::new(App::new(None));
+    let video = "https://s.cdninstagram.com/reel.mp4";
+    let mut post = Arc::into_inner(example().unwrap()).unwrap();
+    post.media.push(Media {
+        image: "https://s.cdninstagram.com/poster.jpg".into(),
+        video: Some(video.into()),
+        dimensions: None,
+        alt: String::new(),
+    });
+    app.cache
+        .insert(Post::Instagram("abc".into()), Some(Arc::new(post)))
+        .await;
+    let telegram = "TelegramBot (like TwitterBot)";
+    let response = get_path(&app, "/p/abc?i=2", telegram).await;
+    assert_eq!(response.status(), StatusCode::TEMPORARY_REDIRECT);
+    assert_eq!(response.headers()[header::LOCATION], video);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    for (path, agent) in [("/p/abc?i=1", telegram), ("/p/abc?i=2", "WhatsApp/2.0")] {
+        assert!(bot_page(&app, path, agent).await.contains("Public caption"));
+    }
+}
+
+#[tokio::test]
 async fn only_app_links_need_a_slot_to_shorten() {
     let app = Arc::new(App::new(None));
     let _slots = app.slots.try_acquire_many(32).unwrap();

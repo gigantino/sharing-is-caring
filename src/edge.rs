@@ -178,6 +178,9 @@ mod runtime {
             if let Some(crawler) = crawler
                 && let Some(data) = self.lookup(&link.post, origin, &ctx, client.as_ref()).await
             {
+                if let Some(video) = crate::direct_video(&link, &data, crawler) {
+                    return redirect(response, video);
+                }
                 let translations = translations(&link, &data, origin, &ctx).await;
                 let payload = render::page(&link, &data, Some(origin), crawler, &translations);
                 if preview {

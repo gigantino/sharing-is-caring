@@ -1552,6 +1552,9 @@ test('Discord keeps the literal Instagram handle on a Reel with no display name'
   assert.equal(section.components[0].content, '## [@la_vie_de_hayeon](' + url + ')\n-# Instagram')
   assert.equal(gallery.items[0].media.url, post.video_url)
   assert.equal(await (await request('/r/DgtCEc7xXdk')).text(), html)
+  const telegram = await request('/r/DgtCEc7xXdk', { headers: { 'User-Agent': 'TelegramBot (like TwitterBot)' } })
+  assert.equal(telegram.status, 307)
+  assert.equal(telegram.headers.get('Location'), post.video_url)
 })
 
 test('gallery items share the post cache and redirect to the validated CDN', async t => {
