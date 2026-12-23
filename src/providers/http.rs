@@ -426,6 +426,32 @@ pub(super) async fn redirect_location(
     }
 }
 
+pub(crate) async fn size(client: &Client, url: Url, ms: u32) -> Result<u64> {
+    let range = Some(("Range", "bytes=0-0".into()));
+    #[cfg(not(target_arch = "wasm32"))]
+    let (status, range) = {
+        let response = send(client, url, ms, range).await?;
+        let range = response
+            .headers()
+            .get("content-range")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
+        (response.status().as_u16(), range)
+    };
+    #[cfg(target_arch = "wasm32")]
+    let (status, range) = {
+        let response = send(client, &url, ms, range).await?;
+        (
+            response.status_code(),
+            response.headers().get("Content-Range").ok().flatten(),
+        )
+    };
+    range
+        .filter(|_| status == 206)
+        .and_then(|range| range.rsplit_once('/')?.1.parse().ok())
+        .ok_or("unknown size")
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 async fn send(
     client: &Client,

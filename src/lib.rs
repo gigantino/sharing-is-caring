@@ -44,6 +44,7 @@ pub enum Crawler {
     Preview,
     Discord,
     Slack,
+    Telegram,
     OpenGraph,
 }
 
@@ -68,7 +69,11 @@ impl Crawler {
                     continue;
                 }
                 b's' => starts("signalbot") || starts("skypeuripreview"),
-                b't' => starts("telegrambot") || starts("twitterbot") || starts("teamsbot"),
+                b't' if starts("telegrambot") => {
+                    crawler = crawler.or(Some(Self::Telegram));
+                    continue;
+                }
+                b't' => starts("twitterbot") || starts("teamsbot"),
                 b'l' => starts("linkedinbot"),
                 b'r' => starts("redditbot"),
                 b'w' => starts("whatsapp"),
@@ -118,6 +123,30 @@ pub fn preview_ttl(post: &link::Post, preview: Option<&providers::Preview>) -> u
     300
 }
 
+const TELEGRAM_VIDEO_LIMIT: u64 = 15 * 1024 * 1024;
+
+pub async fn telegram_video<'a>(
+    client: &providers::http::Client,
+    link: &link::Link,
+    preview: &'a providers::Preview,
+    crawler: Crawler,
+) -> Option<&'a str> {
+    if crawler != Crawler::Telegram
+        || !matches!(link.post, link::Post::Instagram(_))
+        || !link.languages.is_empty()
+    {
+        return None;
+    }
+    let video = preview
+        .attachment(link.media_index.unwrap_or(0))?
+        .video
+        .as_deref()?;
+    let size = providers::http::size(client, video.parse().ok()?, 2000)
+        .await
+        .ok()?;
+    (size <= TELEGRAM_VIDEO_LIMIT).then_some(video)
+}
+
 pub struct MediaRequest {
     pub post: link::Post,
     index: usize,
@@ -152,10 +181,11 @@ impl MediaRequest {
 
 #[test]
 fn crawler_matching_ignores_ascii_case_and_keeps_client_priority() {
-    use Crawler::{Discord, OpenGraph, Slack};
+    use Crawler::{Discord, OpenGraph, Slack, Telegram};
     let detect = Crawler::from_user_agent;
     assert!(detect("Å TwitterBot / SlackBot / DiscordBot") == Some(Discord));
     assert!(detect("SLACKBOT WhatsApp") == Some(Slack));
+    assert!(detect("TelegramBot (like TwitterBot)") == Some(Telegram));
     assert!(detect("client/1.0 bLuEsKy CaRdYb") == Some(OpenGraph));
     assert!(detect("Mozilla/5.0 (Android) Slack/26.1").is_none());
 }

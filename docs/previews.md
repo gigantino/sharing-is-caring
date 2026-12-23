@@ -118,6 +118,10 @@ On X, Instagram and Bluesky, Discord shows public counts below the post as text.
 
 [Discord hides the description on video players](https://docs.discord.com/developers/link-previews/overview#preview-layouts), so the YouTube title includes available views and likes. A long title may end in an ellipsis to fit Discord's 70-byte limit. With two languages, the titles get priority and counts use any space left over. Other chat apps get counts in the description.
 
+## Instagram videos in Telegram
+
+Telegram often fails to play Instagram videos from a preview page, so its crawler is redirected to the video file. The video plays in the chat without the caption or counts. Photos, links with language codes and videos over 15 MB keep the usual card. So does any video whose size can't be checked.
+
 ## Where the data comes from
 
 - **X** supplies the post, quoted text, media links and available counts through its [embedded post widget](https://docs.x.com/x-for-websites/embedded-posts/overview). On a cache miss, sharing.sh loads the widget with the post ID. X may provide only an excerpt of a long post or quote. If the widget stalls or fails, sharing.sh can recover the caption, one quote and media from [X’s oEmbed response](https://docs.x.com/x-for-websites/oembed-api) and its public video player. Counts may be missing. The public X page can still supply text or video if those requests fail or return only part of the post. [Standalone servers](self-hosting.md#settings) also read from X directly.
