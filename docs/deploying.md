@@ -8,7 +8,9 @@ To host your own copy, use [Wrangler](cloudflare.md) or the [standalone server](
 
 The build job runs without credentials, also for pull requests from forks. The deploy job takes the finished files and runs [scripts/deploy.sh](../scripts/deploy.sh). Only that step sees the Cloudflare token, which lives in the GitHub environment `production` and is limited to `main`.
 
-The check covers redirects, previews and the private X Worker. One preview site being down does not undo a release. An undo restores code, public files, bindings and limits. It leaves the domain and log settings alone.
+The script uploads a new version of the Worker and moves all traffic to it. It never changes the domain, `workers_dev` or `preview_urls`, so the token needs no access to the zone. To change one of those, edit [wrangler.toml](../wrangler.toml) and run `npm run deploy` by hand. For a new domain, also change the host in [scripts/verify.py](../scripts/verify.py), or the next deploy will be undone.
+
+The check covers redirects, previews and the private X Worker. One preview site being down does not undo a release. An undo restores code, public files, bindings and limits, but not log settings.
 
 Re-running an old workflow run deploys that old commit. If a run is cancelled during a deploy, check the site by hand.
 

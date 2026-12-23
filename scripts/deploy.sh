@@ -35,7 +35,10 @@ trap restore EXIT
 trap 'exit 130' INT TERM
 
 echo "$commit" > assets/version.txt
-wrangler deploy --message "$commit"
+output=$(mktemp)
+WRANGLER_OUTPUT_FILE_PATH=$output wrangler versions upload --message "$commit"
+version=$(jq -er 'select(.type == "version-upload").version_id' "$output")
+wrangler versions deploy "$version@100%" --yes --message "$commit"
 
 for attempt in 1 2 3; do
   if python3 scripts/verify.py --commit "$commit"; then
