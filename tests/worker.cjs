@@ -1552,9 +1552,41 @@ test('Discord keeps the literal Instagram handle on a Reel with no display name'
   assert.equal(section.components[0].content, '## [@la_vie_de_hayeon](' + url + ')\n-# Instagram')
   assert.equal(gallery.items[0].media.url, post.video_url)
   assert.equal(await (await request('/r/DgtCEc7xXdk')).text(), html)
-  const telegram = await request('/r/DgtCEc7xXdk', { headers: { 'User-Agent': 'TelegramBot (like TwitterBot)' } })
-  assert.equal(telegram.status, 307)
-  assert.equal(telegram.headers.get('Location'), post.video_url)
+})
+
+test('Telegram gets the Instagram video file unless it is too large to play', async t => {
+  const ranges = []
+  const request = worker(t, (url, headers) => {
+    if (url.hostname === 's.cdninstagram.com') {
+      ranges.push(headers.get('Range'))
+      const size = url.pathname.slice(1, -4)
+      return size === 'expired' ? new Response(null, { status: 403 }) : new Response('x', {
+        status: 206, headers: { 'Content-Range': 'bytes 0-0/' + size }
+      })
+    }
+    const size = url.pathname.split('/')[2].slice(1)
+    const contextJSON = JSON.stringify({ gql_data: { shortcode_media: {
+      shortcode: 'v' + size, owner: { username: 'test' },
+      edge_media_to_caption: { edges: [{ node: { text: 'A caption' } }] },
+      display_url: 'https://s.cdninstagram.com/poster.jpg',
+      video_url: 'https://s.cdninstagram.com/' + size + '.mp4'
+    } } })
+    return Response.json({ contextJSON })
+  })
+  const telegram = { headers: { 'User-Agent': 'TelegramBot (like TwitterBot)' } }
+  const small = await request('/r/v15728640', telegram)
+  assert.equal(small.status, 307)
+  assert.equal(small.headers.get('Location'), 'https://s.cdninstagram.com/15728640.mp4')
+  assert.equal(small.headers.get('Cache-Control'), 'no-store')
+  for (const code of ['v15728641', 'vexpired']) {
+    const card = await request('/r/' + code, telegram)
+    assert.equal(card.status, 200)
+    assert.match(await card.text(), /og:description" content="A caption"/)
+  }
+  assert.deepEqual(ranges, ['bytes=0-0', 'bytes=0-0', 'bytes=0-0'])
+  assert.equal((await request('/r/v15728640', { headers: { 'User-Agent': 'WhatsApp/2.0' } })).status, 200)
+  assert.equal((await request('/sv/r/v15728640', telegram)).status, 200)
+  assert.equal(ranges.length, 3)
 })
 
 test('gallery items share the post cache and redirect to the validated CDN', async t => {

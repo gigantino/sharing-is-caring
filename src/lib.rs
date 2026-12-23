@@ -123,7 +123,10 @@ pub fn preview_ttl(post: &link::Post, preview: Option<&providers::Preview>) -> u
     300
 }
 
-pub fn direct_video<'a>(
+const TELEGRAM_VIDEO_LIMIT: u64 = 15 * 1024 * 1024;
+
+pub async fn telegram_video<'a>(
+    client: &providers::http::Client,
     link: &link::Link,
     preview: &'a providers::Preview,
     crawler: Crawler,
@@ -134,10 +137,14 @@ pub fn direct_video<'a>(
     {
         return None;
     }
-    preview
+    let video = preview
         .attachment(link.media_index.unwrap_or(0))?
         .video
-        .as_deref()
+        .as_deref()?;
+    let size = providers::http::size(client, video.parse().ok()?, 2000)
+        .await
+        .ok()?;
+    (size <= TELEGRAM_VIDEO_LIMIT).then_some(video)
 }
 
 pub struct MediaRequest {

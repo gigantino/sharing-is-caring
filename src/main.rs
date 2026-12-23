@@ -143,6 +143,16 @@ impl App {
             .await
     }
 
+    async fn telegram_video<'a>(
+        &self,
+        link: &Link,
+        preview: &'a Preview,
+        crawler: Crawler,
+    ) -> Option<&'a str> {
+        let _slot = self.slots.try_acquire().ok()?;
+        sharing_is_caring::telegram_video(&self.client, link, preview, crawler).await
+    }
+
     async fn lookup(&self, post: &Post) -> Entry {
         self.cache
             .get_with(post.clone(), async {
@@ -404,7 +414,7 @@ async fn share(
     let mut response = if let Some(crawler) = crawler
         && let Some(data) = app.lookup(&link.post).await
     {
-        if let Some(video) = sharing_is_caring::direct_video(&link, &data, crawler) {
+        if let Some(video) = app.telegram_video(&link, &data, crawler).await {
             Redirect::temporary(video).into_response()
         } else {
             let translations = app.translate(&link, &data).await;

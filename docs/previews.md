@@ -120,7 +120,7 @@ On X, Instagram and Bluesky, Discord shows public counts below the post as text.
 
 ## Instagram videos in Telegram
 
-Telegram often fails to play Instagram videos from a preview page, so its crawler is redirected to the video file. The video plays in the chat without the caption or counts. Photos keep the usual card, and so do links with language codes.
+Telegram often fails to play Instagram videos from a preview page, so its crawler is redirected to the video file. The video plays in the chat without the caption or counts. Photos, links with language codes and videos over 15 MB keep the usual card. So does any video whose size can't be checked.
 
 ## Where the data comes from
 

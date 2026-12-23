@@ -142,25 +142,55 @@ async fn media_route_only_serves_existing_items() {
 }
 
 #[tokio::test]
-async fn telegram_gets_the_instagram_video_file() {
-    let app = Arc::new(App::new(None));
-    let video = "https://s.cdninstagram.com/reel.mp4";
+async fn telegram_gets_instagram_videos_it_can_play() {
+    let cdn = Router::new().route(
+        "/{size}",
+        get(async |Path(size): Path<String>, headers: HeaderMap| {
+            assert_eq!(headers[header::RANGE], "bytes=0-0");
+            match size.parse::<u64>() {
+                Ok(size) => (
+                    StatusCode::PARTIAL_CONTENT,
+                    [(header::CONTENT_RANGE, format!("bytes 0-0/{size}"))],
+                )
+                    .into_response(),
+                Err(_) => StatusCode::FORBIDDEN.into_response(),
+            }
+        }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async { axum::serve(listener, cdn).await.unwrap() });
+
+    let mut app = App::new(None);
+    app.client = Client::new();
+    let app = Arc::new(app);
     let mut post = Arc::into_inner(example().unwrap()).unwrap();
-    post.media.push(Media {
-        image: "https://s.cdninstagram.com/poster.jpg".into(),
-        video: Some(video.into()),
-        dimensions: None,
-        alt: String::new(),
-    });
+    for size in ["15728640", "15728641", "expired"] {
+        post.media.push(Media {
+            image: "https://s.cdninstagram.com/poster.jpg".into(),
+            video: Some(format!("{base}/{size}")),
+            dimensions: None,
+            alt: String::new(),
+        });
+    }
     app.cache
         .insert(Post::Instagram("abc".into()), Some(Arc::new(post)))
         .await;
+
     let telegram = "TelegramBot (like TwitterBot)";
     let response = get_path(&app, "/p/abc?i=2", telegram).await;
     assert_eq!(response.status(), StatusCode::TEMPORARY_REDIRECT);
-    assert_eq!(response.headers()[header::LOCATION], video);
+    assert_eq!(
+        response.headers()[header::LOCATION],
+        format!("{base}/15728640")
+    );
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
-    for (path, agent) in [("/p/abc?i=1", telegram), ("/p/abc?i=2", "WhatsApp/2.0")] {
+    for (path, agent) in [
+        ("/p/abc?i=1", telegram),
+        ("/p/abc?i=3", telegram),
+        ("/p/abc?i=4", telegram),
+        ("/p/abc?i=2", "WhatsApp/2.0"),
+    ] {
         assert!(bot_page(&app, path, agent).await.contains("Public caption"));
     }
 }
