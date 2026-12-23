@@ -4,6 +4,8 @@ import argparse
 import http.client
 import os
 import re
+import time
+from pathlib import Path
 from urllib.parse import urlsplit
 
 
@@ -11,21 +13,23 @@ def verify():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--local", action="store_true", help="use the loopback Worker from Wrangler dev")
     parser.add_argument("--previews", action="store_true", help="check GitHub, Hugging Face, X and YouTube previews")
+    parser.add_argument("--commit", help="wait until the site serves this commit")
     options = parser.parse_args()
     if options.local:
-        url = urlsplit(os.environ["SPELTER_URL"])
+        url = urlsplit(os.environ["SITE_URL"])
         if url.scheme != "http" or url.hostname != "127.0.0.1" or not url.port:
             raise SystemExit("Expected a loopback Worker URL from Wrangler")
         client = http.client.HTTPConnection(url.hostname, url.port, timeout=20)
     else:
         client = http.client.HTTPSConnection("sharing.sh", timeout=20)
 
-    def check(path, status, *, body=None, agent="Spelter", expected=None, location=None, mime=None):
+    def check(path, status, *, body=None, agent="Sharing", expected=None, location=None, mime=None):
         client.request("POST" if body else "GET", path, body, {"User-Agent": agent})
         response = client.getresponse()
         data = response.read()
-        if response.status != status:
-            raise SystemExit(f"{path} returned {response.status}, expected {status}")
+        statuses = status if isinstance(status, tuple) else (status,)
+        if response.status not in statuses:
+            raise SystemExit(f"{path} returned {response.status}, expected {' or '.join(map(str, statuses))}")
         if expected is not None and data != expected:
             raise SystemExit(f"{path} returned different bytes")
         if location and response.getheader("Location") != location:
@@ -37,6 +41,17 @@ def verify():
             raise SystemExit(f"{path} returned the wrong content type")
         return data
 
+    if options.commit:
+        deadline = time.monotonic() + 30
+        while True:
+            client.request("GET", "/version.txt", headers={"User-Agent": "Sharing"})
+            response = client.getresponse()
+            served = response.read().decode("utf-8", "replace").strip()
+            if response.status == 200 and served == options.commit:
+                break
+            if time.monotonic() > deadline:
+                raise SystemExit(f"The site does not serve {options.commit}")
+            time.sleep(2)
     home = check("/", 200, mime="text/html")
     check("/healthz", 200, expected=b"ok\n")
     check("/x.com/jack/status/20?ref=discard", 307, location="https://x.com/jack/status/20")
@@ -63,6 +78,14 @@ def verify():
     check("/link", 405)
     check("/badlink", 404)
     print("Verified the homepage, health, redirects, shortening and error responses.")
+    if not options.local:
+        links = ("/gh/notes-supply/sharing-is-caring", model, "/jNQXAC9IVRw")
+        if not any([check(path, (200, 307), agent="Discordbot/2.0") for path in links]):
+            raise SystemExit("None of the GitHub, Hugging Face and YouTube links has a preview")
+        print("Verified that previews work.")
+        if (Path(__file__).parents[1] / "widget/wrangler.toml").exists():
+            check("/media/x/ext_tw_video/1/0000000000000000.mp4", (429, 502))
+            print("Verified that the second Worker responds.")
     if options.previews:
         page = check("/x/jack/20", 200, agent="Discordbot/2.0", mime="text/html")
         if b"discord:component-embed" not in page:

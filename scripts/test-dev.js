@@ -9,7 +9,7 @@ const site = await startWorker({
 try {
   const url = await site.url
   const { stdout } = await promisify(execFile)('python3', ['scripts/verify.py', '--local'], {
-    env: { ...process.env, SPELTER_URL: url.origin }
+    env: { ...process.env, SITE_URL: url.origin }
   })
   process.stdout.write(stdout)
 } finally {

@@ -75,6 +75,6 @@ Use `link.can_select_lines()` to show a line selector and `link.lines` to read t
 
 Run `docker compose up --build` or `cargo run --release --locked`, then open `http://127.0.0.1:8080`.
 
-You can [run the Rust server behind a reverse proxy](docs/self-hosting.md) or [deploy a Cloudflare Worker](docs/cloudflare.md). Maintainers deploy sharing.sh with [Spelter](docs/spelter.md).
+You can [run the Rust server behind a reverse proxy](docs/self-hosting.md) or [deploy a Cloudflare Worker](docs/cloudflare.md). Pushing to `main` [deploys sharing.sh](docs/deploying.md).
 
 [MIT license](LICENSE)

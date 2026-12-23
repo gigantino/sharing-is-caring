@@ -1,5 +1,6 @@
 name = "sharing-is-caring"
 main = "build/index.js"
+no_bundle = true
 compatibility_date = "2026-10-01"
 workers_dev = false
 preview_urls = false
@@ -8,13 +9,12 @@ routes = [{ pattern = "sharing.sh", custom_domain = true }]
 [assets]
 directory = "./assets"
 
-[build]
-command = "npm run build"
-watch_dir = ["src", "links/src", "spelter.rs"]
-
 [limits]
 cpu_ms = 20
 subrequests = 11
+
+[observability]
+enabled = false
 
 [[services]]
 binding = "X_WIDGET"

@@ -1,6 +1,6 @@
 # Cloudflare Workers
 
-Use Wrangler to deploy your own copy on Cloudflare. For the production site at [sharing.sh](https://sharing.sh/), see [how we deploy with Spelter](spelter.md).
+Use Wrangler to deploy your own copy on Cloudflare. For the production site at [sharing.sh](https://sharing.sh/), see [how it deploys](deploying.md).
 
 ## Build and test
 
