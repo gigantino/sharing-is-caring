@@ -1,0 +1,109 @@
+namespace words
+
+pub fn skip(text: str, from: u64, fits: std.text.Char -> bool) -> u64 {
+    let at = from
+    while at < text.len() {
+        let next = text.decode_char(at)
+        if !fits(next.c) { break }
+        at += next.len
+    }
+    at
+}
+
+pub fn trimmed(raw: view str) -> str { "${trimmed_view(raw)}" }
+
+pub fn trimmed_view(raw: view str) -> view str { trimmed_end(raw[skip(raw, 0, std.text.is_whitespace)..]) }
+
+pub fn trimmed_end(raw: view str) -> view str {
+    let to = raw.len()
+    while to > 0 && is_blank(raw, raw.char_start_before(to)) { to = raw.char_start_before(to) }
+    raw[..to]
+}
+
+pub fn without_end(raw: view str, mark: str) -> view str {
+    let to = raw.len()
+    while mark != "" && raw[..to].ends_with(mark) { to -= mark.len() }
+    raw[..to]
+}
+
+pub fn unfinished(raw: view str) -> view str { without_end(without_end(without_end(raw, "…"), "."), " ·") }
+
+pub fn split(text: str) -> Vec<str> {
+    let found: Vec<str> = []
+    let from = skip(text, 0, std.text.is_whitespace)
+    while from < text.len() {
+        let to = skip(text, from, { c => !std.text.is_whitespace(c) })
+        found.push("${text[from..to]}")
+        from = skip(text, to, std.text.is_whitespace)
+    }
+    found
+}
+
+pub fn excerpt(raw: str, bytes: u64, lines: u64 = std.u64.MAX) -> str {
+    let text = trimmed_view(raw)
+    let end = line_end(text, lines)
+    if end == text.len() && end <= bytes { return "$text" }
+    let kept = trimmed_end(text[..end])
+    if kept.len() + "…".len() > bytes { kept = whole_words(kept, bytes.saturating_sub("…".len())) }
+    "${unfinished(kept)}…"
+}
+
+pub fn whole_folders(tail: str) -> str {
+    let at = tail.find("/") ?? return "…$tail"
+    if at + 1 == tail.len() { "…$tail" } else { "…${tail[at..]}" }
+}
+
+pub fn joined(parts: [str], gap: str) -> str { std.text.join([part.clone() for part in parts if part != ""], gap) }
+
+pub fn dotted(parts: [str]) -> str { joined(parts, " · ") }
+
+pub fn first(parts: [str]) -> str {
+    for part in parts { if part != "" { return part.clone() } }
+    ""
+}
+
+pub fn on_one_line(text: str) -> str { std.text.join(split(text), " ") }
+
+pub fn capitalized(text: str) -> str {
+    if text == "" { return "" }
+    let start = text.next_grapheme(0)
+    "${text[..start].upper()}${text[start..]}"
+}
+
+pub fn cut(text: view str, mark: str) -> (str, str) from {} {
+    let pair = text.split_once(mark) ?? return ("$text", "")
+    (pair.before, pair.after)
+}
+
+pub fn after(text: str, mark: str) -> Option<view str> {
+    .Some(text[(text.find(mark) ?? return .None) + mark.len()..])
+}
+
+pub fn after_last(text: str, mark: str) -> str { (text.rsplit_once(mark) ?? return text.clone()).after }
+
+priv fn is_blank(text: view str, at: u64) -> bool { std.text.is_whitespace(text.decode_char(at).c) }
+
+priv fn line_end(text: str, lines: u64) -> u64 {
+    let from: u64 = 0
+    for i in 0..lines {
+        let end = text.find_from("\n", from) ?? return text.len()
+        if i + 1 == lines { return end }
+        from = end + 1
+    }
+    text.len()
+}
+
+priv fn whole_words(text: view str, bytes: u64) -> view str {
+    let end: u64 = 0
+    let space: u64 = 0
+    loop {
+        let next = text.next_grapheme(end)
+        if next > bytes { break }
+        if is_blank(text, end) { space = end }
+        end = next
+    }
+    let last = trimmed_view(text[space..end])
+    let is_url = last.starts_with("https://") || last.starts_with("http://")
+    let is_word_cut = !is_blank(text, end) && space > 0 && (space >= bytes / 2 || is_url)
+    trimmed_end(text[..if is_word_cut { space } else { end }])
+}

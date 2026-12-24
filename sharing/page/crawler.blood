@@ -1,0 +1,36 @@
+namespace page
+
+@derive(Copy, Eq, Show)
+pub enum Crawler {
+    Preview
+    Discord
+    Slack
+    Telegram
+    OpenGraph
+}
+
+priv const AGENTS: [(str, Crawler); 15] = [
+    ("discordbot", .Discord),
+    ("slackbot", .Slack),
+    ("telegrambot", .Telegram),
+    ("signalbot", .OpenGraph),
+    ("skypeuripreview", .OpenGraph),
+    ("twitterbot", .OpenGraph),
+    ("teamsbot", .OpenGraph),
+    ("linkedinbot", .OpenGraph),
+    ("redditbot", .OpenGraph),
+    ("whatsapp", .OpenGraph),
+    ("facebookexternalhit", .OpenGraph),
+    ("matrix.org", .OpenGraph),
+    ("mattermost", .OpenGraph),
+    ("embedly", .OpenGraph),
+    ("bluesky cardyb", .OpenGraph),
+]
+
+pub fn Crawler.is_discord(c: Crawler) -> bool { c is .Discord | .Preview }
+
+pub fn Crawler.from_agent(raw: str) -> Option<Crawler> {
+    let agent = std.text.ascii_lower_str(raw)
+    for (name, crawler) in AGENTS { if agent.contains(name) { return .Some(crawler) } }
+    .None
+}

@@ -1,0 +1,6 @@
+Package {
+    name: "links"
+    caps: []
+    test_caps: [.Env, .Fs]
+    deps: [Dep { name: "words" }]
+}

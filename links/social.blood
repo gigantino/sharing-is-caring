@@ -1,0 +1,159 @@
+namespace links
+
+priv fn x(user: view str, id: view str, media: view str) -> Link fails { NotFound } {
+    require(handle(user, 15, "_"))?
+    ordinal(id, std.u64.MAX)?
+    let post = Post.X("$id")
+    if media.is_empty() {
+        return Link {
+            post
+            original: "https://x.com/$user/status/$id"
+            share_path: if user == "i" {
+                "/x/$id"
+            } else if is_route(user) {
+                "/x.com/$user/status/$id"
+            } else {
+                "/x/$user/$id"
+            }
+        }
+    }
+    let (kind, position) = cut(media, '/')
+    require(kind is "photo" | "video")?
+    let n = ordinal(position, 4)?
+    let account: view str = if user == "i" { "i/web" } else { user }
+    Link {
+        post
+        original: "https://x.com/$account/status/$id/$kind/$n"
+        share_path: "/x/$user/$id/${kind[..1]}$n"
+        media_index: .Some(n - 1)
+    }
+}
+
+priv fn x_path(url: Url) -> Link fails { NotFound } {
+    let (user, post): (view str, Url) = match (url.at(0), url.at(1), url.at(2)) {
+        (user, "status" | "statuses", _) if url.len() > 2 && handle(user, 15, "_") => (user, url.skip(2)),
+        ("i", "web", "status") => ("i", url.skip(3)),
+        ("status", _, _) => ("i", url.skip(1)),
+        _ => fail NotFound {},
+    }
+    x(user, post.at(0), post.skip(1).path)?
+}
+
+priv fn instagram(kind: view str, code: view str, params: view str) -> Link fails { NotFound } {
+    let (long, short) = match kind {
+        "reel" | "reels" => ("reel", "r"),
+        "p" => ("p", "p"),
+        "tv" => ("tv", "tv"),
+        _ => fail NotFound {},
+    }
+    require(handle(code, 32, "_-"))?
+    let link = Link {
+        post: .Instagram("$code")
+        original: "https://www.instagram.com/$long/$code/"
+        share_path: "/$short/$code"
+    }
+    if (try ordinal(query(params, "img_index") ?? query(params, "i") ?? "", 20)) is .Ok(n) {
+        link.media_index = .Some(n - 1)
+        append(mut link, "?img_index=$n", "i=$n")
+    }
+    link
+}
+
+priv fn instagram_path(url: Url) -> Link fails { NotFound } {
+    match url.len() {
+        2 => instagram(url.at(0), url.at(1), url.params)?,
+        3 if handle(url.at(0), 30, "._") => instagram(url.at(1), url.at(2), url.params)?,
+        _ => fail NotFound {},
+    }
+}
+
+priv fn tiktok(user: view str, page: view str, id: view str) -> Link fails { NotFound } {
+    require(user.is_empty() || handle(user, 24, "._"))?
+    ordinal(id, std.u64.MAX)?
+    let kind: view str = if user.is_empty() { "video" } else { page }
+    Link {
+        post: .TikTok("$id")
+        original: "https://www.tiktok.com/@$user/$kind/$id"
+        share_path: if user.is_empty() { "/tt/$id" }
+            else if is_route(user) { "/tiktok.com/@$user/$kind/$id" }
+            else if kind == "photo" { "/tt/$user/photo/$id" }
+            else { "/tt/$user/$id" }
+    }
+}
+
+priv fn tiktok_path(url: Url) -> Link fails { NotFound } {
+    match (url.len(), url.at(0), url.at(1)) {
+        (2, "v", page) => tiktok("", "video", page.strip_suffix(".html")?)?,
+        (3, "share", "video") => tiktok("", "video", url.at(2))?,
+        (3, user, "video" | "photo") => tiktok(user.strip_prefix("@")?, url.at(1), url.at(2))?,
+        _ => fail NotFound {},
+    }
+}
+
+priv fn video_id(id: view str) -> bool {
+    id.len() == 11 && handle(id, 11, "-_")
+}
+
+priv fn youtube(id: view str, url: Url) -> Link fails { NotFound } {
+    require(video_id(id))?
+    let link = Link {
+        post: .YouTube("$id")
+        original: "https://www.youtube.com/watch?v=$id"
+        share_path: "/$id"
+    }
+    let start = query(url.params, "t") ?? query(url.params, "start") ?? url.fragment.strip_prefix("#t=") ?? ""
+    if (try moment(start)) is .Ok(seconds) {
+        link.start_seconds = .Some(seconds)
+        append(mut link, "&t=${seconds}s", "t=$seconds")
+    }
+    if (try query(url.params, "list")) is .Ok(list) && handle(list, 128, "_-") {
+        append(mut link, "&list=$list", "list=$list")
+        let index = query(url.params, "index") ?? ""
+        if (try number(index, 100_000)) is .Ok(n) { append(mut link, "&index=$n", "index=$n") }
+    }
+    if (try query(url.params, "lc")) is .Ok(comment) && handle(comment, 128, "._-") {
+        append(mut link, "&lc=$comment", "lc=$comment")
+    }
+    link
+}
+
+priv fn youtube_path(url: Url) -> Link fails { NotFound } {
+    match (url.len(), url.at(0)) {
+        (1, "watch") => youtube(query(url.params, "v")?, url)?,
+        (2, "shorts" | "live" | "embed") => youtube(url.at(1), url)?,
+        _ => fail NotFound {},
+    }
+}
+
+priv fn bluesky(name: view str, key: view str) -> Link fails { NotFound } {
+    let actor = lower(name)
+    require(handle(key, 32, "_-"))?
+    let is_did = actor.starts_with("did:plc:") && handle(actor[8..], 24, "")
+    require(is_did || actor.contains(".") && handle(actor, 253, ".-"))?
+    Link {
+        original: "https://bsky.app/profile/$actor/post/$key"
+        share_path: "/b/$actor/$key"
+        post: .Bluesky { actor, key: "$key" }
+    }
+}
+
+priv fn reddit(id: view str, comment: view str) -> Link fails { NotFound } {
+    require(handle(id, 16, "") && (comment.is_empty() || handle(comment, 16, "")))?
+    let path = lower(id)
+    if !comment.is_empty() { path.push("/comment/${lower(comment)}") }
+    Link {
+        original: "https://www.reddit.com/comments/$path"
+        share_path: "/rd/$path"
+        post: .Reddit(path)
+    }
+}
+
+priv fn is_reddit(host: view str) -> bool {
+    host is "reddit.com" | "old.reddit.com" | "np.reddit.com" | "m.reddit.com"
+}
+
+priv fn reddit_path(url: Url) -> Link fails { NotFound } {
+    let path = if url.at(0) == "r" && handle(url.at(1), 24, "_") { url.skip(2) } else { url }
+    require(path.at(0) == "comments" && path.len() <= 4)?
+    reddit(path.at(1), path.at(3))?
+}

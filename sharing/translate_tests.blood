@@ -1,0 +1,40 @@
+namespace translate
+
+priv layer web.Upstream.Google: web.Upstream {
+    fn send_all(gets: [web.Get]) -> Vec<Result<web.Reply, web.Refused>> { [answer(get.url) for get in gets] }
+}
+
+priv fn answer(url: str) -> Result<web.Reply, web.Refused> {
+    if url.contains("&tl=de&") { return .Err(.Timeout) }
+    let text = if url.contains("&tl=sv&") { r#"["[1] och ","x"],["[0]","y"]"# } else { r#"["lost"]"# }
+    .Ok(web.Reply { body: std.bytes.of_str("[[$text],null,\"en\"]") })
+}
+
+priv layer web.Cache.Forgetful: web.Cache {
+    fn get(_name: str, _key: str) -> Option<web.Saved> { .None }
+    fn put(_name: str, _key: str, _value: [u8], _ttl_s: u64) {}
+}
+
+priv fn translated(path: str, story: content.Story) -> Vec<Option<str>> fails { NotFound } {
+    let link = links.Link.parse(path)?
+    provide { web.Upstream.Google, web.Cache.Forgetful } { fetch(link, content.Preview { story: story.clone() }) }
+}
+
+test "links, names and tags come back unchanged, or the translation is dropped" {
+    let request = masked("Visit https://example.org/a_b?t=5&b=7 with @ana #hello [1]")
+    assert request.text == "Visit [0] with [1] [2] [3]1]"
+    assert restore(request, "[1] visita [0] [2] [3]1]") == .Some("@ana visita https://example.org/a_b?t=5&b=7 #hello [1]")
+    for text in ["none", "[0][1][2][2][3]", "[0][1][2][8]", "[0][1][2]["] { assert restore(request, text) is .None }
+}
+
+test "each language is asked for once and may fail alone" {
+    let post = content.Story { title: "Sam", text: "@ana and https://a.bc" }
+    assert translated("/sv,de/p/code", post)? == [.Some("https://a.bc och @ana"), .None]
+    assert translated("/en,fr/p/code", post)? == [.Some("@ana and https://a.bc"), .None]
+    post.language = .Some("sv")
+    assert translated("/sv/p/code", post)?.is_empty()
+    assert translated("/sv,de/p/code", post)?.len() == 1
+    post.text = "@ana 🎉"
+    assert translated("/de/p/code", post)?.is_empty()
+    assert translated("/p/code", post)?.is_empty()
+}

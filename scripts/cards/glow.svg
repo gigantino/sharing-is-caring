@@ -1,0 +1,11 @@
+<svg viewBox="0 0 100 100" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="glow" x1="1" x2=".5" y2=".5" gradientUnits="objectBoundingBox">
+      <stop stop-color="#e0e0e0" stop-opacity=".25"/>
+      <stop offset=".3" stop-color="#e0e0e0" stop-opacity=".12"/>
+      <stop offset=".6" stop-color="#e0e0e0" stop-opacity=".04"/>
+      <stop offset="1" stop-color="#e0e0e0" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="100" height="100" fill="url(#glow)"/>
+</svg>

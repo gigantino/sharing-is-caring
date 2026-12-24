@@ -1,0 +1,123 @@
+namespace links
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Hub {
+    Model
+    Dataset
+    Space
+    Profile
+    Paper
+    Collection
+    Blog
+    Post
+}
+
+pub fn Hub.prefix(hub: Hub) -> str {
+    match hub {
+        .Model | .Profile => "",
+        .Dataset => "datasets/",
+        .Space => "spaces/",
+        .Paper => "papers/",
+        .Collection => "collections/",
+        .Blog => "blog/",
+        .Post => "posts/",
+    }
+}
+
+pub fn Hub.repository(hub: Hub) -> bool {
+    hub is .Model | .Dataset | .Space
+}
+
+priv fn hub_name(name: view str) -> bool {
+    handle(name, 96, "-_.") && !name.starts_with("-") && !name.starts_with(".") && !name.ends_with("-")
+        && !name.ends_with(".") && !name.contains("..") && !name.contains("--")
+}
+
+priv fn paper(id: view str) -> bool {
+    let (month, serial) = cut(id, '.')
+    month.len() == 4 && digits(month) && (serial.len() is 4 | 5) && digits(serial)
+}
+
+priv fn hub(url: Url) -> Link fails { NotFound } {
+    let kind = match url.at(0) {
+        "datasets" => Hub.Dataset,
+        "spaces" => Hub.Space,
+        "papers" => Hub.Paper,
+        "collections" => Hub.Collection,
+        "blog" => Hub.Blog,
+        "posts" => Hub.Post,
+        "api" | "oauth" | "login" | "logout" | "join" | "settings" | "new" | "notifications" => fail NotFound {},
+        "organizations" | "orgs" | "users" | "search" | "docs" | "models" | "pricing" => fail NotFound {},
+        "chat" | "inference" | "assets" | "tasks" => fail NotFound {},
+        _ => if url.len() == 1 { Hub.Profile } else { Hub.Model },
+    }
+    let page = if kind is .Model | .Profile { url } else { url.skip(1) }
+    let (first, second) = (page.at(0), page.at(1))
+    let single = kind is .Profile | .Paper || kind is .Dataset | .Blog && page.len() == 1
+    let tail = page.skip(if single { 1 } else { 2 })
+    require(match kind {
+        .Paper => paper(first),
+        .Post => hub_name(first) && (try number(second, std.u64.MAX)).is_ok(),
+        _ => hub_name(first) && (single || hub_name(second)),
+    })?
+    require(kind.repository() || tail.path.is_empty())?
+    let key = page.take(if single { 1 } else { 2 })
+    let place = hub_place(kind, tail)?
+    let route = "${kind.prefix()}$key${place.route}"
+    let link = Link {
+        post: .HuggingFace(kind, "$key${place.key}")
+        original: "https://huggingface.co/$route"
+        share_path: "/hf/$route"
+    }
+    let anchor = hub_anchor(url)
+    if handle(anchor, 200, "_-.") {
+        if (try Lines.parse(anchor)) is .Ok(lines) {
+            append(mut link, "#$anchor", anchor)
+            if tail.at(0) == "blob" { link.lines = .Some(lines) }
+        } else {
+            append(mut link, "#$anchor", "section=$anchor")
+        }
+    }
+    link
+}
+
+priv struct HubPlace { route: str = "", key: str = "" }
+
+priv fn hub_place(kind: Hub, tail: Url) -> HubPlace fails { NotFound } {
+    let (action, revision, rest) = (tail.at(0), tail.at(1), tail.skip(2))
+    match action {
+        "" if tail.path.is_empty() => HubPlace {},
+        "discussions" if tail.len() == 1 => HubPlace { route: "/discussions" },
+        "discussions" if tail.len() == 2 => {
+            ordinal(revision, SERIAL_LIMIT)?
+            HubPlace { route: "/discussions/$revision", key: "/discussions/$revision" }
+        }
+        "viewer" if kind is .Dataset => {
+            let route = "/viewer"
+            if tail.len() > 1 { route.push("/${repository_path(tail.skip(1).path)?}") }
+            if (try { number(query(tail.params, "row")?, std.u64.MAX)? }) is .Ok(row) { route.push("?row=$row") }
+            HubPlace { route }
+        }
+        "blob" | "raw" | "resolve" | "tree" | "commit" => {
+            require(hub_name(revision))?
+            require(match action {
+                "commit" => rest.path.is_empty() && revision.len() >= 7 && revision.len() <= 64 && hex(revision),
+                "tree" => true,
+                _ => !rest.path.is_empty(),
+            })?
+            let route = "/$action/$revision"
+            if !rest.path.is_empty() { route.push("/${repository_path(rest.path)?}") }
+            if action == "resolve" && (query(tail.params, "download") ?? "") == "true" { route.push("?download=true") }
+            HubPlace { route, key: if revision == "main" { "" } else { "/tree/$revision" } }
+        }
+        _ => fail NotFound {},
+    }
+}
+
+priv fn hub_anchor(url: Url) -> str {
+    if !url.fragment.is_empty() { return url.fragment[1..] }
+    for param in split(url.params, '&') {
+        if (try Lines.parse(param)).is_ok() { return "$param" }
+    }
+    query(url.params, "section") ?? ""
+}

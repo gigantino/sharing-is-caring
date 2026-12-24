@@ -1,0 +1,97 @@
+namespace cards
+
+pub const HEADER: f64 = 178.0
+pub const FOOTER: f64 = 95.0
+pub const TOP: f64 = 73.0
+pub const BADGE_END: f64 = 107.0
+pub const ART: f64 = 240.0
+pub const MARK: f64 = 42.0
+priv const ART_HEIGHT: f64 = 208.0
+
+pub struct Item { pub icon: Option<Icon> = .None, pub text: str, pub ink: u32 = LIGHT }
+
+pub struct Stat { pub icon: Option<Icon> = .None, pub value: str, pub label: str }
+
+pub fn Canvas.rule(mut c: Canvas, y: f64) { c.rect(0.0, y, WIDTH, 2.0, RULE) }
+
+pub fn Canvas.text_before(mut c: Canvas, end: f64, y: f64, style: Style, s: str) -> f64 {
+    let start = end - style.width(s)
+    let _ = c.text(start, y, style, s)
+    start
+}
+
+pub fn Canvas.trail(mut c: Canvas, x: f64, y: f64, style: Style, path: str, room: f64) -> f64 {
+    let fitting = style.fit(path, room, true)
+    let shown = if fitting == path { fitting } else { words.whole_folders(fitting["…".len()..]) }
+    let part = shown.rsplit_once("/") ?? return c.text(x, y, style, shown)
+    let slash = c.text(x, y, sans(style.px, GREY), part.before)
+    c.text(c.text(slash, y, sans(style.px, DIM), "/"), y, style, part.after)
+}
+
+pub fn Canvas.items(mut c: Canvas, left: f64, y: f64, style: Style, items: Vec<Item>, end: f64) -> f64 {
+    let x = left
+    for item in items {
+        if !style.face.supports(item.text) { continue }
+        let start = if x > PAD { x + 60.0 } else { x }
+        let shift = if item.icon.is_some() { style.px + 14.0 } else { 0.0 }
+        let room = end - start - shift
+        if room < 60.0 { break }
+        if start > x { c.rect(x + 29.0, y - 16.0, 2.0, 32.0, RULE) }
+        if item.icon is .Some(icon) { c.icon(start, y, style.px + 2.0, item.ink, icon) }
+        x = c.text(start + shift, y, style, style.fit(item.text, room, false))
+    }
+    x
+}
+
+pub fn Canvas.header(mut c: Canvas, left: f64, y: f64, name: str, items: Vec<Item>, end: f64) -> f64 {
+    let room = if items.is_empty() { end - left } else { (end - left) * 0.65 }
+    c.items(c.trail(left, y, sans(33.0, LIGHT), name, room), y, sans(31.0, GREY), items, end)
+}
+
+pub fn Canvas.badge(mut c: Canvas, label: str, icon: Option<Icon>) -> f64 {
+    let style = sans(32.0, c.accent)
+    let shift = if icon.is_some() { 50.0 } else { 0.0 }
+    let content = style.width(label) + shift
+    let center = c.right - ((content + 60.0) / 2.0).round().max(92.0)
+    c.round(2.0 * center - c.right, BADGE_END - 68.0, 2.0 * (c.right - center), 68.0, 34.0, mix(PAPER, c.accent, 0.21))
+    if icon is .Some(i) { c.icon(center - content / 2.0, TOP, 34.0, c.accent, i) }
+    let _ = c.text(center - content / 2.0 + shift, TOP, style, label)
+    center
+}
+
+pub fn Canvas.illustrate(mut c: Canvas, drawing: str, center: f64, bottom: f64) {
+    c.art(drawing, center - ART / 2.0, (bottom + BADGE_END - ART_HEIGHT) / 2.0, ART, ART_HEIGHT)
+}
+
+pub fn Canvas.block(mut c: Canvas, x: f64, y: f64, block: Block) {
+    for i in 0..block.lines.len() { let _ = c.text(x, y + block.step() * i.to_f64(), block.style, block.lines[i]) }
+}
+
+pub fn Canvas.columns(mut c: Canvas, top: f64, width: f64, stats: Vec<Stat>) {
+    if top > 0.0 { c.rect(PAD, top, c.right - PAD, 2.0, RULE) }
+    for i in 0..std.num.min(stats.len(), 3) {
+        let stat = stats[i]
+        let x = PAD + i.to_f64() * width / 3.0
+        let sizes: [(f64, u64); 4] = [(58.0, 1), (50.0, 1), (42.0, 1), (34.0, 1)]
+        c.block(x, top + 62.0, fitted(stat.value, WHITE, width / 3.0 - 30.0, sizes))
+        if stat.icon is .Some(icon) { c.icon(x, top + 122.0, 36.0, c.accent, icon) }
+        let shift = if stat.icon.is_some() { 48.0 } else { 0.0 }
+        let _ = c.text(x + shift, top + 122.0, sans(34.0, LIGHT), stat.label)
+    }
+}
+
+pub fn Canvas.changes(mut c: Canvas, left: f64, y: f64, delta: content.Changes) -> f64 {
+    let end = c.text(left, y, mono(31.0, GREEN), "+${delta.added}")
+    let x = c.text(end + 22.0, y, mono(31.0, RED), "−${delta.removed}") + 36.0
+    let width: f64 = 186.0
+    if delta.added == 0 || delta.removed == 0 {
+        let ink = if delta.added > 0 { GREEN } else if delta.removed > 0 { RED } else { RULE }
+        c.round(x, y - 7.0, width, 14.0, 7.0, ink)
+        return x + width
+    }
+    let share = delta.added.to_f64() / (delta.added.to_f64() + delta.removed.to_f64())
+    let split = (share * width).round().clamp(10.0, width - 16.0)
+    c.round(x, y - 7.0, split, 14.0, 7.0, GREEN)
+    c.round(x + split + 6.0, y - 7.0, width - split - 6.0, 14.0, 7.0, RED)
+    x + width
+}

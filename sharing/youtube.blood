@@ -1,0 +1,34 @@
+namespace youtube
+
+pub fn fetch(id: str) -> content.Preview needs { web.Upstream } fails { web.Refused } {
+    let watch = "https://www.youtube.com/watch?v=$id"
+    let about = web.Get { url: "https://www.youtube.com/oembed?url=$watch&format=json&maxwidth=960&maxheight=960" }
+    let script: web.Read = .Between { start: "ytInitialPlayerResponse = ", end: "</script>", limit: 512 * 1024 }
+    let (video, player) = web.text_with(about, web.Get { url: watch, ms: 1_800, read: script })?
+    preview(video, player) ?? fail .Invalid
+}
+
+pub fn preview(about: str, page: str) -> Option<content.Preview> {
+    let video = std.json.Cursor.new(about)
+    let player = std.json.Cursor.new(page)
+    let author = json.text(video, ["author_name"]) ?? ""
+    let description = json.text(player, ["videoDetails", "shortDescription"]) ?? ""
+    let counts = content.Counts {
+        likes: json.count(player, ["microformat", "playerMicroformatRenderer", "likeCount"]),
+        views: json.count(player, ["videoDetails", "viewCount"]),
+    }
+    let is_partial = counts == content.Counts {}
+    let image = web.cdn_url(json.text(video, ["thumbnail_url"])?, ["ytimg.com"])?
+    let player_size = json.size(video, [])
+    let cover_size = json.size(video, [], "thumbnail_width", "thumbnail_height")
+    let found = content.Preview {
+        story: content.Story {
+            title: json.text(video, ["title"])?,
+            text: words.trimmed("$author\n\n$description"),
+            media: [content.Media { image, size: cover_size }],
+            counts,
+        }
+        extra: if player_size is .Some(size) { .Player(size) } else { .Nothing }
+    }
+    .Some(found.partial(is_partial))
+}

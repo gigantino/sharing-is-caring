@@ -1,0 +1,60 @@
+namespace server
+
+pub layer web.Cache.Memory: web.Cache needs { std.sys.Clock } fails { cache.Error } {
+    let kept: std.sync.Mutex<cache.Cache<str, web.Saved>> = shelf()?
+
+    fn get(name: str, key: str) -> Option<web.Saved> {
+        let now = std.sys.Clock.now()
+        kept.with { mut s =>
+            let found = s.peek_view_at("$name $key", now)
+            found.map({ move item => item.to_owned() })
+        }
+    }
+    fn put(name: str, key: str, value: [u8], ttl_s: u64) {
+        let now = std.sys.Clock.now()
+        let item = web.Saved { body: value.to_vec(), ttl_s }
+        kept.with { mut s =>
+            let _ = s.put_weighted_with_ttl("$name $key", move item, value.len() + 256, ttl_s * 1_000_000_000, now)
+        }
+    }
+}
+
+priv fn shelf() -> std.sync.Mutex<cache.Cache<str, web.Saved>> fails { cache.Error } {
+    std.sync.Mutex.new(cache.Cache.new(cache.Config { max_entries: 1_024, max_weight: 16_777_216 })?)
+}
+
+pub layer web.Upstream.Http: web.Upstream needs { http.Client, std.tasks.Tasks, std.sys.Clock, std.sys.Stdio } {
+    fn send_all(gets: [web.Get]) -> Vec<Result<web.Reply, web.Refused>> {
+        std.tasks.par_map(gets) { get =>
+            let reply = try fetch(get)
+            if reply is .Err(why) { std.sys.Stdio.eprintln("${get.site()}: $why") }
+            reply
+        }
+    }
+}
+
+priv fn fetch(get: web.Get) -> web.Reply needs { http.Client, std.sys.Clock } fails { web.Refused } {
+    let ms = get.ms_left(std.sys.Clock.now())
+    if ms == 0 { fail .Timeout }
+    let limits = http.ClientTimeout { connect_ms: 2_000, headers_ms: ms, total_ms: ms, idle_ms: ms }
+    let request = http.ClientRequest.get(get.url).with_timeout(limits)
+    for (name, value) in get.headers() { request.headers.set(name, value) ?? fail .Offline }
+    let opened = http.Client.open(request) catch {
+        http.ClientError.Request { kind: .Timeout { .. }, .. } => fail .Timeout,
+        _ => fail .Offline,
+    }
+    let (status, fields, body) = http.OpenedResponse.into_parts(move opened)
+    defer http.Client.close_body_quiet(move body)
+    let transfer = web.Transfer.new(get)
+    let headers = [(field.name.clone(), std.text.from_utf8_lossy(field.value)) for field in fields.entries()]
+    if transfer.begin(status, headers) {
+        loop {
+            let chunk = http.Client.read_body(mut body, http.CLIENT_READ_CHUNK_BYTES) ?? fail .Offline
+            if transfer.push(chunk.data)? || chunk.done { break }
+        }
+    }
+    match move transfer.finish()? {
+        .Done(reply) => reply,
+        .Moved(next) => fetch(next)?,
+    }
+}

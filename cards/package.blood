@@ -1,0 +1,11 @@
+Package {
+    name: "cards"
+    caps: []
+    deps: [
+        Dep { name: "content" }
+        Dep { name: "image", source: .Blood }
+        Dep { name: "links" }
+        Dep { name: "svg", source: .Blood }
+        Dep { name: "words" }
+    ]
+}

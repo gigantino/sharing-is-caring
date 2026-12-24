@@ -1,0 +1,67 @@
+namespace markup
+
+test "metadata ignores markup in comments, attributes and scripts" {
+    let source = """
+        <head>
+        <!-- <meta property='og:title' content='https://example.org'> -->
+        <SCRIPT>let fake = "<meta name='og:title' content='script'>"</SCRIPT>
+        <noscript><meta name="description" content="Enable JS"></noscript>
+        <iframe><meta name="description" content="Frame"></iframe>
+        <svg><title/></svg>
+        <TiTle>Rock &amp; Roll &#x2665;</title>
+        <META disabled / data-name='og:title' CONTENT = 'a > b &quot;yes&quot;' PrOPerty="og:title">
+        <meta name=description content="Don’t &amp; won’t">
+        </HEAD><meta property='og:title' content='body'>
+        """
+    let found = head(source, source.len())
+    assert found.title == .Some("Rock & Roll ♥")
+    assert found.meta.len() == 2
+    assert found.property("og:title") == .Some("a > b \"yes\"")
+    assert found.property("description") == .Some("Don’t & won’t")
+}
+
+test "an unfinished tag gives no value" {
+    let source = "<meta name='og:title' content='résumé'>"
+    assert head(source, source.find("é")? + 1).meta.is_empty()
+    assert head(source, source.len() - 1).meta.is_empty()
+}
+
+test "plain text keeps the visible words" {
+    let source = "  Intro<p>A&nbsp; &amp; <b>B</b><br/>C</p><script>hidden</script><script/>D <3 </3 <style>x</style>E  "
+    assert plain_text(source) == "Intro A & B C D <3 </3 E"
+    assert plain_text("caf&eacute; &mdash; it&rsquo;s &#8364;5 &unknown; &#xD800;") == "café — it’s €5 &unknown; \u{fffd}"
+}
+
+test "attributes are read whatever they contain" {
+    let source = "<a href='/x?a=1&copy=2&amp;b' title=it's alt = \"a > b\" checked data-x=a/>é</a><b title=\"open"
+    let at: u64 = 0
+    let tag = next_tag(source, mut at) ?? fail NotFound {}
+    assert tag.attr("HREF") == .Some("/x?a=1&copy=2&b")
+    assert tag.attr("title") == .Some("it's")
+    assert tag.attr("alt") == .Some("a > b")
+    assert tag.attr("checked") == .Some("")
+    assert tag.attr("data-x") == .Some("a/")
+    assert tag.attr("data") is .None
+    assert tag.text == "é"
+    assert (next_tag(source, mut at) ?? fail NotFound {}).is("/a")
+    assert next_tag(source, mut at) is .None
+    for part in ["", "<", "</", "<a", "<!--", "<a b='", "<a b=", "a <!-- <b>", "<script>é", "<é><a=>", "<a/é"] {
+        at = 0
+        while next_tag(part, mut at).is_some() {}
+        assert at <= part.len()
+    }
+}
+
+test "a div is read with everything inside it" {
+    let source = "<div id=a><p>no</p></div><div id='b' class=\"x y\"><p>One <b>two</b><br>three</p></div><p>after"
+    let tags = div(source, "b", 1_000) ?? fail NotFound {}
+    assert tags[0].has_class("y")
+    assert !tags[0].has_class("z")
+    assert std.text.join(text(tags, 0), "") == "One twothree"
+    assert std.text.join(text(tags, 2), "") == "two"
+    assert div(source, "c", 1_000) is .None
+}
+
+test "links are read from anchors only" {
+    assert links("<a href='/a?b&amp;c'>x</a><link href=no><A HREF=/d>") == ["/a?b&c", "/d"]
+}

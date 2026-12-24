@@ -1,0 +1,98 @@
+namespace research
+
+priv const KINDS: [str; 18] = [
+    "Retracted Publication", "Retraction of Publication", "Expression of Concern", "Published Erratum",
+    "Preprint", "Meta-Analysis", "Systematic Review", "Randomized Controlled Trial", "Clinical Trial Protocol",
+    "Clinical Trial", "Observational Study", "Practice Guideline", "Case Reports", "Review",
+    "Editorial", "Letter", "Abstract", "Journal Article",
+]
+
+priv const TOPICS: u64 = 8
+
+priv fn europe_pmc(query: str) -> Source {
+    let url = "https://www.ebi.ac.uk/europepmc/webservices/rest/search?resultType=core&format=json&pageSize=1&"
+    std.url.push_query(mut url, "query", query)
+    Source { url, read: from_europe_pmc }
+}
+
+priv fn medline(database: str, id: str) -> Source {
+    let entry = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
+    Source { url: "$entry?db=$database&id=$id&rettype=medline&retmode=text", read: from_medline }
+}
+
+priv fn from_europe_pmc(body: str, id: str) -> Option<Record> {
+    let hits = json.at(std.json.Cursor.new(body), ["resultList", "result"])?
+    let hit = hits.index(0) ?? return .None
+    let topics = strings(hit, ["keywordList", "keyword"])
+    for heading in json.items(hit, ["meshHeadingList", "meshHeading"], std.u64.MAX) {
+        if text(heading, ["majorTopic_YN"]) == "Y" { topics.push(text(heading, ["descriptorName"])) }
+    }
+    let paper = content.Paper {
+        authors: people(hit, ["authorList", "author"], "firstName", "lastName")
+        venue: text(hit, ["journalInfo", "journal", "title"])
+        date: words.first([
+            date(text(hit, ["electronicPublicationDate"])),
+            day_first(text(hit, ["journalInfo", "dateOfPublication"])),
+            date(text(hit, ["firstPublicationDate"])),
+            text(hit, ["pubYear"]),
+        ])
+        kind: best_kind(strings(hit, ["pubTypeList", "pubType"]))
+        topics
+        facts: [
+            place(text(hit, ["journalInfo", "volume"]), text(hit, ["journalInfo", "issue"]), text(hit, ["pageInfo"])),
+            counted(json.count(hit, ["citedByCount"]), "citation"),
+        ]
+    }
+    let ids = Ids { pubmed: text(hit, ["pmid"]), pmc: text(hit, ["pmcid"]), doi: text(hit, ["doi"]) }
+    if !identify(mut paper, ids, id) { return .None }
+    if ids.pmc != "" && text(hit, ["hasPDF"]) == "Y" { paper.link("PDF", "${links.Research.Pmc.url(ids.pmc)}pdf/") }
+    .Some(Record {
+        title: words.first(strings(hit, ["title"]))
+        text: abstract_text(text(hit, ["abstractText"]))
+        paper
+        notes: [if text(hit, ["isOpenAccess"]) == "Y" { "Open access" } else { "" }]
+    })
+}
+
+priv fn from_medline(body: str, id: str) -> Option<Record> {
+    let lines = body.replace("\n      ", "").lines()
+    let authors = [given_first(name) for name in entries(lines, "FAU ")]
+    authors.append_move(entries(lines, "CN  "))
+    let topics = [topic.replace("*", "") for topic in entries(lines, "OT  ")]
+    for heading in entries(lines, "MH  ") {
+        if heading.contains("*") { topics.push(heading.split("/")[0].replace("*", "")) }
+    }
+    let paper = content.Paper {
+        authors
+        venue: first(lines, "JT  ")
+        date: day_first(first(lines, "DP  "))
+        kind: best_kind(entries(lines, "PT  "))
+        topics
+        facts: [place(first(lines, "VI  "), first(lines, "IP  "), first(lines, "PG  "))]
+    }
+    let doi = words.first([entry.strip_suffix(" [doi]") ?? "" for entry in entries(lines, "AID ")])
+    let ids = Ids { pubmed: first(lines, "PMID"), pmc: first(lines, "PMC "), doi }
+    if !identify(mut paper, ids, id) { return .None }
+    .Some(Record { title: first(lines, "TI  "), text: first(lines, "AB  "), paper })
+}
+
+priv fn first(lines: Vec<str>, tag: str) -> str { words.first(entries(lines, tag)) }
+
+priv fn entries(lines: Vec<str>, tag: str) -> Vec<str> {
+    [line[6..].clone() for line in lines if line.starts_with("$tag- ")]
+}
+
+priv struct Ids { pubmed: str, pmc: str, doi: str }
+
+priv fn identify(mut paper: content.Paper, ids: Ids, id: str) -> bool {
+    paper.topics.truncate(TOPICS)
+    if ids.doi != "" { paper.doi = .Some(ids.doi.clone()) }
+    if ids.pubmed != "" { paper.link("PubMed", links.Research.PubMed.url(ids.pubmed)) }
+    if ids.pmc != "" { paper.link("Full text", links.Research.Pmc.url(ids.pmc)) }
+    ids.pubmed == id || ids.pmc == id || ids.doi.eq_ignore_ascii_case(id)
+}
+
+priv fn best_kind(kinds: Vec<str>) -> str {
+    for kind in KINDS { if kinds.any({ known => known.eq_ignore_ascii_case(kind) }) { return kind.clone() } }
+    "Article"
+}

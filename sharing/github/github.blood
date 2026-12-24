@@ -1,0 +1,101 @@
+namespace github
+
+pub const CAPPED: u64 = 5_001
+
+pub fn fetch(kind: links.GitHub, path: str) -> content.Preview needs { web.Upstream } fails { web.Refused } {
+    let (page, anchor) = words.cut(path, "#")
+    show(kind, page, anchor) catch {
+        why => {
+            let is_elsewhere = why is .Invalid | .Status(301 | 302 | 404 | 406)
+            if is_elsewhere && moved(page) is .Some((place, target)) { return fetch(place, "$target#$anchor")? }
+            if kind is .Files { return show(.Pull, page, "")? }
+            if anchor == "" { fail why }
+            show(kind, page, "")?
+        }
+    }
+}
+
+priv fn moved(page: str) -> Option<(links.GitHub, str)> needs { web.Upstream } {
+    let reply = web.send(web.Get { read: .Headers, ..html(page) }) ?? return .None
+    let link = links.Link.parse(reply.header("Location")?) ?? return .None
+    if link.post is .GitHub(kind, target) { .Some((kind, target)) } else { .None }
+}
+
+priv fn show(
+    kind: links.GitHub, page: str, anchor: str,
+) -> content.Preview needs { web.Upstream } fails { web.Refused } {
+    let parts = page.splitn("/", 4)
+    let repo = std.text.join(parts.slice(0, std.num.min(parts.len(), 2)), "/")
+    let arg = parts.get_cloned(3) ?? ""
+    let (id, _) = words.cut(arg, "/")
+    let change = if (try anchor.strip_prefix("diff-")) is .Ok(change) { change } else { "" }
+    if anchor != "" && change == "" && kind is .Issue | .Pull | .Files { return remark(repo, id, anchor)? }
+    let found = match kind {
+        .Profile => profile(page)?,
+        .Repository => github.repository.fetch(repo)?,
+        .Gist => gist(page, anchor)?,
+        .File => file(repo, arg)?,
+        .Directory => directory(repo, arg)?,
+        .Issue => issue(repo, id)?,
+        .Pull => pull(repo, id)?,
+        .Files => files(repo, id, change)?,
+        .Commit => commit(repo, words.after_last(arg, "/"), change)?,
+        .Compare => compare(repo, arg, change)?,
+        .Release => release(repo, arg)?,
+        .Discussion => discussion(repo, id)?,
+    }
+    let is_fixed = kind is .File | .Commit && is_full_hash(id)
+    if is_fixed && !found.is_partial { found.keep_s = 3_600 }
+    found
+}
+
+pub struct Author { pub name: str = "", pub avatar: str = "" }
+
+pub fn Author.of(found: Option<std.json.Cursor>) -> Author {
+    let .Some(user) = found else { return Author {} }
+    let login = json.text(user, ["login"]) ?? ""
+    let name = if login == "" { json.text(user, ["displayName"]) ?? "" } else { "@$login" }
+    Author { name, avatar: json.text(user, ["avatarUrl"]) ?? "" }
+}
+
+pub fn preview(
+    move details: content.GitHub, title: str, body: str, author: Author, published: Option<i64>,
+) -> content.Preview {
+    content.Preview {
+        story: content.Story {
+            title: words.excerpt(title, 240, 1)
+            text: words.excerpt(body, 1200, 16)
+            handle: if author.name == "" { .None } else { .Some(author.name.clone()) }
+            avatar: web.cdn_url(author.avatar, ["avatars.githubusercontent.com"])
+            published
+        }
+        extra: .GitHub(details)
+    }
+}
+
+pub fn counts(found: [(Option<u64>, str)], capped: u64 = std.u64.MAX) -> Vec<content.Fact> {
+    [content.Fact { text: counted(n ?? 0, unit, capped), unit: unit.clone() } for (n, unit) in found if (n ?? 0) > 0]
+}
+
+pub fn counted(n: u64, unit: str, capped: u64 = std.u64.MAX) -> str {
+    if n == capped { "${words.compact(n - 1)}+ ${unit}s" } else { words.counted(n, unit) }
+}
+
+pub fn between(text: str, start: str, end: str) -> str {
+    let from = (text.find(start) ?? return "") + start.len()
+    "${text[from..text.find_from(end, from) ?? return ""]}"
+}
+
+pub fn without_last(title: str, mark: str) -> str { title[..title.rfind(mark) ?? title.len()].clone() }
+
+pub fn number(text: str) -> Option<u64> {
+    let shown = words.trimmed(text.replace(",", ""))
+    let n = std.num.parse_u64(words.without_end(shown, "+")) ?? return .None
+    if n > std.u32.MAX { .None } else if shown.ends_with("+") { .Some(n + 1) } else { .Some(n) }
+}
+
+pub fn reference(name: str) -> str {
+    if is_full_hash(name) { name[..7].clone() } else { name.clone() }
+}
+
+pub fn is_full_hash(name: str) -> bool { name.len() == 40 && name.skip_bytes(0, std.text.is_ascii_hexdigit) == 40 }

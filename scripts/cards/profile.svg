@@ -1,14 +1,14 @@
-<svg viewBox="0 0 360 216" xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round">
+<svg viewBox="66 3 249 216" xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round">
   <defs>
-    <linearGradient id="rim" x2=".25" y2="1"><stop stop-color="#ddd"/><stop offset="1" stop-color="#666"/></linearGradient>
-    <linearGradient id="front" x2=".7" y2="1"><stop stop-color="#404040"/><stop offset="1" stop-color="#111"/></linearGradient>
+    <linearGradient id="rim" x2=".25" y2="1"><stop stop-color="#dddddd"/><stop offset="1" stop-color="#666666"/></linearGradient>
+    <linearGradient id="front" x2=".7" y2="1"><stop stop-color="#404040"/><stop offset="1" stop-color="#111111"/></linearGradient>
   </defs>
   <rect x="91" y="52" width="216" height="128" rx="18" transform="rotate(8 199 116)" fill="#161616" stroke="#454545" stroke-width="3"/>
   <g transform="rotate(-6 180 102)">
     <rect x="72" y="38" width="216" height="128" rx="18" fill="url(#front)" stroke="url(#rim)" stroke-width="3"/>
     <circle cx="130" cy="102" r="36" stroke="#686868" stroke-width="2" fill="#171717"/>
-    <circle cx="130" cy="92" r="13" stroke="#eee" stroke-width="4" fill="none"/>
-    <path d="M109 124C113 103 147 103 151 124" stroke="#ddd" stroke-width="4" fill="none"/>
+    <circle cx="130" cy="92" r="13" stroke="#eeeeee" stroke-width="4" fill="none"/>
+    <path d="M109 124C113 103 147 103 151 124" stroke="#dddddd" stroke-width="4" fill="none"/>
     <path d="M192 84H264" stroke="#bdbdbd" stroke-width="6"/>
     <path d="M192 105H250M192 120H234" stroke="#6b6b6b" stroke-width="5"/>
   </g>

@@ -1,0 +1,6 @@
+Package {
+    name: "worker"
+    caps: [.Clock]
+    deps: [Dep { name: "sharing", caps: [.Clock] }, Dep { name: "content" }, Dep { name: "links" }]
+    ffi: Ffi { symbols: ["edge_*", "js_*"], common: Link { ld_flags: ["--allow-undefined"] } }
+}

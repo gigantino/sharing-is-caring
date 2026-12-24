@@ -1,0 +1,72 @@
+namespace github
+
+priv const NAMES: u64 = 12
+
+priv fn file(repo: str, arg: str) -> content.Preview needs { web.Upstream } fails { web.Refused } {
+    let url = "https://raw.githubusercontent.com/$repo/$arg"
+    let reply = web.send(code(url))?
+    let (name, path) = words.cut(arg, "/")
+    let title = filename(words.decoded(path))
+    let details = content.GitHub { repo: "$repo", context: reference(words.decoded(name)) }
+    if (reply.header("Content-Type") ?? "") is "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "image/avif" {
+        let found = preview(details, title, "", Author {}, .None)
+        found.story.media.push(content.Media { image: url, alt: title })
+        return found
+    }
+    details.code = source(reply.body)
+    let missing = if details.code.is_some() { "" } else { "Binary file" }
+    preview(details, title, missing, Author {}, .None)
+}
+
+priv fn directory(repo: str, arg: str) -> content.Preview needs { web.Upstream } fails { web.Refused } {
+    let body = web.text(data("$repo/tree/$arg"))?
+    let found = json.at(std.json.Cursor.new(body), ["payload", "codeViewTreeRoute"]) ?? fail .Invalid
+    let names: Vec<str> = []
+    for item in json.items(found, ["tree", "items"], NAMES) {
+        let name = words.excerpt(json.text(item, ["name"]) ?? "", 90, 1)
+        names.push(if json.text(item, ["contentType"]) == .Some("directory") { "$name/" } else { name })
+    }
+    let total = json.count(found, ["tree", "totalCount"]) ?? names.len()
+    let unit = if total == 1 { "entry" } else { "entries" }
+    let details = content.GitHub {
+        repo: "$repo"
+        context: reference(json.text(found, ["refInfo", "name"]) ?? words.decoded(words.cut(arg, "/").0))
+        facts: [content.Fact { text: "${words.exact(total)} $unit", unit: "entry" }]
+        code: .Some(.Directory { names: std.text.join(names, "\n") })
+    }
+    let path = json.text(found, ["path"]) ?? "/"
+    preview(details, if path == "/" { repo.clone() } else { "$path/" }, "", Author {}, .None)
+}
+
+priv fn gist(route: str, anchor: str) -> content.Preview needs { web.Upstream } fails { web.Refused } {
+    let body = web.text(web.Get { url: "https://gist.github.com/$route.json", read: .First(64 * 1024) })?
+    let found = std.json.Cursor.new(body)
+    let parts = route.split("/")
+    let owner = json.text(found, ["owner"]) ?? fail .Missing
+    let is_public = json.flag(found, ["public"]) ?? false
+    if !is_public || !owner.eq_ignore_ascii_case(parts[0]) { fail .Missing }
+    let names = [json.text(name, []) ?? "" for name in json.items(found, ["files"], 300)]
+    let index = names.find_index({ name => anchor == "" || "file-${slug(name)}" == anchor }) ?? fail .Missing
+    let url = "https://gist.githubusercontent.com/${parts[0]}/${parts[1]}/raw/"
+    if parts.len() > 2 { url.push("${parts[2]}/") }
+    url.push(words.encoded(names[index]))
+    let details = content.GitHub { repo: owner, context: "Gist", code: source(web.send(code(url))?.body) }
+    let about = words.excerpt(json.text(found, ["description"]) ?? "", 160, 1)
+    preview(details, filename(names[index]), about, Author {}, words.seconds(json.text(found, ["created_at"]) ?? ""))
+}
+
+priv fn slug(name: str) -> str { std.text.lower(name).replace(".", "-").replace(" ", "-") }
+
+pub fn filename(name: str, most: u64 = 100) -> str {
+    if name.len() <= most { return "$name" }
+    words.whole_folders(name[name.floor_char_boundary(name.len() + 7 - most)..])
+}
+
+priv fn source(bytes: [u8]) -> Option<content.Code> {
+    if std.bytes.find_byte_opt(bytes, 0).is_some() || bytes.starts_with(b"version https://git-lfs.") { return .None }
+    let is_whole = bytes.len() < CODE_LIMIT
+    let kept = if is_whole { bytes } else { bytes[..std.bytes.rfind_byte(bytes, '\n') ?? bytes.len()] }
+    let shown = std.text.from_utf8_slice(kept) ?? return .None
+    if (try shown.strip_prefix("\u{feff}")) is .Ok(rest) { shown = rest }
+    .Some(.Source { total: if is_whole { .Some(shown.lines().len()) } else { .None }, text: shown })
+}

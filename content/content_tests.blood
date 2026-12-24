@@ -1,0 +1,20 @@
+namespace content
+
+test "a packed preview comes back whole or not at all" {
+    let picture = Media { image: "i", size: .Some(Size { width: 1, height: 2 }) }
+    let story = Story { title: "a/b", published: .Some(-5), media: [picture] }
+    let repository = Repository { stars: .Some(3), languages: [Language { name: "C", tenths: 1000, color: 5 }] }
+    let details = GitHub { repo: "a/b", context: "", repository: .Some(repository) }
+    let preview = Preview { story: story.clone(), extra: .GitHub(details), keep_s: 60, is_partial: true }
+    let packed = pack(Entry { until_s: 9, found: .Some(preview) })
+    let bytes = packed.view_of()
+    let found = unpack(bytes)?.found ?? fail NotFound {}
+    assert found.story == story
+    assert found.keep_s == 60
+    assert found.is_partial
+    assert found.extra is .GitHub(kept) && kept.repository is .Some(repo) && repo.stars == .Some(3)
+    assert unpack(pack(Entry { until_s: 9, found: .None }).view_of())?.until_s == 9
+    assert (try unpack(bytes[..bytes.len() - 1])).is_err()
+    assert (try unpack(b"{}")).is_err()
+    assert (try unpack(b"")).is_err()
+}

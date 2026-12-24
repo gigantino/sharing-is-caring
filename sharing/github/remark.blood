@@ -1,0 +1,133 @@
+namespace github
+
+priv const DIFF_LINES: u64 = 8
+priv const PATH_BYTES: u64 = 80
+priv const REMARK_LIMIT: u64 = 64 * 1024
+
+pub struct Remark {
+    pub author: Author = Author {}
+    pub published: Option<i64> = .None
+    pub body: str = ""
+}
+
+pub fn Remark.of(tags: Vec<markup.Tag>) -> Remark {
+    let found = Remark {}
+    for i in 0..tags.len() {
+        let tag = tags[i]
+        if tag.is("script") && json.at(std.json.Cursor.new(tag.text), ["props", "comment"]) is .Some(comment) {
+            return scripted(comment)
+        }
+        if found.author.name == "" { found.author = named(tag) }
+        if found.published is .None { found.published = words.seconds(tag.attr("datetime") ?? "") }
+        if tag.has_class("markdown-body") {
+            found.body = written(tags, i)
+            break
+        }
+    }
+    found
+}
+
+priv fn scripted(comment: std.json.Cursor) -> Remark {
+    Remark {
+        author: Author.of(json.at(comment, ["author"]))
+        published: words.seconds(json.text(comment, ["publishedAt"]) ?? "")
+        body: visible(json.text(comment, ["bodyHTML"]) ?? "")
+    }
+}
+
+priv fn named(tag: markup.Tag) -> Author {
+    if tag.has_class("author") {
+        let path = (tag.attr("href") ?? "").strip_prefix("/") ?? return Author {}
+        let login = words.after_last(path, "/")
+        let avatar = if login == path { "https://avatars.githubusercontent.com/$login?s=96" } else { "" }
+        return Author { name: "@$login", avatar }
+    }
+    let name = tag.attr("alt") ?? ""
+    if tag.is("img") && name.starts_with("@") { Author { name, avatar: tag.attr("src") ?? "" } } else { Author {} }
+}
+
+priv fn remark(repo: str, id: str, given: str) -> content.Preview needs { web.Upstream } fails { web.Refused } {
+    if given.starts_with("pullrequestreview-") { return review(repo, id, given)? }
+    let anchor = if given.starts_with("r") { "discussion_$given" } else { given.clone() }
+    let card = web.text(fragment("$repo/issues/$id/hovercard"))?
+    let is_pull = card.contains("pull-request-hovercard")
+    let key = "pullRequestOrIssueId&quot;:"
+    let from = (card.find(key) ?? fail .Missing) + key.len()
+    let number = card[from..card.skip_bytes(from, std.text.is_ascii_digit)]
+    let node = if is_pull { "011:PullRequest$number" } else { "05:Issue$number" }
+    let timeline = "$repo/timeline_focused_item?anchor=$anchor&id=${std.enc.base64_str(node, .Standard)}"
+    let shown = web.text(fragment(timeline))?
+    let details = content.GitHub { repo: "$repo", context: "Comment on #$id", comment: .Some(.Reply) }
+    let title = visible(between(card, "<bdi>", "</bdi>"))
+    if title == "" { title = "Comment" }
+    if anchor.starts_with("discussion_r") {
+        shown = unfolded(shown, anchor)?
+        let (path, place, text) = thread(shown[..shown.find("id=\"$anchor\"") ?? 0]) ?? fail .Missing
+        title = words.dotted([path.clone(), place.clone()])
+        if text != "" { details.code = .Some(.Patch { path, place, text, start: .None }) }
+    }
+    said(markup.div(shown, anchor, REMARK_LIMIT) ?? fail .Missing, details, title)?
+}
+
+priv fn review(repo: str, id: str, anchor: str) -> content.Preview needs { web.Upstream } fails { web.Refused } {
+    let shown = web.text(fragment("$repo/pull/$id/partials/reviews/${words.cut(anchor, "-").1}"))?
+    let tags = markup.div(shown, anchor, REMARK_LIMIT) ?? fail .Missing
+    let (comment, title) = verdict(tags)
+    let details = content.GitHub { repo: "$repo", context: "Pull request #$id", comment: .Some(comment) }
+    let found = said(tags, details, title)?
+    if title == "Review" && found.story.text == "" { fail .Missing }
+    found
+}
+
+priv fn said(tags: Vec<markup.Tag>, move details: content.GitHub, title: str) -> content.Preview fails { web.Refused } {
+    let found = Remark.of(tags)
+    if found.published is .None { fail .Missing }
+    preview(details, title, found.body, found.author, found.published)
+}
+
+priv fn unfolded(shown: str, anchor: str) -> str needs { web.Upstream } fails { web.Refused } {
+    if shown.contains("id=\"$anchor\"") { return shown.clone() }
+    let number = anchor["discussion_r".len()..]
+    let at: u64 = 0
+    while markup.next_tag(shown, mut at) is .Some(tag) {
+        if !(tag.attr("data-hidden-comment-ids") ?? "").contains(number) { continue }
+        let path = (tag.attr("data-deferred-content-url") ?? "").strip_prefix("/") ?? fail .Missing
+        let end = shown.find_from("<include-fragment", at) ?? fail .Missing
+        return "${shown[..end]}${web.text(fragment(path))?}"
+    }
+    fail .Missing
+}
+
+priv fn verdict(tags: Vec<markup.Tag>) -> (content.Comment, str) {
+    for tag in tags {
+        if tag.text.contains("approved these changes") { return (.Approval, "Approved") }
+        if tag.text.contains("requested changes") { return (.Review, "Changes requested") }
+        if tag.is("relative-time") { break }
+    }
+    (.Review, "Review")
+}
+
+priv fn thread(before: str) -> Option<(str, str, str)> {
+    let at = before.rfind("<review-thread-collapsible") ?? return .None
+    let diff: view str = before[..before.find_from("js-inline-comments", at) ?? before.len()]
+    let path = ""
+    let number = ""
+    let lines: Vec<str> = []
+    let inside = false
+    while markup.next_tag(diff, mut at) is .Some(tag) {
+        let shown = markup.decode_entities(tag.text)
+        if path == "" && tag.has_class("text-mono") { path = words.trimmed(shown) }
+        if tag.attr("data-line-number") is .Some(n) { number = n }
+        if tag.is("/td") { inside = false }
+        if inside { lines[lines.len() - 1].push(shown) }
+        if tag.has_class("blob-code-inner") {
+            let class = tag.attr("class") ?? ""
+            let mark = if class.contains("addition") { "+" } else if class.contains("deletion") { "-" } else { " " }
+            lines.push("$mark$shown")
+            inside = true
+        }
+    }
+    if (try path.strip_prefix("...")) is .Ok(tail) { path = words.whole_folders(tail) }
+    let shown = ["${words.trimmed_end(line)}" for line in lines.view_of()[lines.len().saturating_sub(DIFF_LINES)..]]
+    .Some((filename(path, PATH_BYTES), if number == "" { "" } else { "line $number" }, std.text.join(shown, "\n")))
+}

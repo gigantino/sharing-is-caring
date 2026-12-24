@@ -51,13 +51,11 @@ Generated covers show the owner’s avatar, default branch and license when avai
 
 Long descriptions, links and text the image fonts can’t draw stay in the Discord message above the stats.
 
-If GitHub’s sidebar is unavailable, the card can use [language byte counts](https://docs.github.com/en/rest/repos/repos#list-repository-languages) and [author records](https://docs.github.com/en/rest/repos/repos#list-repository-contributors). **Authors** includes anonymous records and can differ from **Contributors**. Incomplete repository previews expire after a minute on the server. Chat apps can keep their own copies longer.
-
 Discord and Slack can display a PNG drawn from the public content. Short selections include a few surrounding lines in gray. In Discord, **Raw** opens the file for copying, **Blame** shows who changed the selected lines, and **History** opens the file’s commits. If a snippet contains characters the bundled fonts can't draw, the preview keeps it as text.
 
-File and pull request diff previews read up to 128 KiB from GitHub. File previews start with up to 12 lines, or 18 selected lines when they fit. A click always opens the full selection. GitHub previews never go to the translation service.
+A file preview shows the first 12 lines, or up to 18 selected ones. Lines beyond the first 256 KB of a file stay a link. A click always opens the full selection. GitHub previews never go to the translation service.
 
-The server caches the source across line selections for five minutes, or an hour for files pinned to a full commit hash. It renders and caches each PNG only when a client asks for it. Opening a share link skips both the GitHub request and the renderer. [GitHub API limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) can leave a simpler preview or just the link.
+The server reads the same public pages as a visitor who is not signed in. It reads a file once for all line selections and draws a card only when a chat app asks for it. Opening a share link needs neither. When GitHub withholds a part, the preview has fewer facts, and without the page it is just the link.
 
 ## Hugging Face
 
@@ -87,7 +85,7 @@ Paste the public URL into the builder or insert `sharing.sh/` right after `https
 
 Share the published Site to let someone use the app. Only the homepage on the default domain is supported. For a cover image, set `og:image` to an image on that origin.
 
-In our tests, `chatgpt.com` returned HTTP 403 to Cloudflare Workers. In that case sharing.sh redirects the chat crawler to the original, so Discord may say “Check out this chat.” The standalone Rust server could read the same public chats. Published Sites use a separate domain and worked on Cloudflare.
+In our tests, `chatgpt.com` returned HTTP 403 to Cloudflare Workers. In that case sharing.sh redirects the chat crawler to the original, so Discord may say “Check out this chat.” A server elsewhere can read the same public chats. Published Sites use a separate domain and worked on Cloudflare.
 
 The server reads public metadata or the public chat response without signing in. The answer excerpt skips progress updates, tools and file changes. Chat titles can contain the start of your prompt. Check the title and first answer before sharing. A chat app may retain its preview after you unshare the original.
 
@@ -103,7 +101,7 @@ Only previews with language codes use Google Translate. If X or Bluesky lists on
 
 For each translation the server masks links, @mentions and hashtags and sends up to 2,000 bytes of the public caption, answer excerpt or title for automatic language detection. Quoted posts keep their original wording. Long posts share the available space between languages. Opening the link still takes you straight to the original.
 
-The keyless Google endpoint can rate-limit requests. If one translation fails, the preview shows the other. If neither succeeds, it shows the original. The Worker caches successful translations for an hour and incomplete results for a minute. The standalone server caches both for five minutes.
+The keyless Google endpoint can rate-limit requests. If one translation fails, the preview shows the other. If neither succeeds, it shows the original.
 
 ## How posts fit in Slack
 
@@ -115,7 +113,7 @@ Slack’s compact preview can hide the description. For X, Instagram, TikTok and
 
 [Discord limits custom previews](https://docs.discord.com/developers/link-previews/component-embeds) to 3,000 bytes and ten gallery items. For longer posts, the server keeps the media and as many complete links as fit. **Read full post** opens the rest. X and Bluesky cards also link to quoted posts when available.
 
-On X, Instagram, TikTok and Bluesky, Discord shows public counts below the post as text. For example, `610 likes · 27 replies · 20 reposts · 5 quotes · 195 bookmarks · 41.5K views`. Missing counts stay hidden. [X omits views on some posts](https://help.x.com/en/using-x/view-counts), including older ones.
+On X, Instagram, TikTok and Bluesky, Discord shows public counts below the post as text. For example, `90 likes · 3 replies · 8 reposts · 0 quotes · 5 bookmarks` on Bluesky. X usually gives likes and replies only. Missing counts stay hidden.
 
 [Discord hides the description on video players](https://docs.discord.com/developers/link-previews/overview#preview-layouts), so the YouTube title includes available views and likes. A long title may end in an ellipsis to fit Discord's 70-byte limit. With two languages, the titles get priority and counts use any space left over. Other chat apps get counts in the description.
 
@@ -125,15 +123,15 @@ Telegram often fails to play Instagram videos from a preview page, so its crawle
 
 ## Where the data comes from
 
-- **X** supplies the post, quoted text, media links and available counts through its [embedded post widget](https://docs.x.com/x-for-websites/embedded-posts/overview). On a cache miss, sharing.sh loads the widget with the post ID. X may provide only an excerpt of a long post or quote. If the widget stalls or fails, sharing.sh can recover the caption, one quote and media from [X’s oEmbed response](https://docs.x.com/x-for-websites/oembed-api) and its public video player. Counts may be missing. The public X page can still supply text or video if those requests fail or return only part of the post. [Standalone servers](self-hosting.md#settings) also read from X directly.
+- **X** supplies the post, quoted text, media links and available counts through its [embedded post widget](https://docs.x.com/x-for-websites/embedded-posts/overview). X may provide only an excerpt of a long post or quote. When the widget is slow or fails, [X’s oEmbed response](https://docs.x.com/x-for-websites/oembed-api) and the public X page supply the text, one picture, a quoted post and the number of replies. The server asks the widget again right after answering and shows the shorter preview for at most a minute. [Standalone servers](self-hosting.md#settings) use only the pages.
 - **Instagram** supplies captions, media and counts through its public embed. If that fails, the server checks the post's Open Graph tags.
 - **TikTok** supplies captions, photos, the video cover and counts in its public post page. TikTok only serves video files to its own player, so chat apps show a still and the link opens the video. If TikTok withholds a post or blocks the server, sharing.sh redirects to the original.
 - **YouTube** supplies the title and thumbnail through oEmbed. The server also checks the watch page for a description, likes and views. If that takes longer than 1.8 seconds, the player still works without counts.
 - **Reddit** supplies the post title and subreddit through oEmbed. If Reddit blocks or rate-limits a host such as Cloudflare Workers, sharing.sh redirects to the original post.
-- **SoundCloud** supplies artwork, titles and artist credits through oEmbed. A parallel request checks the same public page for the full duration, release date, genre, label, credits, follower count and available plays, likes, reposts and comments. When no release date is available, **Posted** shows SoundCloud’s displayed date or, if missing, the date the item was created. Albums and playlists show up to five linked tracks in their original order on Discord. If the set has no artwork, the card can use a public track’s cover. When only oEmbed is available, sharing.sh retries the full details after a minute.
+- **SoundCloud** supplies artwork, titles and artist credits through oEmbed. A parallel request checks the same public page for the full duration, release date, genre, label, credits, follower count and available plays, likes, reposts and comments. When no release date is available, **Posted** shows SoundCloud’s displayed date or, if missing, the date the item was created. Albums and playlists show up to five linked tracks in their original order on Discord. If the set has no artwork, the card can use a public track’s cover.
 - **Bluesky** publishes posts, attachments and counts through its public API.
 
-Browsers follow a [local or server redirect](redirects.md). Chat crawlers get HTML with Open Graph tags. The original platforms serve photos and videos directly in most cases. When the X widget fails, sharing.sh can combine the public player’s video and audio into an MP4 for clips up to 90 seconds and 10 MiB. Longer clips or unsupported streams may show a still image instead.
+Browsers follow a [local or server redirect](redirects.md). Chat crawlers get HTML with Open Graph tags. The original platforms serve photos and videos directly.
 
 Share only public URLs. The path identifies the post and may appear in server logs.
 
@@ -141,4 +139,4 @@ Share only public URLs. The path identifies the post and may appear in server lo
 
 The `/link` endpoint checks the URL format without fetching the post. The builder starts a separate preview request when you copy, preview or share. It follows one redirect for `on.soundcloud.com`, `vm.tiktok.com`, `vt.tiktok.com`, `tiktok.com/t/...` and Reddit `/r/.../s/...` app links and rejects private SoundCloud links with a secret token. The server never signs in, so private posts have no preview. Deleted posts and rate limits can also prevent a preview.
 
-The server normally caches metadata for five minutes and failed lookups for 15 seconds. On sharing.sh, an oEmbed fallback, an Open Graph-only X fallback or a failed X lookup leaves the usual preview cache empty so the next request can try the widget again. During a failure, sharing.sh can reuse media links for up to 30 minutes if X still shows the same post, author and attachment link. The server caches assembled MP4s for five minutes. The standalone server retries text-only X fallbacks after one minute. Both retry YouTube previews missing both counts after one minute. Chat apps may keep previews longer. To see what the server returns, [request the link as a crawler](self-hosting.md#check-a-deployment) or use the [Discord Embed Debugger](https://discord.com/developers/embeds).
+The server keeps most previews for five minutes, papers for longer, and incomplete previews and failed lookups for a shorter time. For an hour after that it still answers with the old preview while it fetches a new one. Chat apps may keep previews longer. To see what the server returns, [request the link as a crawler](self-hosting.md#check-a-deployment) or use the [Discord Embed Debugger](https://discord.com/developers/embeds).

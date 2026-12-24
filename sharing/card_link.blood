@@ -1,0 +1,48 @@
+namespace card_link
+
+priv const ROOT: str = "/card/v5"
+priv const OLD_ROOT: str = "/card/v4"
+priv const TAG: u64 = "?r=0123456789abcdef".len()
+
+pub struct Request {
+    pub link: links.Link
+    pub layout: cards.Layout
+}
+
+pub fn Request.parse(path: str) -> Option<Request> {
+    let shown = untagged(path.strip_prefix(ROOT) ?? (path.strip_prefix(OLD_ROOT) ?? return .None))
+    let layout: cards.Layout = if shown.starts_with("/discord/") { .Gallery } else { .Full }
+    let (route, query) = cut_query(shown)
+    let post = route.strip_prefix("/discord") ?? route
+    let link = links.Link.parse("${post.strip_suffix(".png") ?? return .None}$query") ?? return .None
+    let is_drawn = link.post is .GitHub(_, _) | .HuggingFace(_, _) && key(layout, "", link) == "$ROOT$shown"
+    if is_drawn { .Some(Request { link, layout }) } else { .None }
+}
+
+priv fn untagged(shown: view str) -> view str {
+    let at = shown.len().saturating_sub(TAG)
+    let is_tagged = (shown.matches_at(at, "?r=") || shown.matches_at(at, "&r="))
+        && shown.skip_bytes(at + 3, std.text.is_ascii_hexdigit) == shown.len()
+    if is_tagged { shown[..at] } else { shown }
+}
+
+priv fn cut_query(path: str) -> (str, str) from {} {
+    let at = path.find("?") ?? path.len()
+    ("${path[..at]}", "${path[at..]}")
+}
+
+pub fn key(layout: cards.Layout, origin: str, link: links.Link) -> str {
+    let shown = if link.post is .HuggingFace(hub, path) { "/hf/${hub.prefix()}$path" } else { link.share_path.clone() }
+    let (route, query) = cut_query(shown[..shown.find("#") ?? shown.len()])
+    "$origin$ROOT${if layout is .Gallery { "/discord" } else { "" }}$route.png$query"
+}
+
+pub fn address(layout: cards.Layout, origin: str, link: links.Link, preview: content.Preview) -> Option<str> {
+    if origin == "" { return .None }
+    let packed = std.buf.new<u8>()
+    preview.pack(mut packed)
+    let url = key(layout, origin, link)
+    let tag = std.text.fmt_hex_u64(std.hash.xxh64(packed.view_of(), 0), 16)
+    url.push(if url.contains("?") { "&r=$tag" } else { "?r=$tag" })
+    if url.len() <= 2048 { .Some(url) } else { .None }
+}

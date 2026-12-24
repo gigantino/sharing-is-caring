@@ -1,7 +1,7 @@
-<svg viewBox="0 0 360 216" xmlns="http://www.w3.org/2000/svg" stroke-linejoin="round" stroke-linecap="round">
+<svg viewBox="60 4 240 208" xmlns="http://www.w3.org/2000/svg" stroke-linejoin="round" stroke-linecap="round">
   <defs>
-    <linearGradient id="rim" x2=".4" y2="1"><stop stop-color="#eee"/><stop offset="1" stop-color="#555"/></linearGradient>
-    <linearGradient id="body" x2=".3" y2="1"><stop stop-color="#434343"/><stop offset="1" stop-color="#111"/></linearGradient>
+    <linearGradient id="rim" x2=".4" y2="1"><stop stop-color="#eeeeee"/><stop offset="1" stop-color="#555555"/></linearGradient>
+    <linearGradient id="body" x2=".3" y2="1"><stop stop-color="#434343"/><stop offset="1" stop-color="#111111"/></linearGradient>
   </defs>
   <path d="M136 68V64A24 24 0 0 1 160 40H272A24 24 0 0 1 296 64V126A24 24 0 0 1 272 150V186L224 150H156Z" fill="#171717" stroke="#585858" stroke-width="3"/>
   <path d="M88 30H200A24 24 0 0 1 224 54V126A24 24 0 0 1 200 150H136L88 186V150A24 24 0 0 1 64 126V54A24 24 0 0 1 88 30Z" fill="url(#body)" stroke="url(#rim)" stroke-width="3"/>

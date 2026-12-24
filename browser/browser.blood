@@ -1,0 +1,34 @@
+namespace links_browser
+
+@export("shorten")
+pub fn shorten(input: [u8], mut out: [u8]) -> u32 {
+    write((try { links.Link.parse(text(input)?)?.share_path }).ok(), mut out)
+}
+
+@export("resolve_input")
+pub fn resolve_input(input: [u8], mut out: [u8]) -> u32 {
+    write((try { links.Short.parse(text(input)?)?.input() }).ok(), mut out)
+}
+
+@export("destination")
+pub fn destination(agent_and_path: [u8], mut out: [u8]) -> u32 {
+    write((try { visit(text(agent_and_path)?)? }).ok(), mut out)
+}
+
+@export("received")
+pub fn received(form: [u8], mut out: [u8]) -> u32 { write((try { links.received(text(form)?) }).ok(), mut out) }
+
+priv fn visit(text: str) -> str fails { NotFound } {
+    let at = text.find("\n")?
+    links.Link.parse(text[at + 1..])?.into_destination(text[..at])
+}
+
+priv fn text(bytes: [u8]) -> str fails { NotFound } {
+    std.text.from_utf8_slice(bytes) catch { std.Malformed { .. } => fail NotFound {} }
+}
+
+priv fn write(result: Option<str>, mut out: [u8]) -> u32 {
+    let .Some(text) = result else { return 0 }
+    assert text.len() <= out.len()
+    out.copy_from(text).to_u32()
+}

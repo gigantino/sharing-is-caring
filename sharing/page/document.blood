@@ -1,0 +1,91 @@
+namespace page
+
+priv const MAX_PICTURES: u64 = 4
+
+pub struct Document {
+    pub site: str
+    pub title: str
+    pub description: str
+    pub accent: u32
+    pub player: str = ""
+    pub media: Vec<content.Media> = []
+    pub avatar: Option<(str, str)> = .None
+    pub component: Option<str> = .None
+    pub extra: Option<(str, str)> = .None
+}
+
+pub fn Document.answer(d: Document, r: Reading) -> str {
+    if r.crawler is .Preview { return d.json() }
+    let video: Option<str> = if d.media.is_empty() { .None } else { d.media[0].video.clone() }
+    let pictures = d.media.slice(0, if video.is_some() { 1 } else { std.num.min(d.media.len(), MAX_PICTURES) })
+    if pictures.is_empty() && d.avatar is .Some((url, name)) {
+        pictures.push(content.Media { image: "$url", alt: "$name" })
+    }
+    let (kind, card) = if video.is_some() || d.player != "" { ("video.other", "player") }
+        else if d.media.is_empty() { ("article", "summary") }
+        else { ("article", "summary_large_image") }
+    let original = html.escape_attr(r.link.original)
+    let title = html.escape_text(d.title)
+    let out = """
+        <!doctype html><html lang="en"><head>
+        <meta charset="utf-8">
+        <meta name="robots" content="noindex">
+        <link rel="canonical" href="$original">
+        <title>$title</title>
+
+        """
+    tag(mut out, "og:site_name", d.site)
+    tag(mut out, "og:url", r.link.original)
+    tag(mut out, "og:title", d.title)
+    tag(mut out, "og:description", d.description)
+    tag(mut out, "og:type", kind)
+    tag(mut out, "theme-color", "#${std.text.fmt_hex_u64(d.accent.to_u64(), 6)}")
+    tag(mut out, "twitter:card", card)
+    tag(mut out, "twitter:title", d.title)
+    tag(mut out, "twitter:description", d.description)
+    if pictures.get_view(0) is .Some(first) {
+        picture_tags(mut out, "twitter:image", first)
+    } else if r.link.post is .Shared(_, _) {
+        tag(mut out, "twitter:image", "${r.origin}/icon.png")
+    }
+    if video is .Some(url) {
+        tag(mut out, "og:video", url)
+        tag(mut out, "og:video:type", "video/mp4")
+        tag(mut out, "og:video:secure_url", url)
+    }
+    out.push(d.player)
+    for item in pictures { picture_tags(mut out, "og:image", item) }
+    if d.component is .Some(json) {
+        out.push("<script id=\"discord:component-embed\" type=\"application/json\">$json</script>\n")
+    }
+    out.push("</head><body><a href=\"$original\">$title</a></body></html>")
+    out
+}
+
+priv fn Document.json(d: Document) -> str {
+    let shown = d.component.clone() ?? d.summary()
+    let .Some((key, value)) = d.extra else { return shown }
+    "${shown[..shown.len() - 1]},\"$key\":$value}"
+}
+
+priv fn Document.summary(d: Document) -> str {
+    let parts: Vec<str> = [display("## ${words.markdown(d.title)}\n-# ${d.site}")]
+    if d.media.len() > 0 { parts.push(gallery([picture(d.media[0].image)])) }
+    component(parts, d.accent)
+}
+
+priv fn picture_tags(mut out: str, key: str, item: content.Media) {
+    tag(mut out, key, item.image)
+    if item.size is .Some(size) && key.starts_with("og:") { size_tags(mut out, key, size) }
+    if item.alt != "" { tag(mut out, "$key:alt", words.excerpt(item.alt, 1024, 20)) }
+}
+
+pub fn size_tags(mut out: str, key: str, size: content.Size) {
+    tag(mut out, "$key:width", "${size.width}")
+    tag(mut out, "$key:height", "${size.height}")
+}
+
+pub fn tag(mut out: str, key: str, value: str) {
+    let attribute = if key.starts_with("og:") { "property" } else { "name" }
+    out.push("<meta $attribute=\"$key\" content=\"${html.escape_attr(value)}\">\n")
+}

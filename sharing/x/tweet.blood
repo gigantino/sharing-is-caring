@@ -1,0 +1,182 @@
+namespace x
+
+priv const GOOD_BITRATE: u64 = 4_000_000
+
+priv struct Related { link: links.Link, repost: bool, shown: bool = false }
+
+priv fn is_denied(raw: str) -> bool {
+    let tweet = std.json.Cursor.new(raw)
+    json.text(tweet, ["__typename"]) == .Some("TweetTombstone") || is_protected(tweet)
+}
+
+priv fn is_protected(tweet: std.json.Cursor) -> bool {
+    json.flag(tweet, ["user", "protected"]) ?? false
+}
+
+pub fn parse(raw: str, id: str, full: str = "", shortened: Shortened = Shortened {}) -> Option<content.Preview> {
+    let tweet = std.json.Cursor.new(raw)
+    if json.text(tweet, ["id_str"])? != id { return .None }
+    let extra: content.Extra = .Nothing
+    let outer: Option<Related> = .None
+    if related(tweet, id) is .Some((post, found)) {
+        let further: Option<Related> = .None
+        if related(post, json.text(post, ["id_str"])?) is .Some((_, inner)) { further = .Some(inner) }
+        if show(post, further, "", Shortened {}) is .Some(shown) {
+            extra = .Quoted(content.Quote { url: found.link.original.clone(), story: shown, repost: found.repost })
+            found.shown = true
+        }
+        outer = .Some(found)
+    }
+    .Some(content.Preview { story: show(tweet, outer, full, shortened)?, extra })
+}
+
+priv fn related(tweet: std.json.Cursor, id: str) -> Option<(std.json.Cursor, Related)> {
+    if nested(tweet, "retweeted_status", id) is .Some(found) { return .Some(found) }
+    if nested(tweet, "retweeted_tweet", id) is .Some(found) { return .Some(found) }
+    nested(tweet, "quoted_tweet", id)
+}
+
+priv fn nested(tweet: std.json.Cursor, key: str, parent: str) -> Option<(std.json.Cursor, Related)> {
+    let post = tweet.field(key) ?? return .None
+    let id = json.text(post, ["id_str"])?
+    let link = post_at("$SITE${json.text(post, ["user", "screen_name"]) ?? "i"}/status/$id")?
+    if id == parent { .None } else { .Some((post, Related { link, repost: key != "quoted_tweet" })) }
+}
+
+priv fn show(tweet: std.json.Cursor, other: Option<Related>, full: str, followed: Shortened) -> Option<content.Story> {
+    let handle = json.text(tweet, ["user", "screen_name"])?
+    let own = post_at("$SITE$handle/status/${json.text(tweet, ["id_str"])?}")?
+    if !is_by_author(own) || is_protected(tweet) { return .None }
+    let shortened = Shortened { known: [], attached: followed.attached.clone() }
+    let (media, attachments) = attached(tweet, mut shortened)
+    let (raw, truncated) = wording(tweet, full, mut shortened)?
+    for (short, url) in followed.known {
+        if shortened.expand(short) == short { shortened.known.push((short.clone(), url.clone())) }
+    }
+    let card = json.text(tweet, ["card", "url"]) ?? ""
+    if web.is_url(card) { shortened.known.push((card.clone(), shortened.expand(card))) }
+    let text = caption(raw, shortened, other)
+    let replies = if json.at(tweet, ["reply_count"]).is_some() { "reply_count" } else { "conversation_count" }
+    let is_quoting = other is .Some(o) && o.shown
+    if !is_quoting && text == "" && media.is_empty() { return .None }
+    .Some(content.Story {
+        avatar: avatar(json.text(tweet, ["user", "profile_image_url_https"]) ?? ""),
+        published: words.seconds(json.text(tweet, ["created_at"]) ?? ""),
+        language: two_letters(json.text(tweet, ["lang"]) ?? ""),
+        text,
+        truncated,
+        media,
+        attachments: .Some(attachments),
+        counts: content.Counts {
+            likes: json.count(tweet, ["favorite_count"]),
+            replies: json.count(tweet, [replies]),
+            reposts: json.count(tweet, ["retweet_count"]),
+            quotes: json.count(tweet, ["quote_count"]),
+        },
+        ..content.Story.by(json.text(tweet, ["user", "name"]), handle)
+    })
+}
+
+priv fn attached(tweet: std.json.Cursor, mut shortened: Shortened) -> (Vec<content.Media>, Vec<u64>) {
+    let media: Vec<content.Media> = []
+    let places: Vec<u64> = []
+    let items = json.items(tweet, ["mediaDetails"], 4)
+    for i in 0..items.len() {
+        let item = items[i]
+        let image = web.cdn_url(json.text(item, ["media_url_https"]) ?? "", ["pbs.twimg.com"]) ?? continue
+        let video = best_mp4(json.items(item, ["video_info", "variants"], 20))
+        let alt = json.text(item, ["ext_alt_text"]) ?? ""
+        media.push(content.Media { image, video, size: json.size(item, ["original_info"]), alt })
+        places.push(i)
+        if json.text(item, ["url"]) is .Some(url) { shortened.attached.push(url) }
+    }
+    if card_picture(tweet) is .Some(picture) && !media.any({ m => m.image == picture.image }) { media.push(picture) }
+    (media, places)
+}
+
+priv fn wording(tweet: std.json.Cursor, full: str, mut shortened: Shortened) -> Option<(str, bool)> {
+    let raw = json.text(tweet, ["text"]) ?? ""
+    let note = json.at(tweet, ["note_tweet"]) ?? std.json.Cursor.new("{}")
+    if json.text(note, ["text"]) is .Some(whole) && whole != "" {
+        shortened.learn(json.items(note, ["entity_set", "urls"], 100))
+        return .Some((whole, false))
+    }
+    shortened.learn(json.items(tweet, ["entities", "urls"], 100))
+    if full == "" { return .Some((raw, json.text(note, ["id"]).is_some())) }
+    if continues(full, raw) { .Some(("$full", false)) } else { .None }
+}
+
+priv fn Shortened.learn(mut links: Shortened, urls: Vec<std.json.Cursor>) {
+    for item in urls {
+        let target = json.text(item, ["expanded_url"]) ?? ""
+        if web.is_url(target) { links.known.push((json.text(item, ["url"]) ?? "", target)) }
+    }
+}
+
+priv fn best_mp4(variants: Vec<std.json.Cursor>) -> Option<str> {
+    let best = ""
+    let top = std.i64.MIN
+    for v in variants {
+        if json.text(v, ["content_type"]) != .Some("video/mp4") { continue }
+        let bitrate = json.count(v, ["bitrate"]) ?? 0
+        let rank = if bitrate <= GOOD_BITRATE { bitrate.to_i64() } else { 0 - bitrate.to_i64() }
+        if rank >= top && web.cdn_url(json.text(v, ["url"]) ?? "", ["video.twimg.com"]) is .Some(url) {
+            best = url
+            top = rank
+        }
+    }
+    if best == "" { .None } else { .Some(best) }
+}
+
+priv fn card_picture(tweet: std.json.Cursor) -> Option<content.Media> {
+    let values = json.at(tweet, ["card", "binding_values"])?
+    for key in ["photo_image_full_size_large", "summary_photo_image_large", "photo_image_full_size", "thumbnail_image"] {
+        let .Ok(card) = try values.field(key) else { continue }
+        let image = web.cdn_url(json.text(card, ["image_value", "url"]) ?? "", ["pbs.twimg.com"]) ?? continue
+        let alt = json.text(values, ["description", "string_value"]) ?? ""
+        return .Some(content.Media { image, size: json.size(card, ["image_value"]), alt })
+    }
+    .None
+}
+
+priv fn continues(full: str, raw: str) -> bool {
+    let opening = words.trimmed(std.text.trim_matches(without_last_links(markup.decode_entities(raw)), "…"))
+    opening != "" && full.len() > opening.len() + "…".len() && markup.decode_entities(full).starts_with(opening)
+}
+
+priv struct Caption { text: str = "", urls: Vec<str> = [] }
+
+priv fn Caption.add(mut c: Caption, url: str, gap: str, other: Option<Related>) {
+    if other is .Some(o) && o.shown && points_at(url, o) { return }
+    c.text.push(gap)
+    c.text.push(url)
+    c.urls.push("$url")
+}
+
+priv fn points_at(url: str, other: Related) -> bool { post_at(url) is .Some(link) && link.post == other.link.post }
+
+priv fn caption(raw: str, shortened: Shortened, other: Option<Related>) -> str {
+    if other is .Some(o) && o.shown && o.repost { return "" }
+    let source = markup.decode_entities(raw)
+    let shown = Caption {}
+    let at: u64 = 0
+    for (from, to) in web_links(source) {
+        shown.text.push(source[at..from])
+        let url = "${source[from..to]}"
+        if !shortened.attached.contains(url) { shown.add(shortened.expand(url), "", other) }
+        at = to
+    }
+    shown.text.push(source[at..])
+    for (_, url) in shortened.known {
+        if !shown.urls.contains(url) { shown.add(url, "\n\n", other) }
+    }
+    if other is .Some(o) && !o.shown && !shown.urls.any({ url => points_at(url, o) }) {
+        shown.add(o.link.original, "\n\n", other)
+    }
+    words.trimmed(shown.text)
+}
+
+priv fn Shortened.expand(links: Shortened, url: str) -> str {
+    for (short, target) in links.known { if short == url { return target.clone() } }
+    "$url"
+}

@@ -1,0 +1,158 @@
+namespace links
+
+@derive(Copy)
+pub struct Url {
+    pub path: view str
+    pub parts: [view str]
+    pub params: view str
+    pub fragment: view str
+}
+
+pub fn Url.new(text: view str, parts: [view str]) -> Url {
+    let rest = cut(text, '#').0
+    Url { path: path_of(text), parts, params: cut(rest, '?').1, fragment: text[rest.len()..] }
+}
+
+pub fn Url.len(url: Url) -> u64 { url.parts.len() }
+
+pub fn Url.at(url: Url, index: u64) -> view str {
+    if index < url.parts.len() { url.parts[index] } else { "" }
+}
+
+pub fn Url.skip(move url: Url, count: u64) -> Url {
+    if count >= url.parts.len() { return Url { path: "", parts: url.parts[url.parts.len()..], ..url } }
+    Url { path: url.path[url.offset(count)..], parts: url.parts[count..], ..url }
+}
+
+pub fn Url.take(url: Url, count: u64) -> view str {
+    let end = if count < url.parts.len() { url.offset(count) - 1 } else { url.path.len() }
+    url.path[..end]
+}
+
+pub fn Url.offset(url: Url, count: u64) -> u64 {
+    let offset = count
+    for part in url.parts[..count] { offset += part.len() }
+    offset
+}
+
+pub fn Url.host(move url: Url) -> (str, Url) {
+    let (host, port, path) = match (lower(url.at(0)), url.at(1)) {
+        ("https:", "") => (url.at(2), ":443", url.skip(3)),
+        ("http:", "") => (url.at(2), ":80", url.skip(3)),
+        _ => (url.at(0), ":443", url.skip(1)),
+    }
+    let end = host.len() - (if host.ends_with(port) { port.len() } else { 0 })
+    let name = lower(host[..end])
+    (name, path)
+}
+
+priv fn require(ok: bool) fails { NotFound } {
+    if !ok { fail NotFound {} }
+}
+
+priv fn without_slash(text: view str) -> view str {
+    if text.starts_with("/") { text[1..] } else { text }
+}
+
+priv fn without_www(host: view str) -> view str {
+    if host.starts_with("www.") { host[4..] } else { host }
+}
+
+priv fn path_of(text: view str) -> view str { words.without_end(cut(cut(text, '#').0, '?').0, "/") }
+
+priv fn cut(text: view str, separator: u8) -> (view str, view str) {
+    let at = text.find_byte_in(0, text.len(), separator)
+    (text[..at], if at < text.len() { text[at + 1..] } else { "" })
+}
+
+priv fn split(text: view str, separator: u8) -> Vec<view str> {
+    let parts: Vec<view str> = Vec.with_capacity(8)
+    let from: u64 = 0
+    loop {
+        let to = text.find_byte_in(from, text.len(), separator)
+        let part: view str = text[from..to]
+        parts.push(part)
+        if to == text.len() { return parts }
+        from = to + 1
+    }
+}
+
+priv fn lower(text: view str) -> str {
+    text.to_owned().ascii_lower_str()
+}
+
+priv fn handle(text: view str, max: u64, symbols: view str) -> bool {
+    let bytes: [u8] = text
+    let extra: [u8] = symbols
+    !text.is_empty() && text.len() <= max
+        && bytes.all({ b => std.text.is_ascii_alnum(b) || extra.any({ e => e == b }) })
+}
+
+priv fn digits(text: view str) -> bool {
+    let bytes: [u8] = text
+    !text.is_empty() && bytes.all({ b => std.text.is_ascii_digit(b) })
+}
+
+priv fn hex(text: view str) -> bool {
+    let bytes: [u8] = text
+    bytes.all({ b => std.text.is_ascii_hexdigit(b) })
+}
+
+priv fn number(text: view str, max: u64) -> u64 fails { NotFound } {
+    require(digits(text))?
+    let n = std.num.parse_u64(text) ?? fail NotFound {}
+    require(n <= max)?
+    n
+}
+
+priv fn ordinal(text: view str, max: u64) -> u64 fails { NotFound } {
+    require(!text.starts_with("0"))?
+    number(text, max)?
+}
+
+priv fn percent_decode(text: view str) -> str fails { NotFound } {
+    let decoded = ""
+    std.enc.push_percent_decode_lossy(mut decoded, text)
+    require(!decoded.contains("\u{fffd}"))?
+    decoded
+}
+
+priv fn percent_encode(text: view str) -> str {
+    let bytes: [u8] = text
+    let encoded = std.bytes.Bytes.with_capacity(bytes.len())
+    for b in bytes {
+        if std.text.is_ascii_alnum(b) || b == '/' || b == '-' || b == '_' || b == '.' || b == '~' || b == '@' {
+            encoded.push_byte(b)
+        } else {
+            encoded.push_byte('%')
+            encoded.push_hex(b.to_u64(), 2, .Upper)
+        }
+    }
+    encoded.to_str() ?? ""
+}
+
+priv fn query(params: view str, key: view str) -> str fails { NotFound } {
+    let rest = params
+    while !rest.is_empty() {
+        let (pair, tail) = cut(rest, '&')
+        let (name, value) = cut(pair, '=')
+        if form(name) == key { return form(value) }
+        rest = tail
+    }
+    fail NotFound {}
+}
+
+priv fn form(text: view str) -> str {
+    let decoded = ""
+    std.enc.push_percent_decode_form_lossy(mut decoded, text)
+    decoded
+}
+
+priv fn repository_path(raw: view str) -> str fails { NotFound } {
+    let path = percent_decode(raw)?
+    for c in path.chars() { require(c >= 32 && c != '\\' && (c < 127 || c > 159))? }
+    for part in split(path, '/') { require(!(part is "" | "." | ".."))? }
+    let encoded = percent_encode(path)
+    require(encoded.len() <= 1500)?
+    encoded
+}

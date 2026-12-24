@@ -1,0 +1,77 @@
+namespace x
+
+priv const HEAD_LIMIT: u64 = 128 * 1024
+
+priv fn string(text: str, key: str) -> Option<str> { json.text(std.json.Cursor.new(words.after(text, "$key:")?), []) }
+
+priv fn number(text: str, key: str) -> Option<u64> {
+    words.leading_number(words.after(text, "$key:")?)
+}
+
+priv fn record(page: str, id: str) -> Option<str> {
+    let start = page.find("focalTweetId:\"$id\",") ?? return .None
+    let end = page.find_from("},isSinglePost:", start) ?? return .None
+    .Some("${page[start..end]}".replace("\\x3C", "<"))
+}
+
+pub fn read_page(page: str, id: str) -> Option<content.Story> {
+    let head = markup.head(page, HEAD_LIMIT)
+    let link = post_at(head.property("og:url")?)?
+    if link.post != links.Post.X("$id") || !is_by_author(link) { return .None }
+    let user = author(link)
+    let post = record(page, id) ?? ""
+    let full = string(words.after(post, ",screenName:\"$user\",status:\"available\",") ?? "", "text")
+    let text = (full.clone() ?? head.property("og:description")?).replace(OLD_SHORT, SHORT)
+    let name = head.property("og:title") ?? ""
+    let media: Vec<content.Media> = []
+    if picture(post, head) is .Some(image) { media.push(image) }
+    .Some(content.Story {
+        avatar: avatar(string(post, "authorAvatarUrl") ?? ""),
+        published: words.seconds(head.property("article:published_time") ?? ""),
+        text: words.trimmed(text),
+        truncated: full.is_none() && text.ends_with("…"),
+        media,
+        counts: content.Counts { replies: number(post, "replyCount") },
+        ..content.Story.by((try name.strip_suffix(" (@$user) on X")).ok(), user)
+    })
+}
+
+priv fn avatar(url: str) -> Option<str> { web.cdn_url(url.replace("_normal.", "_200x200."), ["pbs.twimg.com"]) }
+
+priv fn picture(post: str, head: markup.Head) -> Option<content.Media> {
+    .Some(large_picture(post) ?? content.Media { image: web.cdn_url(head.property("og:image")?, ["jf.x.com"])? })
+}
+
+priv fn large_picture(post: str) -> Option<content.Media> {
+    let info = words.after(post, ",image:")?
+    let image = words.after(info, ",isContent:!0")?
+    let size = content.Size.checked(number(image, "width"), number(info, "height"))
+    let url = string(image, "url")?.replace("format=webp", "format=jpg")
+    .Some(content.Media { image: web.cdn_url(url, ["pbs.twimg.com"])?, size })
+}
+
+pub fn read_embed(raw: str, id: str) -> Option<content.Story> {
+    let data = std.json.Cursor.new(raw)
+    let own = post_at(json.text(data, ["url"])?)?
+    if own.post != links.Post.X("$id") || !is_by_author(own) { return .None }
+    let html = json.text(data, ["html"])?.replace(OLD_SHORT, SHORT)
+    let start = html.find("<p ") ?? return .None
+    let paragraph = "${html[start + 1..html.find_from("</p>", start) ?? return .None]}"
+    let text = ""
+    for piece in paragraph.split("<") {
+        let tag = piece.split_once(">") ?? continue
+        let target = words.after(tag.before, "href=\"") ?? ""
+        if tag.before == "br" { text.push("\n") }
+        text.push(if target.starts_with(SHORT) { target[..short_end(target, 0)] } else { tag.after[..] })
+    }
+    text = words.trimmed(markup.decode_entities(text))
+    let language = words.after(paragraph, "lang=\"")?
+    .Some(content.Story {
+        language: two_letters(language[..language.find("\"") ?? 0]),
+        truncated: without_last_links(text).ends_with("…"),
+        text,
+        ..content.Story.by(json.text(data, ["author_name"]), author(own))
+    })
+}
+
+pub fn two_letters(language: str) -> Option<str> { if language.len() == 2 { .Some("$language") } else { .None } }

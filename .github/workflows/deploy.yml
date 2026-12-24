@@ -13,16 +13,10 @@ concurrency:
   group: sharing-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  CARGO_PROFILE_DEV_DEBUG: "0"
-  CARGO_PROFILE_TEST_DEBUG: "0"
-  CARGO_INCREMENTAL: "0"
-  CARGO_TERM_COLOR: always
-
 jobs:
   build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # https://github.com/actions/checkout/releases/tag/v7.0.1
         with:
@@ -31,30 +25,27 @@ jobs:
         with:
           node-version: "24"
           package-manager-cache: false
-      - name: Install build tools
+      - name: Install Blood
         run: |
-          rustup toolchain install 1.96.1 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
-          rustup default 1.96.1
-          npm ci
-          cargo install --locked --debug worker-build --version 0.9.0
-          archive=wasm-bindgen-0.2.130-x86_64-unknown-linux-musl
-          curl --retry 3 -fsSL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/$archive.tar.gz" -o "$RUNNER_TEMP/wasm-bindgen.tar.gz"
-          echo "9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f  $RUNNER_TEMP/wasm-bindgen.tar.gz" | sha256sum --check
-          tar -xzf "$RUNNER_TEMP/wasm-bindgen.tar.gz" -C "$RUNNER_TEMP" "$archive/wasm-bindgen"
-          echo "$RUNNER_TEMP/$archive" >> "$GITHUB_PATH"
-      - name: Test the Rust application
+          archive=blood-0.0.22-linux-x86_64.tar.gz
+          curl --retry 3 -fsSL "https://github.com/anomalyco/blood/releases/download/v0.0.22/$archive" -o "$RUNNER_TEMP/$archive"
+          echo "f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b  $RUNNER_TEMP/$archive" | sha256sum --check
+          mkdir "$RUNNER_TEMP/blood"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+          echo /usr/lib/llvm-22/bin >> "$GITHUB_PATH"
+      - run: npm ci
+      - run: npm run build
+      - name: Check and test the code
         run: |
-          cargo fmt --all -- --check
-          cargo test --workspace --locked --features deploy
-          cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-          cargo clippy --locked --lib --target wasm32-unknown-unknown -- -D warnings
-      - name: Build and test the site
+          blood check
+          blood lint
+          blood test
+      - name: Test the finished site
         run: |
-          npm run build
-          node --test tests/*.cjs
-          npm run test:dev
-          npx wrangler deploy --dry-run -c widget/wrangler.toml
-          npx wrangler deploy --dry-run
+          blood build pack.main -o build/pack
+          npm test
+          npx wrangler versions upload --dry-run
       - if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # https://github.com/actions/upload-artifact/releases/tag/v7.0.2
         with:
@@ -68,7 +59,7 @@ jobs:
   deploy:
     needs: build
     if: github.repository == 'notes-supply/sharing-is-caring' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     environment:
       name: production

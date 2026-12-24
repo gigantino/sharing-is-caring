@@ -1,0 +1,15 @@
+namespace links
+
+pub fn received(form: view str) -> str from {} {
+    let path = "/#share="
+    for key in ["url", "text", "title"] {
+        let text = query(form, key) ?? ""
+        for span in words.links(text) {
+            let url: view str = text[span.from..span.to]
+            if url.len() > LIMIT || !(lower(cut(url, ':').0) is "https" | "http") { continue }
+            std.enc.push_percent(mut path, url, .Component)
+            return path
+        }
+    }
+    path
+}

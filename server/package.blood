@@ -1,0 +1,10 @@
+Package {
+    name: "server"
+    entry: "server.main"
+    deps: [
+        Dep { name: "sharing", caps: [.Clock] }
+        Dep { name: "links" }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "cache", source: .Blood }
+    ]
+}

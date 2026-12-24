@@ -1,0 +1,20 @@
+namespace pack
+
+@derive(std.Json)
+priv struct Row { preview: content.Preview }
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad }
+{
+    let args = std.os.args()
+    if args.len() != 1 {
+        std.sys.Stdio.eprintln("Usage: pack PREVIEWS.jsonl")
+        return 2
+    }
+    for line in std.sys.Fs.read_text(args[0])?.lines() {
+        let row = std.json.decode<Row>(line)?
+        let packed = content.pack(content.Entry { until_s: std.u64.MAX, found: .Some(row.preview.clone()) })
+        std.sys.Stdio.write_out("${std.enc.base64_str(packed.view_of(), .Standard)}\n")?
+    }
+    0
+}

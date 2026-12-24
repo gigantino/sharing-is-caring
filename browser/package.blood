@@ -1,0 +1,7 @@
+Package {
+    name: "links-browser"
+    entry: "links_browser"
+    caps: []
+    deps: [Dep { name: "links", caps: [] }]
+    ffi: Ffi { symbols: ["shorten", "resolve_input", "destination", "received"] }
+}

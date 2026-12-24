@@ -1,0 +1,35 @@
+namespace sharing
+
+priv layer web.Upstream.Redirect(move target: str): web.Upstream {
+    fn send_all(gets: [web.Get]) -> Vec<Result<web.Reply, web.Refused>> {
+        [Result<web.Reply, web.Refused>.Ok(web.Reply { status: 302, headers: [("Location", target.clone())] }) for _ in gets]
+    }
+}
+
+priv fn resolved(input: str, target: str) -> str fails { NotFound } {
+    let short = links.Short.parse(input)?
+    provide { web.Upstream.Redirect("$target") } {
+        let link = destination(short) catch { why => return "$why" }
+        short.apply(mut link)
+        link.share_path
+    }
+}
+
+test "an app link leads to a post on its own site" {
+    assert resolved("/sv/on.soundcloud.com/Token?t=83", "https://soundcloud.com/a/b?utm_source=x")? == "/sv/sc/a/b?t=83"
+    assert resolved("reddit.com/r/comics/s/Token", "/r/comics/comments/15iyszj/slug/?share_id=x")? == "/rd/15iyszj"
+    assert resolved("vm.tiktok.com/Token", "https://www.tiktok.com/@/video/123?_r=1&u_code=x")? == "/tt/123"
+    for target in [
+        "https://x.com/jack/status/20"
+        "http://www.tiktok.com/@a/video/1"
+        "https://user@www.tiktok.com/@a/video/1"
+        "https://www.tiktok.com:8080/@a/video/1"
+        "https://www.tiktok.com/?_r=1"
+        "https://vm.tiktok.com/other"
+        "https://evil.test/@a/video/1"
+        "//evil.test/@a/video/1"
+        ""
+    ] {
+        assert resolved("vm.tiktok.com/Token", target)? == "Refused.Missing"
+    }
+}

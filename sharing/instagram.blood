@@ -1,0 +1,52 @@
+namespace instagram
+
+priv const CDNS: [str; 2] = ["cdninstagram.com", "fbcdn.net"]
+
+pub fn fetch(code: str) -> content.Preview needs { web.Upstream } fails { web.Refused } {
+    let page = "https://www.instagram.com/p/$code/"
+    let script: web.Read = .Between { start: "\"contextJSON\":", end: "</script>", limit: 1024 * 1024 }
+    let context = web.text(web.Get { url: "${page}embed/captioned/", read: script }) ?? ""
+    if embedded(context, code) is .Some(story) { return content.Preview { story } }
+    content.Preview { story: open_graph(web.text(web.Get { url: page })?) ?? fail .Invalid }
+}
+
+pub fn embedded(context: str, code: str) -> Option<content.Story> {
+    let data = json.text(std.json.Cursor.new(context), [])?
+    let post = json.at(std.json.Cursor.new(data), ["gql_data", "shortcode_media"])?
+    if json.text(post, ["shortcode"])? != code { return .None }
+    let story = content.Story.by(json.text(post, ["owner", "full_name"]), json.text(post, ["owner", "username"])?)
+    let slides = json.items(post, ["edge_sidecar_to_children", "edges"], 20)
+    story.media = [item for slide in slides if photo(slide, ["node"]) is .Some(item)]
+    if slides.is_empty() { story.media.push(photo(post, [])?) }
+    if story.media.is_empty() { return .None }
+    for first in json.items(post, ["edge_media_to_caption", "edges"], 1) {
+        story.text = json.text(first, ["node", "text"]) ?? ""
+    }
+    story.avatar = web.cdn_url(json.text(post, ["owner", "profile_pic_url"]) ?? "", CDNS)
+    story.published = json.time(post, ["taken_at_timestamp"])
+    story.counts.likes = json.count(post, ["edge_liked_by", "count"])
+    story.counts.replies = json.count(post, ["edge_media_to_comment", "count"])
+    story.counts.views = json.count(post, ["video_view_count"])
+    .Some(story)
+}
+
+priv fn photo(parent: std.json.Cursor, path: [str]) -> Option<content.Media> {
+    let node = json.at(parent, path)?
+    .Some(content.Media {
+        image: web.cdn_url(json.text(node, ["display_url"])?, CDNS)?,
+        video: web.cdn_url(json.text(node, ["video_url"]) ?? "", CDNS),
+        size: json.size(node, ["dimensions"]),
+        alt: json.text(node, ["accessibility_caption"]) ?? "",
+    })
+}
+
+pub fn open_graph(html: str) -> Option<content.Story> {
+    let head = markup.head(html, 128 * 1024)
+    let video = head.property("og:video:secure_url") ?? head.property("og:video") ?? ""
+    let image = web.cdn_url(head.property("og:image")?, CDNS)?
+    .Some(content.Story {
+        media: [content.Media { image, video: web.cdn_url(video, CDNS) }],
+        title: head.property("og:title") ?? head.property("twitter:title")?,
+        text: head.property("og:description") ?? "",
+    })
+}

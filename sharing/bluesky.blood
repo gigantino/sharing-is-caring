@@ -1,0 +1,85 @@
+namespace bluesky
+
+priv const CDNS: [str; 2] = ["cdn.bsky.app", "video.bsky.app"]
+
+pub fn fetch(actor: str, key: str) -> content.Preview needs { web.Upstream } fails { web.Refused } {
+    let post = "at://$actor/app.bsky.feed.post/$key"
+    let api = "https://public.api.bsky.app/xrpc/app.bsky.feed.getPostThread"
+    let thread = web.text(web.Get { url: "$api?uri=$post&depth=0&parentHeight=0" })?
+    content.Preview { story: story(thread) ?? fail .Missing }
+}
+
+pub fn story(thread: str) -> Option<content.Story> {
+    let post = json.at(std.json.Cursor.new(thread), ["thread", "post"])?
+    let embed = json.at(post, ["embed", "media"]) ?? json.at(post, ["embed"]) ?? std.json.Cursor.new("{}")
+    let external = json.at(embed, ["external"]) ?? std.json.Cursor.new("{}")
+    let media: Vec<content.Media> = []
+    for (node, key) in [(embed, "thumbnail"), (external, "thumb")] {
+        if picture(node, key) is .Some(item) { media.push(item) }
+    }
+    for photo in json.items(embed, ["images"], 4) {
+        if picture(photo, "fullsize") is .Some(item) { media.push(item) }
+    }
+    let spoken = json.items(post, ["record", "langs"], 2)
+    let language: Option<str> = if spoken.len() == 1 { json.text(spoken[0], []) } else { .None }
+    .Some(content.Story {
+        avatar: web.cdn_url(json.text(post, ["author", "avatar"]) ?? "", CDNS),
+        published: words.seconds(json.text(post, ["record", "createdAt"]) ?? ""),
+        text: caption(json.at(post, ["record"])?, json.text(external, ["uri"]) ?? "")?,
+        language: language.filter { code => code.len() == 2 },
+        media,
+        counts: content.Counts {
+            likes: json.count(post, ["likeCount"]),
+            replies: json.count(post, ["replyCount"]),
+            reposts: json.count(post, ["repostCount"]),
+            quotes: json.count(post, ["quoteCount"]),
+            bookmarks: json.count(post, ["bookmarkCount"]),
+        },
+        ..content.Story.by(json.text(post, ["author", "displayName"]), json.text(post, ["author", "handle"])?)
+    })
+}
+
+priv fn picture(node: std.json.Cursor, key: str) -> Option<content.Media> {
+    .Some(content.Media {
+        image: web.cdn_url(json.text(node, ["$key"])?, CDNS)?,
+        size: json.size(node, ["aspectRatio"]),
+        alt: json.text(node, ["alt"]) ?? "",
+    })
+}
+
+priv fn caption(record: std.json.Cursor, move card: str) -> Option<str> {
+    let raw = json.text(record, ["text"])?
+    let text = ""
+    let at: u64 = 0
+    for facet in json.items(record, ["facets"], 100) {
+        let start = json.count(facet, ["index", "byteStart"]) ?? continue
+        let end = json.count(facet, ["index", "byteEnd"]) ?? continue
+        let url = target(facet) ?? continue
+        let is_inside = at <= start && start < end && end <= raw.len()
+        if !is_inside || !raw.is_char_boundary(start) || !raw.is_char_boundary(end) { continue }
+        let label: view str = raw[start..end]
+        text.push(raw[at..start])
+        if !url.contains(words.without_end(words.without_end(label, "…"), "...")) { text.push("$label ") }
+        text.push(url)
+        at = end
+    }
+    text.push(raw[at..])
+    for url in [card, quoted(record) ?? ""] {
+        if web.is_url(url) && !text.contains(url) { text.push("\n\n$url") }
+    }
+    .Some(text)
+}
+
+priv fn target(facet: std.json.Cursor) -> Option<str> {
+    for feature in json.items(facet, ["features"], 10) {
+        if json.text(feature, ["uri"]) is .Some(url) && web.is_url(url) { return .Some(url) }
+    }
+    .None
+}
+
+priv fn quoted(record: std.json.Cursor) -> Option<str> {
+    let uri = json.text(record, ["embed", "record", "uri"]) ?? json.text(record, ["embed", "record", "record", "uri"])?
+    let path = uri.strip_prefix("at://") ?? return .None
+    let link = links.Link.parse("/b/${path.replace("/app.bsky.feed.post/", "/")}") ?? return .None
+    .Some(link.original)
+}

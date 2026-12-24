@@ -1,0 +1,39 @@
+namespace page.github
+
+priv fn seen(input: str, story: content.Story, details: content.GitHub) -> str fails { NotFound } {
+    let link = links.Link.parse(input)?
+    let reading = page.Reading { link, origin: "https://s.test", crawler: .Preview }
+    render(reading, content.Preview { story: story.clone(), extra: .GitHub(details.clone()) }, details)
+}
+
+test "a long description fills the message and ends with a link" {
+    let story = content.Story { title: "Fix it", handle: .Some("@ada"), text: "a*b_<c> ".repeat(500) }
+    let details = content.GitHub { repo: "a/b", context: "Pull request #1", state: .Some(.Open) }
+    let shown = seen("/gh/a/b/pr/1", story, details)?
+    assert shown.len() <= page.MAX_BYTES
+    assert shown.len() > page.MAX_BYTES - 200
+    assert shown.contains("… [Read full post](https://github.com/a/b/pull/1)")
+    assert shown.contains("/card/v5/discord/gh/a/b/pr/1.png?r=")
+}
+
+test "a title the card cannot draw is written out" {
+    let story = content.Story { title: "修复 [它]", handle: .Some("@ada"), text: "正文", published: .Some(0) }
+    let details = content.GitHub { repo: "a/b", context: "Issue #1", state: .Some(.Closed) }
+    details.facts.push(content.Fact { text: "bug" })
+    let shown = seen("/gh/a/b/i/1", story, details)?
+    for part in [
+        "## 修复 \\\\[它\\\\]\\n-# Closed · @ada · 1 Jan 1970", "正文", "-# bug",
+        "[a/b](https://github.com/a/b) · [Issue #1](https://github.com/a/b/issues/1)",
+    ] {
+        assert shown.contains(part)
+    }
+    assert !shown.contains("/card/")
+}
+
+test "selected lines link their raw text, blame and history" {
+    let details = content.GitHub { repo: "a/b", context: "main", code: .Some(.Source { text: "one\ntwo\n", total: .Some(2) }) }
+    let shown = seen("/gh/a/b/b/main/c/d.md?L2", content.Story { title: "c/d.md" }, details)?
+    let base = "https://github.com/a/b"
+    let links = "[c/d.md]($base/blob/main/c/d.md?plain=1#L2) · [Raw](https://raw.githubusercontent.com/a/b/main/c/d.md)"
+    assert shown.contains("$links · [Blame]($base/blame/main/c/d.md#L2) · [History]($base/commits/main/c/d.md)")
+}

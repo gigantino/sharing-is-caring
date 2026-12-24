@@ -1,0 +1,88 @@
+namespace words
+
+@derive(Copy, Eq, Show)
+pub struct Span { pub from: u64, pub to: u64 }
+
+pub fn links(text: str) -> Vec<Span> {
+    let found: Vec<Span> = []
+    let at: u64 = 0
+    while at < text.len() {
+        let next = text.decode_char(at)
+        if !std.text.is_alphanumeric(next.c) {
+            at += next.len
+            continue
+        }
+        let end = skip(text, at, { c => std.text.is_alphanumeric(c) || "._-+%".contains(std.text.from_scalar(c)) })
+        let span = link_at(text, at, end)
+        at = end
+        if span is .Some(link) {
+            found.push(link)
+            at = link.to
+        }
+    }
+    found
+}
+
+pub fn has_link(text: str) -> bool { !links(text).is_empty() }
+
+priv fn link_at(text: str, from: u64, end: u64) -> Option<Span> {
+    if text.matches_at(end, "://") {
+        let scheme = text.rskip_bytes(end, std.text.is_ascii_alpha)
+        let host = end + "://".len()
+        let to = host_end(text, host)
+        return if scheme == end || to == host { .None } else { .Some(Span { from: scheme, to: address_end(text, to) }) }
+    }
+    let email = text.matches_at(end, "@")
+    let host = if email { end + 1 } else { from }
+    let to = host_end(text, host)
+    let is_part = from > 0 && (text.byte(from - 1) == '/' || text.byte(from - 1) == '@')
+    if is_part || !is_domain(text[host..to]) { return .None }
+    .Some(Span { from, to: if email { to } else { address_end(text, to) } })
+}
+
+priv fn host_end(text: str, from: u64) -> u64 {
+    let end = from
+    let at = from
+    while at < text.len() {
+        let next = text.decode_char(at)
+        at += next.len
+        if std.text.is_alphanumeric(next.c) || next.c == '_' {
+            end = at
+        } else if next.c != '-' && (next.c != '.' || at > end + 1) {
+            break
+        }
+    }
+    end
+}
+
+priv fn is_domain(host: str) -> bool {
+    let dot = host.rfind(".") ?? return false
+    host.len() - dot > 2 && host.skip_bytes(dot + 1, std.text.is_ascii_alpha) == host.len()
+}
+
+priv fn address_end(text: str, host: u64) -> u64 {
+    let port = if text.matches_at(host, ":") { text.skip_bytes(host + 1, std.text.is_ascii_digit) } else { host }
+    let end = if port > host + 1 { port } else { host }
+    if !["/", "?", "#"].any({ mark => text.matches_at(end, mark) }) { return end }
+    let depth: u64 = 0
+    let at = end
+    while at < text.len() {
+        let next = text.decode_char(at)
+        at += next.len
+        match next.c {
+            '(' | '[' | '{' => { depth += 1 }
+            ')' | ']' | '}' => {
+                if depth == 0 { break }
+                depth -= 1
+                end = at
+            }
+            '?' | '!' | '.' | ',' | ':' | ';' | '*' | '\'' => {}
+            '"' | '<' | '>' | '`' | '|' => break,
+            _ => {
+                if next.c < ' ' || std.text.is_whitespace(next.c) { break }
+                end = at
+            }
+        }
+    }
+    end
+}

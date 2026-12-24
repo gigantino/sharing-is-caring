@@ -1,0 +1,97 @@
+namespace research
+
+priv fn from_biorxiv(body: str, id: str) -> Option<Record> {
+    let (doi, wanted) = versioned(id)
+    let editions = json.items(std.json.Cursor.new(body), ["collection"], std.u64.MAX)
+    editions.retain { item => wanted == "" || text(item, ["version"]) == wanted }
+    let item = editions.pop() ?? return .None
+    let license = text(item, ["license"]).replace("_", " ").ascii_upper_str()
+    let server = text(item, ["server"]).ascii_lower_str()
+    let paper = content.Paper {
+        authors: filled([given_first(name) for name in text(item, ["authors"]).split(";")])
+        date: date(text(item, ["date"]))
+        kind: "Preprint"
+        topics: strings(item, ["category"])
+        facts: [
+            if wanted == "" { "v${text(item, ["version"])}" } else { "" },
+            if license.starts_with("CC ") && license != "CC NO" { license } else { "" },
+        ]
+        doi: .Some(doi)
+    }
+    paper.link("PDF", "https://www.$server.org/content/$id.full.pdf")
+    let published = text(item, ["published"])
+    if doi_path(published) != "" { paper.link("Published version", links.Research.Doi.url(published)) }
+    .Some(Record { title: text(item, ["title"]), text: markup.plain_text(text(item, ["abstract"])), paper })
+}
+
+priv fn dblp(page: str) -> Source {
+    let query = """
+        PREFIX : <https://dblp.org/rdf/schema#>
+        SELECT ?title ?venue ?year ?name {
+            ?paper :documentPage <$page>; :title ?title; :publishedIn ?venue; :yearOfPublication ?year.
+            ?paper :hasSignature ?place.
+            ?place :signatureOrdinal ?n; :signatureCreator ?author.
+            ?author :primaryCreatorName ?name
+        } ORDER BY ?n
+        """
+    let url = "https://sparql.dblp.org/sparql?"
+    std.url.push_query(mut url, "query", query)
+    Source { url, read: from_dblp }
+}
+
+priv fn from_dblp(body: str, id: str) -> Option<Record> {
+    let rows = json.items(std.json.Cursor.new(body), ["results", "bindings"], std.u64.MAX)
+    let row = rows.get_cloned(0)?
+    let paper = content.Paper {
+        authors: [text(author, ["name", "value"]) for author in rows]
+        venue: text(row, ["venue", "value"])
+        date: text(row, ["year", "value"])
+    }
+    paper.link("PDF", "https://openreview.net/pdf?id=$id")
+    .Some(Record { title: "${words.without_end(text(row, ["title", "value"]), ".")}", paper })
+}
+
+priv fn from_archive(body: str, id: str) -> Option<Record> {
+    let data = std.json.Cursor.new(body)
+    let item = json.at(data, ["metadata"])?
+    if text(item, ["identifier"]) != id || is_set(data, "is_dark") || is_set(item, "private") { return .None }
+    let day = words.first([text(item, ["date"]), text(item, ["year"])])
+    let scans = std.num.parse_u64(text(item, ["imagecount"])) ?? 0
+    let paper = content.Paper {
+        authors: strings(item, ["creator"])
+        venue: std.text.join(strings(item, ["publisher"]), ", ")
+        date: words.first([date(day), day])
+        kind: match text(item, ["mediatype"]) {
+            "texts" => "Text",
+            "movies" => "Video",
+            "etree" => "Concert",
+            kind => words.capitalized(kind),
+        }
+        topics: strings(item, ["subject"])
+        facts: [counted(.Some(scans), "scan"), text(item, ["runtime"])]
+    }
+    if !is_set(item, "access-restricted-item") && !is_set(data, "is_restricted") { add_files(mut paper, data, id) }
+    let title = std.text.join(strings(item, ["title"]), " ")
+    let summary = std.text.join(strings(item, ["description"]), "\n\n")
+    let cover = content.Media { image: "https://archive.org/services/img/$id" }
+    .Some(Record { title, text: summary, paper, media: .Some(cover) })
+}
+
+priv fn add_files(mut paper: content.Paper, data: std.json.Cursor, id: str) {
+    for file in json.items(data, ["files"], std.u64.MAX) {
+        let label = match text(file, ["format"]) {
+            "Text PDF" => "PDF",
+            "EPUB" => "EPUB",
+            "DjVuTXT" => "Plain text",
+            _ => continue,
+        }
+        let name = text(file, ["name"])
+        if name.contains("/") || is_set(file, "private") { continue }
+        paper.link(label, "https://archive.org/download/$id/${words.encoded(name)}")
+    }
+}
+
+priv fn is_set(c: std.json.Cursor, key: str) -> bool {
+    let flag = json.at(c, ["$key"]) ?? return false
+    text(flag, []) is "true" | "1" || (flag.as_bool() ?? false)
+}

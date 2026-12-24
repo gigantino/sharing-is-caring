@@ -1,6 +1,6 @@
-# Self-hosting with Docker or Rust
+# Self-hosting with Docker or Blood
 
-The standalone server includes the website. The form sends pasted links to your own `POST /link` endpoint. For Cloudflare, see the [Workers guide](cloudflare.md).
+The standalone server includes the website, the previews and the cards. For Cloudflare, see the [Workers guide](cloudflare.md).
 
 ## Start the server
 
@@ -9,9 +9,11 @@ Run one of these commands in the repository root.
 | Runtime | Command |
 | --- | --- |
 | Docker Compose | `docker compose up -d --build` |
-| Stable Rust | `cargo run --release --locked` |
+| [Blood](https://github.com/anomalyco/blood) 0.0.22 and Clang | `sh build.sh && blood build server.main -o build/server && ./build/server` |
 
-Open [localhost:8080](http://127.0.0.1:8080). The server keeps up to 1,024 posts in memory and runs up to 32 lookups at once. Concurrent requests for the same post share a lookup.
+Blood builds for x86-64-v3 processors (most since 2013) and 64-bit Arm. Its TLS client is young and has not been audited. It only reads public pages here.
+
+Open [localhost:8080](http://127.0.0.1:8080). The server keeps up to 1,024 previews and cards in memory and runs up to 32 lookups at once. An expired preview is still served for an hour while the server fetches a new one. When all lookups are busy, chat apps get the original link without a preview.
 
 ## Use your own domain
 
@@ -37,9 +39,15 @@ Your proxy must preserve the path, query string and `User-Agent`. Disable shared
 | --- | --- | --- |
 | `PUBLIC_ORIGIN` | Unset | Your public URL without a path. Used for metadata, GitHub preview images, API examples and short Instagram gallery links. Without it GitHub code previews use text. |
 | `PORT` | `8080` | Docker Compose publishes this port on the host's loopback interface. |
-| `BIND` | `127.0.0.1:8080` | The Rust binary listens here. The container uses `0.0.0.0:8080` internally. |
+| `BIND` | `127.0.0.1:8080` | The server listens here. The container uses `0.0.0.0:8080` internally. |
+| `ASSETS` | `assets` | The folder with the website. |
+| `RES_OPTIONS` | `timeout:1 attempts:2` in the container | Limits [how long the system looks for a site's address](https://man7.org/linux/man-pages/man5/resolv.conf.5.html). Without it, crawlers can wait ten seconds while your name server is down. |
 
-The standalone server requests X syndication data and public X pages directly. X sometimes returns only a text card or no usable data. The [Cloudflare deployment](cloudflare.md) runs X’s embed widget in a browser to get quoted posts and playable media. A normal click skips these lookups on both servers.
+The standalone server reads public X pages, which have the text, one picture and quoted posts, but no video. The [Cloudflare deployment](cloudflare.md) runs X’s embed widget in a browser to get playable media. A normal click skips these lookups on both servers.
+
+Blood's HTTP server refuses an address with a raw `[`, `]`, `|`, `{`, `}` or a stray `%`. This affects people who put your domain in front of a GitHub file such as `app/[slug]/page.tsx` by hand. The link builder writes those characters as `%5B` and `%5D`, which work, and so does a browser with the service worker.
+
+The server prints which site failed and why, never the link. If it meets a bug it stops, so run it under something that starts it again. The Compose file does.
 
 ## Check a deployment
 
@@ -58,7 +66,6 @@ Expect `ok`, an HTTP 307 redirect to X, HTML containing `discord:component-embed
 ## Test local changes
 
 ```sh
-cargo test --locked
-cargo fmt --all --check
-cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+blood check && blood lint
+blood test server
 ```

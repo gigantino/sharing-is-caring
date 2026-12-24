@@ -1,6 +1,4 @@
-import { shorten } from './shorten.js?v=6'
-
-const prefix = /^\/(?!(?:gh|hf|sc|rd|tt)\/)([a-z]{2}(?:,[a-z]{2})?)\/(?!status(?:es)?\/)/i
+const prefix = /^\/(?!(?:gh|hf|sc|rd|tt|tv)\/)([a-z]{2}(?:,[a-z]{2})?)\/(?!status(?:es)?\/)/i
 
 function inputPath(raw, origin) {
   const url = raw.trim()
@@ -18,7 +16,6 @@ export function repositoryInput(raw, origin) {
   const [host, ...parts] = path.split(/[?#]/, 1)[0].split('/')
   let file
   if (/^(?:hf|(?:www\.)?(?:huggingface|hf)\.co)$/i.test(host)) {
-    // Hub hosts ignore case. Reserved routes, owner names and actions don't.
     const [kind] = parts
     if (kind === 'posts' || kind === 'blog') return
     const action = kind === 'datasets' || kind === 'spaces' ? 3 : 2
@@ -31,15 +28,11 @@ export function repositoryInput(raw, origin) {
   return { file, from, to }
 }
 
-export function previewInput(raw, origin, pending, inputType) {
-  const text = raw.trim()
-  const repository = repositoryInput(text, origin)
-  const typing = inputType === 'insertText' || inputType === 'insertCompositionText'
-  const first = pending && !inputPath(text, origin).startsWith('/') &&
-    (!pending.text || (typing && text.startsWith(pending.text)))
-  const next = first && typing ? { text, languages: pending.languages } : undefined
-  const languages = first ? pending.languages : linkLanguages(text, origin)
-  return { repository, languages: repository ? [] : languages, pending: next }
+export function languagesAfter(inputType, { before, raw, chosen }, origin) {
+  if (repositoryInput(raw, origin)) return []
+  if (inputPath(raw, origin).startsWith('/')) return linkLanguages(raw, origin)
+  const editing = /^(insertText|insertCompositionText|delete)/.test(inputType)
+  return raw.trim() && (editing || !before.trim()) ? chosen : []
 }
 
 export function selectLines(raw, origin, from, to) {
@@ -53,15 +46,14 @@ export async function shareLink(raw, origin, languages) {
   let input = inputPath(raw, origin)
   if (input.startsWith('//')) return
   let selected = ''
-  if (languages !== undefined) {
-    if (!Array.isArray(languages) || languages.length > 2 ||
-        languages.some(code => typeof code !== 'string' || !/^[a-z]{2}$/.test(code))) return
+  if (languages) {
     input = input.replace(prefix, '/')
     if (languages.length) {
       selected = '/' + languages.join(',') + '/'
       input = selected + input.replace(/^\//, '')
     }
   }
+  const { shorten } = await import('./parser.js')
   const path = await shorten(input)
   if (path?.startsWith(selected)) return origin + path
 }

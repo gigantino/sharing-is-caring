@@ -1,16 +1,22 @@
-FROM docker.io/library/rust:1.96-slim-bookworm AS build
+FROM docker.io/library/debian:trixie-slim AS build
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates clang curl git lld python3
+ARG BLOOD=0.0.22
+WORKDIR /blood
+RUN archive="blood-$BLOOD-linux-$(uname -m | sed s/aarch64/arm64/).tar.gz" \
+    && curl -fsSL --remote-name-all "https://github.com/anomalyco/blood/releases/download/v$BLOOD/{$archive,SHA256SUMS.txt}" \
+    && sha256sum --ignore-missing --strict -c SHA256SUMS.txt \
+    && tar -xzf "$archive" \
+    && rm "$archive"
+ENV PATH="/blood:$PATH"
 WORKDIR /app
-COPY Cargo.toml Cargo.lock spelter.rs ./
-COPY links/ links/
-COPY src/ src/
-COPY assets/ assets/
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/app/target \
-    cargo build --locked --release && cp target/release/sharing-is-caring /server
+COPY . .
+RUN sh build.sh && blood build server.main -o build/server
 
-FROM docker.io/library/debian:bookworm-slim
-COPY --from=build /server /usr/local/bin/sharing-is-caring
+FROM docker.io/library/debian:trixie-slim
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+COPY --from=build /app/assets /assets
+COPY --from=build /app/build/server /usr/local/bin/sharing-is-caring
 USER 65532:65532
-ENV BIND=0.0.0.0:8080
+ENV ASSETS=/assets BIND=0.0.0.0:8080 RES_OPTIONS="timeout:1 attempts:2"
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/sharing-is-caring"]

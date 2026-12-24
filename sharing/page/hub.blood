@@ -1,0 +1,80 @@
+namespace page.hub
+
+pub fn render(r: page.Reading, preview: content.Preview, details: content.Hub) -> str {
+    let story = preview.story
+    let (label, accent) = details.kind.look()
+    let title = words.dotted([story.title.clone(), details.owner.clone()])
+    let stats = [phrase(stat) for stat in details.stats]
+    let summary = words.joined([words.dotted(details.facts), words.dotted(stats)], "\n")
+    let media: Vec<content.Media> = []
+    if cards.can_draw(r.link, preview) && card_link.address(r.layout(), r.origin, r.link, preview) is .Some(image) {
+        media.push(content.Media { image, alt: words.excerpt("$label · $title\n$summary", 960, 4) })
+    }
+    let heading = if media.is_empty() {
+        page.display("**${words.markdown(story.title)}**\n${words.markdown("${details.owner} · $label\n$summary")}")
+    } else {
+        page.gallery([page.picture(media[0].image, media[0].alt)])
+    }
+    let footer = page.display(words.dotted(["[$name]($url)" for (name, url) in actions(r.link, details)]))
+    let frame = page.component([heading.clone(), page.display(""), footer.clone()], accent)
+    let body = page.clipped(story.text, page.MAX_BYTES.saturating_sub(frame.len()))
+    let parts: Vec<str> = if body == "" { [heading, footer] } else { [heading, page.display(body), footer] }
+    let component = page.component(parts, accent)
+    let document = page.Document {
+        site: "Hugging Face · $label"
+        title: words.excerpt(title, 180, 1)
+        description: words.joined([summary, story.text.clone()], "\n")
+        accent
+        media
+        component: if r.crawler.is_discord() && component.len() <= page.MAX_BYTES { .Some(component) } else { .None }
+    }
+    document.answer(r)
+}
+
+priv fn phrase(stat: content.Stat) -> str {
+    if stat.label is "Status" | "Hardware" { return stat.value.clone() }
+    "${stat.value} ${std.text.ascii_lower_str(stat.label).replace("(30d)", "in 30 days")}"
+}
+
+priv fn actions(link: links.Link, details: content.Hub) -> Vec<(str, str)> {
+    let .HuggingFace(kind, key) = link.post else { return [] }
+    let original = link.original.clone()
+    if kind is .Paper {
+        return [("Paper", original), ("arXiv", "https://arxiv.org/abs/$key"), ("PDF", "https://arxiv.org/pdf/$key")]
+    }
+    if !kind.repository() && !(details.kind is .Model) { return [("Open on Hugging Face", original)] }
+    let at = key.rsplit_once("/tree/") ?? std.text.Pair { before: key.split("/discussions/")[0].clone(), after: "main" }
+    let root = "${hub.SITE}/${kind.prefix()}${at.before}"
+    let home = match kind {
+        .Space => "Open Space",
+        .Dataset => "Dataset card",
+        _ => "Model card",
+    }
+    let here = shared_part(original.strip_prefix(root) ?? "", details.kind.look().0) ?? home
+    let shown = [(here.clone(), original)]
+    for (label, url) in [
+        (home, root.clone())
+        ("Viewer", if kind is .Dataset { "$root/viewer" } else { "" })
+        ("Files", "$root/tree/${at.after}")
+        ("Community", "$root/discussions")
+        ("Base model", if details.base_model is .Some(base) { "${hub.SITE}/$base" } else { "" })
+    ] {
+        if url != "" && label != here { shown.push((label.clone(), url.clone())) }
+    }
+    shown
+}
+
+priv fn shared_part(route: str, thread: str) -> Option<str> {
+    let steps = route.split("#")[0].split("?")[0].split("/")
+    let last = steps[steps.len() - 1]
+    match steps.get_cloned(1)? {
+        "discussions" => .Some(if steps.len() > 2 { "$thread" } else { "Community" }),
+        "resolve" => .Some("Download file"),
+        "blob" | "raw" => .Some(words.markdown(words.excerpt(words.decoded(last), 50, 1))),
+        "tree" => .Some("Files"),
+        "commit" => .Some("Commit"),
+        "viewer" if route.contains("?row=") => .Some("Row ${route.split("?row=")[1].split("#")[0]}"),
+        "viewer" => .Some("Viewer"),
+        _ => .None,
+    }
+}

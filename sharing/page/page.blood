@@ -1,0 +1,19 @@
+namespace page
+
+pub struct Reading {
+    pub link: links.Link
+    pub origin: str
+    pub crawler: page.Crawler
+    pub translations: Vec<Option<str>> = []
+}
+
+pub fn render(r: Reading, preview: content.Preview) -> str {
+    match preview.extra {
+        .GitHub(details) => page.github.render(r, preview, details),
+        .Hub(details) => page.hub.render(r, preview, details),
+        .Paper(details) => page.research.render(r, preview, details),
+        _ => page.social.render(r, preview),
+    }
+}
+
+pub fn Reading.layout(r: Reading) -> cards.Layout { if r.crawler.is_discord() { .Gallery } else { .Full } }

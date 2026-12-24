@@ -1,0 +1,179 @@
+namespace links
+
+pub const LIMIT: u64 = 4096
+priv const SERIAL_LIMIT: u64 = 4_294_967_295
+
+@derive(Eq, Hash, Show)
+pub enum Post {
+    GitHub(GitHub, str)
+    Shared(Share, str)
+    X(str)
+    Instagram(str)
+    YouTube(str)
+    Bluesky { actor: str, key: str }
+    HuggingFace(Hub, str)
+    SoundCloud(str)
+    Reddit(str)
+    Research(Research, str)
+    TikTok(str)
+}
+
+pub fn Post.can_translate(post: Post) -> bool {
+    match post {
+        .GitHub(_, _) => false,
+        .HuggingFace(hub, _) => hub is .Post | .Blog,
+        _ => true,
+    }
+}
+
+pub fn Post.site(post: Post) -> str {
+    match post {
+        .GitHub(_, _) => "GitHub",
+        .Shared(share, _) => share.site(),
+        .X(_) => "X",
+        .Instagram(_) => "Instagram",
+        .YouTube(_) => "YouTube",
+        .Bluesky { .. } => "Bluesky",
+        .HuggingFace(_, _) => "Hugging Face",
+        .SoundCloud(_) => "SoundCloud",
+        .Reddit(_) => "Reddit",
+        .Research(research, _) => research.site(),
+        .TikTok(_) => "TikTok",
+    }
+}
+
+@derive(Eq, Show)
+pub struct Link {
+    pub post: Post
+    pub original: str
+    pub share_path: str
+    pub languages: Vec<Language> = []
+    pub lines: Option<Lines> = .None
+    pub media_index: Option<u64> = .None
+    pub start_seconds: Option<u64> = .None
+}
+
+pub fn Link.parse(input: view str) -> Link from {} fails { NotFound } {
+    let (text, languages) = parse_input(input)?
+    let link = route(text)?
+    translate(mut link, move languages)
+    link
+}
+
+pub fn Link.into_destination(move link: Link, user_agent: view str) -> str from {} {
+    let phone = ["Android", "iPhone", "iPod"].any { token => user_agent.contains(token) }
+    let mobile = match link.post {
+        .YouTube(_) => phone || user_agent.contains("iPad"),
+        .SoundCloud(_) => phone,
+        _ => false,
+    }
+    if !mobile { return link.original }
+    let address: view str = link.original["https://".len()..]
+    "https://m.${address.strip_prefix("www.") ?? address.to_owned()}"
+}
+
+pub fn Link.with_x_author(link: Link, handle: view str) -> Link from {} fails { NotFound } {
+    let .X(id) = link.post else { fail NotFound {} }
+    require(link.media_index.is_none() && link.original.starts_with("https://x.com/i/") && handle.starts_with("@"))?
+    Link { languages: link.languages.clone(), ..x(handle[1..], id, "")? }
+}
+
+priv fn translate(mut link: Link, move languages: Vec<Language>) {
+    if !languages.is_empty() && link.post.can_translate() {
+        link.share_path = "${language_prefix(languages)}${link.share_path}"
+        link.languages = languages
+    }
+}
+
+priv fn append(mut link: Link, target: view str, param: view str) {
+    link.original.push(target)
+    link.share_path.push(if link.share_path.contains("?") { "&" } else { "?" })
+    link.share_path.push(param)
+}
+
+priv fn route(input: view str) -> Link fails { NotFound } {
+    let address = without_slash(input)
+    let parts = split(path_of(address), '/')
+    let url = Url.new(address, parts)
+    let (first, second, third, count) = (url.at(0), url.at(1), url.at(2), url.len())
+    let is_address = count > 2 && second.is_empty() && lower(first) is "https:" | "http:"
+    if is_address || first.contains(".") && !first.starts_with("@") {
+        let (host, path) = url.host()
+        return platform(host, path)?
+    }
+    require(input.starts_with("/"))?
+    match (count, first, second) {
+        (n, "hf", next) if !(n == 3 && next is "status" | "statuses") => hub(url.skip(1))?,
+        (n, "sc", artist) if n > 1 && !is_route(artist) => soundcloud(url.skip(1))?,
+        (2, "tt", id) => tiktok("", "video", id)?,
+        (3, "tt", user) if !is_route(user) => tiktok(user, "video", third)?,
+        (4, "tt", user) if third == "photo" && !is_route(user) => tiktok(user, third, url.at(3))?,
+        (3, user, "video" | "photo") if user.starts_with("@") => tiktok_path(url)?,
+        (_, "gh", _) => github(url.skip(1), true)?,
+        (_, "gist", _) => gist(url.skip(1))?,
+        (2, "x", id) => x("i", id, "")?,
+        (3, "x", user) if !is_route(user) => x(user, third, "")?,
+        (4, "x", user) => {
+            let media = url.at(3)
+            let kind = if media.starts_with("p") { "photo" } else { "video" }
+            require(media.starts_with("p") || media.starts_with("v"))?
+            x(user, third, "$kind/${media[1..]}")?
+        }
+        (2, "a", id) if id.len() == 36 => shared(.PublishedArtifact, id)?,
+        (2, "a" | "artifact", id) => shared(.Artifact, id)?,
+        (3, "public", "artifacts") => shared(.PublishedArtifact, third)?,
+        (3, "canvas", "shared") => shared(.Canvas, third)?,
+        (2, "canvas", id) => shared(.Canvas, id)?,
+        (2, "g", id) if !id.starts_with("cx_") => shared(.Chat, id)?,
+        (2, "g" | "s", id) => shared(.Thread, id)?,
+        (2, "site", id) => shared(.Site, id)?,
+        (3, "b", actor) => bluesky(actor, third)?,
+        (2, "rd", id) => reddit(id, "")?,
+        (4, "rd", id) if third == "comment" => reddit(id, url.at(3))?,
+        (2, "r", code) => instagram("reel", code, url.params)?,
+        (1, "watch", _) | (2, "shorts" | "live" | "embed", _) => youtube_path(url)?,
+        (1, id, _) if video_id(id) => youtube(id, url)?,
+        (4, "profile", actor) if third == "post" => bluesky(actor, url.at(3))?,
+        (n, _, "status" | "statuses") if n > 2 => x_path(url)?,
+        (4, "i", "web") if third == "status" => x_path(url)?,
+        (2, "status", _) => x_path(url)?,
+        (2, "p" | "reel" | "reels" | "tv", _) | (3, _, "p" | "reel" | "reels" | "tv") => instagram_path(url)?,
+        (_, "abs" | "html" | "pdf", _) => research("arxiv", url)?,
+        (_, "overview", _) => research("alpha", url)?,
+        (_, alias, _) => research(alias, url.skip(1))?,
+    }
+}
+
+priv fn platform(host: view str, url: Url) -> Link fails { NotFound } {
+    if host.ends_with(".chatgpt.site") {
+        require(url.path.is_empty())?
+        return shared(.Site, host[..host.len() - 13])?
+    }
+    let (name, second, third) = (without_www(host), url.at(1), url.at(2))
+    match (name, url.len(), url.at(0)) {
+        ("huggingface.co" | "hf.co", _, _) => hub(url)?,
+        ("github.com", _, _) => github(url, false)?,
+        ("raw.githubusercontent.com", _, _) => github_raw(url)?,
+        ("gist.github.com", _, _) => gist(url)?,
+        ("x.com" | "twitter.com" | "mobile.twitter.com" | "mobile.x.com", _, _) => x_path(url)?,
+        ("fixupx.com" | "fixvx.com" | "vxtwitter.com" | "fxtwitter.com", _, _) => x_path(url)?,
+        ("instagram.com" | "ddinstagram.com" | "uuinstagram.com", _, _) => instagram_path(url)?,
+        ("youtu.be", 1, id) => youtube(id, url)?,
+        ("youtube.com" | "m.youtube.com" | "music.youtube.com" | "youtube-nocookie.com", _, _) => youtube_path(url)?,
+        ("tiktok.com" | "m.tiktok.com", _, _) => tiktok_path(url)?,
+        ("soundcloud.com" | "m.soundcloud.com", _, _) => soundcloud(url)?,
+        ("redd.it", 1, id) => reddit(id, "")?,
+        _ if is_reddit(name) => reddit_path(url)?,
+        ("bsky.app" | "fxbsky.app", 4, "profile") if third == "post" => bluesky(second, url.at(3))?,
+        ("claude.ai", 2, "artifact") => shared(.Artifact, second)?,
+        ("claude.ai", 3, "public") if second == "artifacts" => shared(.PublishedArtifact, third)?,
+        ("chatgpt.com", 2, "s") => shared(.Thread, second)?,
+        ("chatgpt.com", 2, "share") => shared(.Chat, second)?,
+        ("chatgpt.com", 3, "canvas") if second == "shared" => shared(.Canvas, third)?,
+        _ => research_host(name, url)?,
+    }
+}
+
+priv fn is_route(user: view str) -> bool {
+    user is "status" | "statuses" | "p" | "tv" | "reel" | "reels"
+}

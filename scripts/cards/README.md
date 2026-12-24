@@ -1,16 +1,18 @@
-# Preview artwork
+# Card artwork
 
-The server draws each PNG with the files in [art](../../src/render/art) and [fonts](../../src/render/fonts). Normal builds use the checked-in assets.
+The server draws its PNG cards from the vector files in [cards/assets](../../cards/assets). Normal builds use the checked-in files. Run this after changing a drawing in this directory, an icon or a font:
 
-To change an asset, run its command from the repo root.
+```sh
+uv run scripts/card-assets.py
+```
 
-| Command | Rebuilds |
+| File | Source |
 | --- | --- |
-| `node scripts/cards/build.mjs` | The SVG illustrations in this directory |
-| `node scripts/cards/huggingface.mjs` | The [Hugging Face logo](https://huggingface.co/brand) from the [official brand assets](https://huggingface.co/datasets/huggingface/brand-assets) |
-| `node scripts/cards/languages.mjs` | Language marks for file and diff previews |
-| `uv run scripts/card-fonts.py` | Inter, JetBrains Mono and GitHub’s Octicons |
+| `art.blood` | The drawings in this directory. Their grays become the accent color of the card |
+| `fonts.blood` | [Inter](https://github.com/google/fonts/tree/main/ofl/inter) and [JetBrains Mono](https://github.com/google/fonts/tree/main/ofl/jetbrainsmono) ([OFL](../../cards/assets/Inter-OFL.txt)) |
+| `icons.blood` | [Octicons](https://github.com/primer/octicons) ([MIT](../../cards/assets/Octicons-MIT.txt)) |
+| `marks.blood` | [Devicon](https://github.com/devicons/devicon) ([MIT](../../cards/assets/Devicon-MIT.txt)), [Blood’s site icon](https://blood-lang.org/favicon.svg) and the [Hugging Face logo](https://huggingface.co/brand) |
 
-The Node scripts need librsvg and ImageMagick. The Hugging Face and language scripts use curl and verify source hashes before rendering. The language script also needs npm and tar.
+The script stops if a downloaded logo no longer matches its saved hash. The marks identify languages and services and belong to their owners. Some use a light variant for contrast. Keep the language names in the script the same as in [language.blood](../../cards/language.blood).
 
-Language marks come from [Devicon](https://github.com/devicons/devicon) ([MIT](../../src/render/art/Devicon-MIT.txt)) and [Blood’s site icon](https://blood-lang.org/favicon.svg). The marks identify the languages and belong to their respective owners. Some use a light variant for contrast. Keep the language names in the script consistent with GitHub’s names and the file types in [code.rs](../../src/render/github/code.rs).
+Afterwards, run `UPDATE=1 node --test tests/cards.test.mjs` and look at the images in `tests/fixtures/cards`.

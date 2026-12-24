@@ -1,0 +1,19 @@
+namespace github.repository
+
+pub fn avatars(preview: content.Preview) -> cards.Avatars needs { web.Upstream } {
+    let .GitHub(details) = preview.extra else { return cards.Avatars {} }
+    let .Some(repo) = details.repository else { return cards.Avatars {} }
+    let ids = repo.avatar_ids.clone()
+    let is_covered = cards.cover(preview.story, details).is_some()
+    if is_covered { ids.push(avatar_id(preview.story.avatar ?? "") ?? 0) }
+    let replies = web.Upstream.send_all([github.avatar(id) for id in ids])
+    let photos = [if reply is .Ok(photo) { photo.body.clone() } else { [] } for reply in replies]
+    let owner: Vec<u8> = if is_covered { photos.pop() ?? [] } else { [] }
+    cards.Avatars { owner, contributors: photos }
+}
+
+pub fn avatar_id(url: str) -> Option<u64> {
+    let rest = url.strip_prefix("https://avatars.githubusercontent.com/u/") ?? return .None
+    let id = std.num.parse_u64(rest[..rest.find("?") ?? rest.len()]) ?? return .None
+    if id > 0 { .Some(id) } else { .None }
+}

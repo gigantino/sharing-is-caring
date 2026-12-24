@@ -1,0 +1,30 @@
+namespace page
+
+pub fn counts_line(post: links.Post, counts: content.Counts, short: bool) -> str {
+    words.dotted(phrases(post, counts, short))
+}
+
+pub fn phrases(post: links.Post, counts: content.Counts, short: bool) -> Vec<str> {
+    let (view, reply, repost) = match post {
+        .SoundCloud(_) => ("play", "comment", "repost"),
+        .YouTube(_) | .Instagram(_) => ("view", "comment", "repost"),
+        .TikTok(_) => ("view", "comment", "share"),
+        _ => ("view", "reply", "repost"),
+    }
+    let views = phrase(counts.views, view, short)
+    let leads = post is .YouTube(_) | .SoundCloud(_)
+    let shown = [
+        if leads { views.clone() } else { "" },
+        phrase(counts.likes, "like", short),
+        phrase(counts.replies, reply, short),
+        phrase(counts.reposts, repost, short),
+        phrase(counts.quotes, "quote", short),
+        phrase(counts.bookmarks, "bookmark", short),
+        if leads { "" } else { views },
+    ]
+    [part.clone() for part in shown if part != ""]
+}
+
+priv fn phrase(count: Option<u64>, unit: str, short: bool) -> str {
+    if count is .Some(n) { words.counted(n, unit, short) } else { "" }
+}

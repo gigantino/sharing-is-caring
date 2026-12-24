@@ -1,0 +1,32 @@
+namespace words
+
+pub fn exact(n: u64) -> str {
+    if n < 1000 { return "$n" }
+    let tail = ""
+    tail.push_u64_pad_start(n % 1000, 3, std.text.Char('0'))
+    "${exact(n / 1000)},$tail"
+}
+
+pub fn leading_number(text: str) -> Option<u64> {
+    let at: u64 = 0
+    .Some(std.bytes.parse_u64(text, 10, mut at) ?? return .None)
+}
+
+pub fn compact(n: u64) -> str {
+    if n < 1000 { return "$n" }
+    let unit: u64 = 1000
+    let suffix = "K"
+    for next in ["M", "B", "T", "Q", "E"] {
+        if n.saturating_add(unit / 20) < unit * 1000 { break }
+        unit *= 1000
+        suffix = next.clone()
+    }
+    let tenths = n.saturating_add(unit / 20) / (unit / 10)
+    let whole = tenths / 10
+    if tenths % 10 == 0 { "$whole$suffix" } else { "$whole.${tenths % 10}$suffix" }
+}
+
+pub fn counted(n: u64, unit: str, short: bool = true) -> str {
+    let number = if short { compact(n) } else { exact(n) }
+    if n == 1 { "$number $unit" } else if unit == "reply" { "$number replies" } else { "$number ${unit}s" }
+}

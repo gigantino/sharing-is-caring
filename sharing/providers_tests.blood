@@ -1,0 +1,155 @@
+namespace sharing
+
+priv const NAMES: str = "\"author\":{\"uniqueId\":\"ana\",\"nickname\":\"Ana\"}"
+
+test "a TikTok video shows its cover, text and public counts" {
+    let story = tiktok.story("""
+        {"statusCode":0,"itemInfo":{"itemStruct":{"id":"123","desc":"Guess #dogs","createTime":"1564234358","textLanguage":"en",$NAMES,
+        "video":{"width":576,"height":1024,"cover":"","originCover":"https://p16.tiktokcdn-us.com/cover.image?x=1"},
+        "stats":{"diggCount":1,"commentCount":5615},
+        "statsV2":{"diggCount":"35500","shareCount":"2252","playCount":"161500","collectCount":"669"}}}},"webapp.a-b":{}}
+        """, "123") ?? fail NotFound {}
+    let cover = content.Media {
+        image: "https://p16.tiktokcdn-us.com/cover.image?x=1", size: .Some(content.Size { width: 576, height: 1024 }), alt: "Video by @ana",
+    }
+    let counts = content.Counts {
+        likes: .Some(35_500), replies: .Some(5_615), reposts: .Some(2_252), bookmarks: .Some(669), views: .Some(161_500),
+    }
+    assert story == content.Story {
+        title: "Ana", handle: .Some("@ana"), text: "Guess #dogs", published: .Some(1_564_234_358), language: .Some("en"), media: [cover], counts,
+    }
+}
+
+test "a TikTok photo post keeps every image in order" {
+    let story = tiktok.story("""
+        {"statusCode":0,"itemInfo":{"itemStruct":{"id":"123","desc":"","textLanguage":"un",$NAMES,"imagePost":{"title":"Matchday","images":[
+        {"imageURL":{"urlList":["https://p16.tiktokcdn-eu.com/a.jpeg"]},"imageWidth":1290,"imageHeight":824},
+        {"imageURL":{"urlList":["https://evil.test/b.jpeg"]}},
+        {"imageURL":{"urlList":["https://evil.test/c.jpeg","https://p19.tiktokcdn.com/c.jpeg"]}}]}}}}
+        """, "123") ?? fail NotFound {}
+    assert story.text == "Matchday"
+    assert story.language.is_none()
+    assert [item.image.clone() for item in story.media] == ["https://p16.tiktokcdn-eu.com/a.jpeg", "https://p19.tiktokcdn.com/c.jpeg"]
+}
+
+test "a missing or private TikTok post has no preview" {
+    assert tiktok.story("{\"statusCode\":10204,\"statusMsg\":\"item doesn't exist\"}", "123").is_none()
+    let shown = "{\"statusCode\":0,\"itemInfo\":{\"itemStruct\":{\"id\":\"123\",\"secret\":false,\"privateItem\":false,$NAMES,\"desc\":\"Text\"}}}"
+    assert tiktok.story(shown, "123").is_some()
+    assert tiktok.story(shown, "124").is_none()
+    for (from, to) in [("\"secret\":false", "\"secret\":true"), ("\"privateItem\":false", "\"privateItem\":true"), (":0,", ":10216,")] {
+        assert tiktok.story(shown.replace(from, to), "123").is_none()
+    }
+}
+
+priv fn reddit_story(id: str, title: str, author: str, href: str) -> str {
+    let html = "<a href='https://www.reddit.com/user/x/'>x</a><a href='$href'>post</a>"
+    let story = reddit.story("{\"title\":\"$title\",\"author_name\":\"$author\",\"html\":\"$html\"}", id) ?? return ""
+    "${story.title}: ${story.text}"
+}
+
+test "Reddit posts are named after the subreddit of the matching link" {
+    let post = "https://www.reddit.com/r/Physics/comments/173399/slug/"
+    assert reddit_story("173399", " A photon ", "Ana", post) == "r/Physics: A photon"
+    assert reddit_story("173399/comment/abc", "A photon", "Ana", "${post}ABC/") == "Comment by u/Ana in r/Physics: A photon"
+    assert reddit_story("173399/comment/abc", "A photon", "[deleted]", "${post}abc/") == "Comment in r/Physics: A photon"
+    for (id, title, href) in [
+        ("173399", " ", post.clone())
+        ("173399", "A photon", "https://reddit.com/r/Physics/comments/1733990")
+        ("173399", "A photon", "https://reddit.com/r/ALL/comments/173399")
+        ("173399", "A photon", "redd.it/173399")
+        ("173399", "A photon", "https://evil.test/r/Physics/comments/173399")
+        ("173399/comment/abc", "A photon", "${post}def/")
+    ] {
+        assert reddit_story(id, title, "Ana", href) == ""
+    }
+}
+
+priv fn bluesky_story(record: str, embed: str) -> content.Story fails { NotFound } {
+    bluesky.story("{\"thread\":{\"post\":{\"author\":{\"handle\":\"a.test\"},\"record\":$record,\"embed\":$embed,\"likeCount\":0}}}") ?? fail NotFound {}
+}
+
+test "Bluesky links are written out by byte offset and appear once" {
+    let url = "https://example.org/hello_world"
+    let story = bluesky_story("""
+        {"text":"🌊 docs v1.0","langs":["en"],"facets":[
+        {"index":{"byteStart":1,"byteEnd":3},"features":[{"uri":"https://bad.test/"}]},
+        {"index":{"byteStart":5,"byteEnd":14},"features":[{"tag":"x"},{"uri":"$url"}]},
+        {"index":{"byteStart":6,"byteEnd":99},"features":[{"uri":"https://bad.test/"}]}]}
+        """, "{\"external\":{\"uri\":\"$url\",\"thumb\":\"https://cdn.bsky.app/img/test.jpg\"}}")?
+    assert story.text == "🌊 docs v1.0 $url"
+    assert story.title == "@a.test"
+    assert story.language == .Some("en")
+    assert story.counts.likes == .Some(0)
+    assert story.media[0].image == "https://cdn.bsky.app/img/test.jpg"
+    let shortened = """
+        {"text":"See example.org/hel... now",
+        "facets":[{"index":{"byteStart":4,"byteEnd":22},"features":[{"uri":"$url"}]}]}
+        """
+    assert bluesky_story(shortened, "null")?.text == "See $url now"
+}
+
+test "Bluesky quotes keep their link next to attached media" {
+    let quote = "{\"uri\":\"at://did:plc:abc/app.bsky.feed.post/xyz\"}"
+    let image = "{\"fullsize\":\"https://cdn.bsky.app/pic\",\"alt\":\"A cat\",\"aspectRatio\":{\"width\":3,\"height\":2}}"
+    for record in [quote.clone(), "{\"record\":$quote}"] {
+        let story = bluesky_story("{\"text\":\"Look\",\"embed\":{\"record\":$record}}", "{\"media\":{\"images\":[$image]}}")?
+        assert story.text == "Look\n\nhttps://bsky.app/profile/did:plc:abc/post/xyz"
+        assert story.media == [content.Media { image: "https://cdn.bsky.app/pic", alt: "A cat", size: .Some(content.Size { width: 3, height: 2 }) }]
+    }
+}
+
+test "YouTube counts and text come from the player data when it is there" {
+    let about = """
+        {"title":"A video","author_name":"Ana","width":960,"height":540,"thumbnail_url":"https://i.ytimg.com/a.jpg"}
+        """
+    let player = """
+        {"videoDetails":{"viewCount":"12000","shortDescription":"Hi"},
+        "microformat":{"playerMicroformatRenderer":{"likeCount":"123"}}};
+        """
+    let full = youtube.preview(about, player) ?? fail NotFound {}
+    assert full.story.text == "Ana\n\nHi"
+    assert full.story.counts == content.Counts { likes: .Some(123), views: .Some(12_000) }
+    assert full.keep_s == 300
+    assert full.extra is .Player(size) && size.width == 960
+    for page in ["", "Consent required", "{\"videoDetails\":{\"viewCount\":\"hidden\"},\"microformat\":[]}"] {
+        let bare = youtube.preview(about, page) ?? fail NotFound {}
+        assert bare.story.text == "Ana"
+        assert bare.story.counts == content.Counts {}
+        assert bare.is_partial
+    }
+}
+
+test "shared pages show their own title and picture and never the site's" {
+    let url = "https://claude.ai/public/artifacts/1"
+    let html = """
+        <meta property='og:title' content=' '><title>ChatGPT - Solar system</title>
+        <meta name='description' content='Planets'><meta property='og:image' content='IMAGE'>
+        """
+    for (image, shown) in [
+        ("/public/artifacts/1/screenshot.png", "https://claude.ai/public/artifacts/1/screenshot.png")
+        ("https://a.frame.claudeusercontent.com/card.jpg", "https://a.frame.claudeusercontent.com/card.jpg")
+        ("/images/artifact-icons/cards/artifact.png", "")
+        ("https://evil.test/a.png", "")
+    ] {
+        let story = assistants.page(html.replace("IMAGE", image), url) ?? fail NotFound {}
+        assert story.title == "Solar system"
+        assert story.text == "Planets"
+        assert [item.image.clone() for item in story.media] == (if shown == "" { [] } else { [shown.clone()] })
+    }
+    let signed_out = html.replace("Planets", "Sign in to Claude to continue.")
+    for page in [html.replace("content=' '", "content='Claude'"), "<title>Check out this chat</title>", signed_out] {
+        assert assistants.page(page, url).is_none()
+    }
+}
+
+test "a shared chat shows its last answer to the first question" {
+    let items = """
+        [{"type":"userMessage","text":"Why?"},{"type":"agentMessage","phase":"commentary","text":"Hm"},
+        {"type":"agentMessage","phase":null,"text":"First"},
+        {"type":"agentMessage","phase":"final_answer","text":"Because."},{"type":"agentMessage","text":" "}]
+        """
+    let story = assistants.thread("{\"title\":\"A question\",\"turns\":[{\"items\":$items},{\"items\":[]}]}") ?? fail NotFound {}
+    assert story.title == "A question"
+    assert story.text == "Because."
+}

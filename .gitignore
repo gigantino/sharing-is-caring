@@ -1,10 +1,10 @@
-/target/
-/.spelter/
-.env
 /build/
+/.blood/
 /.wrangler/
 /.dev.vars*
-/node_modules/
-/assets/pkg/
-/widget/.wrangler/
+/node_modules
+/assets/parser.wasm.js
+/assets/right-click.zip
 /assets/version.txt
+__pycache__/
+.env

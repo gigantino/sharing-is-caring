@@ -1,0 +1,138 @@
+namespace cards
+
+priv fn heading(kind: links.GitHub, details: content.GitHub) -> (Icon, str) {
+    if details.comment is .Some(comment) {
+        return match comment {
+            .Reply => (.Comment, "Reply"),
+            .Review => (.Comment, "Review"),
+            .Approval => (.Approved, "Review"),
+        }
+    }
+    match (kind, details.state) {
+        (.Pull, .Some(.Open)) => (.Pull, "Open"),
+        (.Issue, .Some(.Closed)) => (.Issue, "Closed"),
+        (_, .Some(.Open)) => (.Issue, "Open"),
+        (_, .Some(.Closed)) => (.Closed, "Closed"),
+        (_, .Some(.Draft)) => (.Draft, "Draft"),
+        (_, .Some(.Merged)) => (.Merge, "Merged"),
+        (_, .Some(.Completed)) => (.Completed, "Completed"),
+        (.Profile, _) => (.Person, "Profile"),
+        (.Discussion, _) => (.Discussion, "Discussion"),
+        (.Release, _) => (.Tag, "Release"),
+        (.Compare, _) => (.Compare, "Compare"),
+        (.Commit, _) => (.Commit, "Commit"),
+        (.Issue, _) => (.Issue, "Issue"),
+        (.Pull, _) => (.Pull, "Pull request"),
+        _ => (.Code, "Code"),
+    }
+}
+
+priv fn artwork(kind: links.GitHub, icon: Icon) -> str {
+    match (kind, icon) {
+        (_, .Comment | .Approved) => CONVERSATION,
+        (_, .Merge) => MERGE,
+        (.Profile, _) => PROFILE,
+        (.Release, _) => RELEASE,
+        (.Pull, _) => PULL,
+        (.Issue | .Discussion, _) => CONVERSATION,
+        _ => "",
+    }
+}
+
+priv fn item(fact: content.Fact, accent: u32) -> Item {
+    let icon: Icon = match fact.unit {
+        "file" | "asset" => .File,
+        "commit" => .Commit,
+        "comment" => .Comment,
+        "public repo" => .Repo,
+        "follower" => .People,
+        "entry" => .Folder,
+        _ => .Tag,
+    }
+    Item { icon: .Some(icon), text: fact.text.clone(), ink: if fact.unit == "" { accent } else { LIGHT } }
+}
+
+pub fn Canvas.footer(mut c: Canvas, changes: Option<content.Changes>, facts: Vec<content.Fact>) -> f64 {
+    let y = c.height - FOOTER / 2.0
+    c.rule(c.height - FOOTER)
+    let x = if changes is .Some(delta) { c.changes(PAD, y, delta) } else { PAD }
+    c.items(x, y, sans(29.0, LIGHT), [item(fact, c.accent) for fact in facts], c.right)
+}
+
+priv fn draw_directory(layout: Layout, story: content.Story, details: content.GitHub, names: str) -> Canvas {
+    let files = names.lines()
+    let columns: u64 = if files.len() > 6 { 2 } else { 1 }
+    let rows = (files.len() + columns - 1) / columns
+    let c = Canvas.new(layout, HEADER + FOOTER + 60.0 + rows.to_f64() * 68.0, 0x7dbaff)
+    let _ = c.file_header(.Branch, details, story.title.strip_suffix("/") ?? story.title)
+    let width = (c.right - PAD) / columns.to_f64()
+    for i in 0..files.len() {
+        let file = files[i]
+        let x = PAD + (i / rows).to_f64() * width
+        let y = HEADER + 64.0 + (i % rows).to_f64() * 68.0
+        if file.ends_with("/") {
+            c.icon(x, y, 38.0, BLUE, .Folder)
+        } else if !c.mark(x, y, MARK, Language.of(file).name) {
+            c.icon(x, y, 38.0, GREY, .CodeFile)
+        }
+        let label = mono(32.0, WHITE)
+        let _ = c.text(x + 60.0, y, label, label.fit(file, width - 82.0, true))
+    }
+    let _ = c.footer(details.changes, details.facts)
+    c
+}
+
+priv fn Canvas.bubble(mut c: Canvas, icon: Icon, center: f64, bottom: f64) {
+    let y = (bottom + BADGE_END) / 2.0 - 18.0
+    if icon is .Issue | .Completed | .Approved { return c.icon(center - 66.0, y, 60.0, c.accent, icon) }
+    for x in [center - 62.0, center - 36.0, center - 10.0] { c.dot(x, y, 7.0, c.accent) }
+}
+
+priv fn Canvas.byline(mut c: Canvas, y: f64, handle: str, published: Option<i64>) {
+    let style = sans(33.0, GREY)
+    c.icon(PAD, y, 32.0, GREY, .Person)
+    let x = c.text(PAD + 47.0, y, style, style.fit(handle, 800.0, false))
+    if published is .Some(at) { let _ = c.items(x, y, style, [Item { text: words.date(at) }], c.right) }
+}
+
+priv fn Canvas.branches(mut c: Canvas, y: f64, pull: content.Pull) {
+    let base = mono(29.0, c.accent)
+    let head = mono(29.0, LIGHT)
+    c.icon(PAD, y, 32.0, c.accent, .Branch)
+    let x = c.text(PAD + 46.0, y, base, base.fit(pull.base, 420.0, true))
+    c.icon(x + 24.0, y, 34.0, GREY, .ArrowLeft)
+    let _ = c.text(x + 82.0, y, head, head.fit(pull.head, c.right - x - 82.0, true))
+}
+
+priv fn draw_summary(layout: Layout, kind: links.GitHub, story: content.Story, details: content.GitHub) -> Canvas {
+    let (icon, label) = heading(kind, details)
+    let width = layout.right(0.0) - PAD
+    let beside = width - ART - 36.0
+    let title = fitted(story.title, WHITE, beside, [(64.0, 2), (56.0, 3), (50.0, 3)])
+    let drawing = if title.whole { artwork(kind, icon) } else { "" }
+    if !title.whole { title = fitted(story.title, WHITE, width, [(56.0, 3)]) }
+    let about = if kind == .Profile { story.text.clone() } else { "" }
+    let text = fitted(about, LIGHT, if drawing == "" { width } else { beside }, [(34.0, 4)])
+    let byline = 224.0 + title.height()
+    let detail = if story.handle.is_some() { byline + 84.0 } else { byline }
+    let rows = if details.pull.is_some() { text.step() } else { text.height() }
+    let last = if rows > 0.0 { detail + rows - text.step() } else { byline }
+    let bottom = (last + 68.0).max(396.0)
+    let footer = if details.changes.is_some() || !details.facts.is_empty() { FOOTER } else { 0.0 }
+    let c = Canvas.new(layout, bottom + footer, theme(kind, details, story.title))
+    c.glow(820.0, 420.0)
+    let center = c.badge(label, .Some(icon))
+    c.illustrate(drawing, center, bottom)
+    if drawing == CONVERSATION { c.bubble(icon, center, bottom) }
+    let is_said = details.context == "" || details.context == label
+    let context: Vec<Item> = if is_said { [] } else { [Item { text: details.context.clone() }] }
+    c.icon(PAD, TOP, 44.0, WHITE, .Github)
+    let owner = if details.repo == "" { "GitHub" } else { details.repo.clone() }
+    let _ = c.header(PAD + 64.0, TOP, owner, context, center - 160.0)
+    c.block(PAD, 206.0, title)
+    if story.handle is .Some(handle) { c.byline(byline, handle, story.published) }
+    if details.pull is .Some(pull) { c.branches(detail, pull) }
+    c.block(PAD, detail, text)
+    if footer > 0.0 { let _ = c.footer(details.changes, details.facts) }
+    c
+}

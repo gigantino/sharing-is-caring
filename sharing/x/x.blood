@@ -1,0 +1,97 @@
+namespace x
+
+priv const READ_MS: u64 = 4_000
+priv const MOST_LINKS: u64 = 8
+priv const EMBED: str = "https://publish.x.com/oembed?omit_script=1&url="
+
+pub shareable service Posts {
+    fn find(id: str) -> Option<content.Preview> fails { web.Refused };
+}
+
+pub layer Posts.Unavailable: Posts {
+    fn find(_id: str) -> Option<content.Preview> fails { web.Refused } { .None }
+}
+
+pub fn fetch(id: str) -> content.Preview needs { web.Upstream, Posts } fails { web.Refused } {
+    match move (try Posts.find(id)) {
+        .Ok(.Some(preview)) => preview,
+        .Ok(.None) => from_pages(id, false)?,
+        .Err(why) => if why.is_gone() { fail why } else { from_pages(id, false)?.partial() },
+    }
+}
+
+pub fn read(id: str, tweet: str) -> content.Preview needs { web.Upstream, std.sys.Clock } fails { web.Refused } {
+    provide { web.Upstream.Within(READ_MS) } {
+        if tweet == "" {
+            from_pages(id, false)?.partial()
+        } else if is_denied(tweet) {
+            from_pages(id, false)?
+        } else {
+            from_tweet(id, tweet)?
+        }
+    }
+}
+
+priv fn from_tweet(id: str, tweet: str) -> content.Preview needs { web.Upstream } fails { web.Refused } {
+    let short = parse(tweet, id) ?? fail .Invalid
+    if !short.story.truncated { return short }
+    let user = json.text(std.json.Cursor.new(tweet), ["user", "screen_name"]) ?? ""
+    let page = web.text(web.Get { url: "$SITE$user/status/$id", ms: 1_500 }) ?? ""
+    if read_page(page, id) is .Some(story) && !story.truncated {
+        if parse(tweet, id, story.text, follow(story.text, id)) is .Some(whole) { return whole }
+    }
+    short.partial()
+}
+
+priv fn from_pages(id: str, is_quoted: bool) -> content.Preview needs { web.Upstream } fails { web.Refused } {
+    let address = "${SITE}i/status/$id"
+    let replies = web.Upstream.send_all([web.Get { url: "$EMBED$address" }, web.Get { url: address }])
+    let texts = [if reply is .Ok(r) { r.text() } else { "" } for reply in replies]
+    let embed = read_embed(texts[0], id) ?? content.Story { title: "" }
+    let story = read_page(texts[1], id) ?? embed.clone()
+    if story.title == "" {
+        if replies[1] is .Err(why) { fail why }
+        fail .Invalid
+    }
+    let shortened = follow("${story.text} ${embed.text}", id)
+    if story.media.is_empty() && !shortened.attached.is_empty() {
+        story.media.push(content.Media { image: "https://jf.x.com/images/media-preview/$id" })
+    }
+    let extra: content.Extra = .Nothing
+    let other: Option<Related> = .None
+    if !is_quoted && last_post(shortened) is .Some(link) && link.post is .X(quoted) {
+        let found = try from_pages(quoted, true)
+        other = .Some(Related { link: link.clone(), repost: false, shown: found.is_ok() })
+        if move found is .Ok(quote) {
+            extra = .Quoted(content.Quote { url: link.original, story: quote.story, repost: false })
+        }
+    }
+    story.text = caption(story.text, shortened, other)
+    story.language = embed.language
+    content.Preview { story, extra }
+}
+
+priv fn last_post(shortened: Shortened) -> Option<links.Link> {
+    let last: Option<links.Link> = .None
+    for (_, url) in shortened.known { if post_at(url) is .Some(link) { last = .Some(link) } }
+    last
+}
+
+priv fn follow(text: str, id: str) -> Shortened needs { web.Upstream } {
+    let shorts: Vec<str> = []
+    for (from, to) in web_links(text) {
+        let url: view str = text[from..to]
+        if url.starts_with(SHORT) && !shorts.contains(url) && shorts.len() < MOST_LINKS { shorts.push("$url") }
+    }
+    let found = Shortened {}
+    let replies = web.Upstream.send_all([web.Get { url: short.clone(), read: .Headers } for short in shorts])
+    for i in 0..shorts.len() {
+        let .Ok(url) = try web.target(replies[i]) else { continue }
+        if (try links.Link.parse(url)) is .Ok(link) && link.post == links.Post.X("$id") {
+            found.attached.push(shorts[i].clone())
+        } else if web.is_url(url) {
+            found.known.push((shorts[i].clone(), url))
+        }
+    }
+    found
+}

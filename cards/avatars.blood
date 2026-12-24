@@ -1,0 +1,32 @@
+namespace cards
+
+pub const PORTRAIT: f64 = 84.0
+
+pub struct Avatars {
+    pub owner: Vec<u8> = []
+    pub contributors: Vec<Vec<u8>> = []
+}
+
+pub fn Canvas.portrait(mut c: Canvas, x: f64, center: f64, photo: [u8], radius: f64, rim: u32) -> bool {
+    let side = PORTRAIT.to_u64()
+    let caps = image.Caps { max_pixels: side * side }
+    let drawn = (try {
+        if photo.starts_with(b"\xff\xd8") {
+            image.jpeg_decode_with(photo, caps, image.JpegOptions {})?
+        } else {
+            image.png_decode(photo, caps, .Libpng)?
+        }
+    }).ok() ?? return false
+    if drawn.w.to_u64() != side || drawn.h.to_u64() != side { return false }
+    let straight = PORTRAIT / 2.0 - radius
+    for i in 0..side * side {
+        let dx = (((i % side).to_f64() + 0.5 - PORTRAIT / 2.0).abs() - straight).max(0.0)
+        let dy = (((i / side).to_f64() + 0.5 - PORTRAIT / 2.0).abs() - straight).max(0.0)
+        let cover = (radius + 0.5 - (dx * dx + dy * dy).sqrt()).clamp(0.0, 1.0)
+        drawn.pixels[i * 4 + 3] = (drawn.pixels[i * 4 + 3].to_f64() * cover).round().to_u8()
+    }
+    let y = center - PORTRAIT / 2.0
+    c.round(x - 4.0, y - 4.0, PORTRAIT + 8.0, PORTRAIT + 8.0, radius + 4.0, rim)
+    c.image(x, y, drawn)
+    true
+}

@@ -1,0 +1,128 @@
+namespace hub
+
+priv fn shown(kind: links.Hub, answer: str) -> str {
+    let found = read(kind, answer) catch { e => return "$e" }
+    let .Hub(hub) = found.extra else { return "not the Hub" }
+    let stats = ["${stat.value} ${stat.label}" for stat in hub.stats]
+    let story = found.story
+    "${story.title} by ${hub.owner} (${hub.kind}): ${std.text.join(hub.facts, ", ")}; ${std.text.join(stats, ", ")}; ${story.text}"
+}
+
+test "repositories show what their tags and fields say, in words" {
+    let model = """
+        {"id":"Qwen/Qwen3-8B","likes":1589,"gated":"auto","downloads":4671433,"pipeline_tag":"text-to-3d",
+        "library_name":"sentence-transformers","tags":["gguf","safetensors","license:llama3.1"],
+        "safetensors":{"parameters":{"BF16":8190735360},"total":8190735360}}
+        """
+    let facts = "Text to 3D, Sentence Transformers, GGUF, BF16, Llama 3.1, Gated"
+    let stats = "8.2B Parameters, 4.7M Downloads (30d), 1,589 Likes"
+    assert shown(.Model, model) == "Qwen3-8B by Qwen (HubKind.Model): $facts; $stats; "
+    let dataset = r#"{"id":"a/b","likes":1,"gated":false,"downloads":0,"tags":["task_categories:other","format:json","language:sv",
+        "size_categories:1K<n<10K","license:cc-by-nc-sa-4.0"],"description":"\n\t\tDataset Card\n\n\n\t\tStanford is a reading\tcomprehension dataset of questions.\n\nMore… See the full description on the dataset page: https://a.b"}"#
+    assert shown(.Dataset, dataset) == "b by a (HubKind.Dataset): JSON, SV, CC BY-NC-SA 4.0; 1K–10K Rows, 1 Like; Stanford is a reading comprehension dataset of questions."
+    let space = """
+        {"id":"a/b","sdk":"gradio","visibility":"public","runtime":{"stage":"RUNTIME_ERROR","hardware":{"current":"zero-a10g"}},
+        "cardData":{"title":"Try me","short_description":"Draw.","sdk_version":"5.1","license":"apache-2.0"}}
+        """
+    assert shown(.Space, space) == "Try me by a (HubKind.Space): Gradio 5.1, Apache 2.0; Runtime error Status, ZeroGPU Hardware; Draw."
+}
+
+test "names are spelled the way their owners spell them" {
+    let ids = ["timm", "open_clip", "tf-keras", "peft", "mylib", "cpu-upgrade", "a10g-small", "optimized-parquet"]
+    assert [name(id) for id in ids] == ["timm", "OpenCLIP", "TF Keras", "PEFT", "Mylib", "CPU Upgrade", "A10G Small", "Optimized Parquet"]
+    let licenses = [license(id) for id in ["agpl-3.0", "cc-by-nd-4.0", "cc0-1.0", "odc-by", "creativeml-openrail-m", "openrail++", "llama2"]]
+    assert licenses == ["AGPL 3.0", "CC BY-ND 4.0", "CC0 1.0", "ODC-BY", "CreativeML OpenRAIL M", "OpenRAIL++", "Llama 2"]
+    assert sentence("NO_APP_FILE") == "No app file"
+    assert sentence("graph-ml") == "Graph ML"
+    assert sentence("éa") == "Éa"
+}
+
+test "pages about people, papers and threads name who and what they are about" {
+    let jane = r#"{"user":"jane","fullname":"Jane Doe","numModels":4,"numDatasets":0,"numPapers":12000,"numFollowers":1,"details":"Hi"}"#
+    assert shown(.Profile, jane) == "Jane Doe by @jane (HubKind.Profile): 1 follower; 4 Models, 12K Papers; Hi"
+    assert shown(.Profile, r#"{"name":"acme"}"#) == "acme by @acme (HubKind.Organization): ; ; "
+    let paper = """
+        {"id":"1706.03762","title":"Attention","summary":"One\\ntwo.","publishedAt":"2017-06-12","upvotes":3,"numTotalSpaces":2,
+        "authors":[{"name":"A"},{"name":"H","hidden":true},{"name":"B"}]}
+        """
+    assert shown(.Paper, paper) == "Attention by arXiv 1706.03762 (HubKind.Paper): A & B, 2017; 2 Spaces, 3 Upvotes; One two."
+    let thread = """
+        {"num":5,"isPullRequest":true,"title":"Fix","status":"open","repo":{"name":"a/b"},"author":{"name":"alex"},"events":[
+        {"type":"commit"},{"type":"comment","data":{"hidden":HIDDEN,"latest":{"raw":"Line one\\n\\nLine two"}}},{"type":"comment"}]}
+        """
+    let head = "Fix by a/b #5 (HubKind.PullRequest): Open, alex; ; "
+    assert shown(.Model, thread.replace("HIDDEN", "false")) == "${head}Line one\n\nLine two"
+    assert shown(.Model, thread.replace("HIDDEN", "true")) == head
+}
+
+test "a collection counts what everyone may see, by type" {
+    let mix = r#"
+        {"title":"Mix","upvotes":12000,"owner":{"name":"o"},"items":[
+        {"id":"x/secret","type":"model","private":true},{"id":"x/y","type":"model","private":false},
+        {"id":"x/z","type":"space"},{"id":"q/w","type":"bucket"},{"type":"space"},{}]}
+        "#
+    assert shown(.Collection, mix) == "Mix by o (HubKind.Collection): y; 1 Model, 2 Spaces, 1 Bucket, 1 Item, 12K Upvotes; "
+}
+
+test "a closed page has no preview and a broken one is not called missing" {
+    for mark in ["\"private\":true", "\"disabled\":true", "\"hidden\":true", "\"visibility\":\"protected\""] {
+        assert shown(.Space, "{\"id\":\"a/b\",$mark}") == "Refused.Missing"
+    }
+    for body in ["", "null", "[]", "{}", "{\"id\":7,\"tags\":7}", "<html>", "{\"id\":\"\\ud800"] {
+        assert shown(.Model, body) == "Refused.Invalid"
+    }
+}
+
+priv const POST: str = """
+    {"socialPost":{"url":"/posts/Jane/1","author":{"name":"Jane","fullname":"Jane D"},"rawContent":"Hello","numComments":3,"attachments":[
+    {"type":"image","url":"https://evil.example/a.png"},{"type":"video","url":"https://cdn-uploads.huggingface.co/b.mp4"}]}}
+    """
+
+priv layer web.Upstream.Hub: web.Upstream {
+    fn send_all(gets: [web.Get]) -> Vec<Result<web.Reply, web.Refused>> {
+        [answered(get.url[SITE.len()..get.url.find("?") ?? get.url.len()]) for get in gets]
+    }
+}
+
+priv fn answered(path: str) -> Result<web.Reply, web.Refused> {
+    let body = match path {
+        "/api/users/jane/overview" => r#"{"user":"jane"}"#,
+        "/api/models/gpt2" => r#"{"id":"openai-community/gpt2"}"#,
+        "/api/models/a/b/revision/dev" => r#"{"id":"a/b"}"#,
+        "/posts/jane/1" => POST.replace("\"", "&quot;"),
+        "/posts/jane/2" => "{}",
+        "/api/organizations/slow/overview" => return .Err(.Timeout),
+        missing => return .Err(.Status(if missing.starts_with("/api/models/") { 401 } else { 404 })),
+    }
+    .Ok(web.Reply { status: 200, body: std.bytes.of_str(body) })
+}
+
+test "a name is an organization, a user or an old model name" {
+    provide { web.Upstream.Hub } {
+        assert fetch(.Profile, "jane")?.story.title == "jane"
+        assert fetch(.Profile, "gpt2")?.extra is .Hub(old) && old.kind == .Model
+        assert fetch(.Model, "a/b/tree/dev")?.story.title == "b"
+    }
+}
+
+test "only a page that is not there is missing" {
+    provide { web.Upstream.Hub } {
+        assert (try fetch(.Profile, "nobody")) is .Err(.Missing)
+        assert (try fetch(.Model, "a/none")) is .Err(.Missing)
+        assert (try fetch(.Profile, "slow")) is .Err(.Timeout)
+    }
+}
+
+test "a post keeps its own media" {
+    provide { web.Upstream.Hub } {
+        let story = fetch(.Post, "jane/1")?.story
+        assert story.title == "Jane D"
+        assert story.text == "Hello"
+        assert story.counts.replies == .Some(3)
+        assert story.media == [content.Media {
+            image: "https://cdn-thumbnails.huggingface.co/social-thumbnails/posts/Jane/1.png"
+            video: .Some("https://cdn-uploads.huggingface.co/b.mp4")
+        }]
+        assert (try fetch(.Post, "jane/2")).is_err()
+    }
+}

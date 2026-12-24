@@ -1,0 +1,134 @@
+namespace github.repository
+
+priv const GREY: u32 = 0xededed
+priv const SECTIONS: u64 = 3
+priv const SECTIONS_WIDTH: u64 = 45
+priv const DULL: [str; 13] = [
+    "readme", "contents", "table of contents", "about", "license", "licence", "credits", "contribute", "contributing",
+    "contributors", "contributions", "acknowledgments", "acknowledgements",
+]
+priv const USEFUL: [str; 11] = [
+    "getting started", "quickstart", "quick start", "try", "install", "download", "usage", "how to use", "demo", "doc",
+    "example",
+]
+
+pub fn fetch(repo: str) -> content.Preview needs { web.Upstream } fails { web.Refused } {
+    let sidebar = "$repo/_sidebar"
+    let sides = [github.fragment("$sidebar/contributors"), github.fragment("$sidebar/languages"), github.html(repo)]
+    let answers = github.load_all(github.fragment("$sidebar/about"), sides)?
+    let about = std.json.Cursor.new(answers.texts[0])
+    let people = std.json.Cursor.new(answers.texts[1])
+    let shown: view str = answers.texts[3]
+    let owner = json.text(about, ["ownerLogin"]) ?? fail .Invalid
+    let name = json.text(about, ["repoName"]) ?? fail .Invalid
+    let title = "$owner/$name"
+    let files = embedded(shown, "overviewFiles")
+    let is_archived = json.flag(about, ["repo", "isArchived"]) ?? false
+    let details = content.GitHub {
+        repo: title.clone()
+        context: if is_archived { "Archived repository" } else { "" }
+        repository: .Some(content.Repository {
+            stars: json.count(about, ["stargazerCount"])
+            forks: json.count(about, ["forksCount"])
+            watchers: json.count(about, ["watcherCount"])
+            releases: json.count(about, ["sections", "releases", "releaseCount"])
+            tags: json.count(about, ["sections", "releases", "tagCount"])
+            contributors: json.count(people, ["contributorCount"])
+            avatar_ids: portraits(people)
+            languages: languages(std.json.Cursor.new(answers.texts[2]))
+            commits: github.number(json.text(embedded(shown, "commitCount"), []) ?? "")
+            branch: json.text(embedded(shown, "refInfo"), ["name"])
+            issues: open(shown, "issues")
+            pulls: open(shown, "pull-requests")
+            license: license(files)
+            readme_sections: sections(files, name)
+        })
+    }
+    let id = json.count(about, ["repo", "ownerId"]) ?? 0
+    let author = github.Author { avatar: "https://avatars.githubusercontent.com/u/$id?s=192&v=4" }
+    let found = github.preview(details, title, json.text(about, ["description"]) ?? "", author, .None)
+    if artwork(shown) is .Some(picture) { found.story.media.push(picture) }
+    answers.told(found)
+}
+
+priv fn portraits(people: std.json.Cursor) -> Vec<u64> {
+    let ids: Vec<u64> = []
+    for person in json.items(people, ["contributors"], 3) {
+        if avatar_id(json.text(person, ["avatarUrl"]) ?? "") is .Some(id) { ids.push(id) }
+    }
+    ids
+}
+
+priv fn embedded(shown: [u8], key: str) -> std.json.Cursor {
+    let mark = "\"$key\":"
+    let at = std.bytes.find(shown, 0, shown.len(), mark)
+    std.json.Cursor.new(shown[std.num.min(at + mark.len(), shown.len())..])
+}
+
+priv fn open(shown: str, tab: str) -> Option<u64> {
+    for item in json.items(embedded(shown, "localNavigation"), [], 20) {
+        if json.text(item, ["id"]) == .Some("$tab") { return json.count(item, ["count"]) }
+    }
+    .None
+}
+
+priv fn languages(found: std.json.Cursor) -> Vec<content.Language> {
+    let shown: Vec<content.Language> = []
+    for item in json.items(found, ["languages"], 10) {
+        let share = (json.at(item, ["percentage"]) ?? continue).as_f64() ?? continue
+        let color = (json.text(item, ["color"]) ?? "").strip_prefix("#") ?? ""
+        shown.push(content.Language {
+            name: words.excerpt(json.text(item, ["name"]) ?? continue, 60, 1)
+            tenths: (share * 10.0).round().to_u16()
+            color: (std.num.parse_u64_radix(color, 16) ?? GREY.to_u64()).to_u32()
+        })
+    }
+    shown
+}
+
+priv fn artwork(shown: str) -> Option<content.Media> {
+    let head = markup.head(shown, 64 * 1024)
+    let image = web.cdn_url(head.property("og:image")?, ["repository-images.githubusercontent.com"])?
+    .Some(content.Media { image, alt: words.excerpt(head.property("og:image:alt") ?? "", 900, 4) })
+}
+
+priv fn of_kind(files: std.json.Cursor, kind: str) -> Vec<std.json.Cursor> {
+    json.items(files, [], 20).filter { file => json.text(file, ["preferredFileType"]) == .Some("$kind") }
+}
+
+priv fn license(files: std.json.Cursor) -> Option<str> {
+    let known: Vec<str> = []
+    for file in of_kind(files, "license") {
+        let name = json.text(file, ["tabName"]) ?? ""
+        if !(name is "" | "License") && !known.contains(name) { known.push(name) }
+    }
+    if known.is_empty() { .None } else { .Some(words.dotted(known)) }
+}
+
+priv fn sections(files: std.json.Cursor, repo: str) -> Vec<content.Stat> {
+    let found: Vec<(u64, content.Stat)> = []
+    let shown: Vec<content.Stat> = []
+    for file in of_kind(files, "readme") {
+        if shown.is_empty() { shown.push(content.Stat { label: "README", value: "readme" }) }
+        for entry in json.items(file, ["headerInfo", "toc"], 100) {
+            let label = words.trimmed(json.text(entry, ["text"]) ?? "")
+            let value = words.encoded(json.text(entry, ["anchor"]) ?? "")
+            let level = json.count(entry, ["level"]) ?? 0
+            let lower = std.text.lower(label)
+            let is_dull = lower == std.text.lower(repo) || DULL.any({ dull => lower == dull })
+            let is_known = found.any({ other => other.1.label.eq_ignore_ascii_case(label) })
+            if is_dull || is_known || value == "" || !words.is_label(label) || !(level is 2 | 3) { continue }
+            let is_useful = USEFUL.any({ useful => lower.starts_with(useful) })
+            found.push((level * 2 + (if is_useful { 0 } else { 1 }), content.Stat { label, value }))
+        }
+    }
+    found.sort_by { a, b => a.0.cmp(b.0) }
+    let room = SECTIONS_WIDTH
+    for (_, section) in found {
+        let width = section.label.char_count()
+        if width > room || shown.len() > SECTIONS { continue }
+        room -= width
+        shown.push(section.clone())
+    }
+    shown
+}

@@ -1,0 +1,143 @@
+namespace page.social
+
+priv const DISCORD: page.Crawler = .Discord
+
+priv fn story(title: str, text: str) -> content.Story { content.Story { title: "$title", text: "$text" } }
+
+priv fn shown(path: str, crawler: page.Crawler, preview: content.Preview, translations: Vec<Option<str>> = []) -> str fails { NotFound } {
+    let reading = page.Reading { link: links.Link.parse(path)?, origin: "https://s.test", crawler, translations: translations.clone() }
+    page.render(reading, preview)
+}
+
+priv fn embed(html: str) -> str fails { NotFound } {
+    let rest = html.split_once("type=\"application/json\">")?.after
+    rest.split_once("</script>")?.before
+}
+
+priv fn parts(embed: str) -> Vec<str> {
+    [json.text(part, ["content"]) ?? "" for part in json.items(std.json.Cursor.new(embed), ["component", "components"], 20)]
+}
+
+priv fn tag(html: str, key: str) -> str {
+    let head = markup.head(html, std.u64.MAX)
+    head.property(key) ?? "no $key"
+}
+
+priv fn photos(count: u64) -> Vec<content.Media> {
+    [content.Media { image: "https://s.fbcdn.net/$i.jpg?${"a".repeat(600)}", alt: "A long description. ".repeat(60) } for i in 0..count]
+}
+
+test "a long post keeps every photo, its counts, its links and a way to the rest" {
+    let post = story("Sam", "<**> A \"walk\" at https://example.org/a_b#c. ".repeat(300))
+    post.avatar = .Some("https://s.fbcdn.net/${"a".repeat(400)}")
+    post.media = photos(12)
+    post.counts.likes = .Some(999_999)
+    let html = shown("/p/code", DISCORD, content.Preview { story: post })?
+    let json = embed(html)?
+    assert json.len() <= page.MAX_BYTES
+    assert !json.contains("<")
+    let parts = parts(json)
+    assert parts.len() == 5
+    assert parts[1].len() > 512
+    assert parts[1].ends_with("… [Read full post](https://www.instagram.com/p/code/)\n<https://example.org/a_b#c>")
+    assert parts[3] == "[View all 12 items](https://www.instagram.com/p/code/)"
+    assert parts[4] == "-# 1M likes"
+    assert json.contains("https://s.test/media/instagram/code/9.jpg")
+    assert json.contains("A long description. A long…")
+    let about = tag(html, "og:description")
+    assert about.len() <= 350
+    assert about.ends_with("…\nhttps://example.org/a_b#c\n\n999,999 likes")
+}
+
+test "one photo keeps its own address while the text fits" {
+    let post = story("Sam", "Hi")
+    post.media = photos(1)
+    let short = embed(shown("/p/code", DISCORD, content.Preview { story: post.clone() })?)?
+    assert short.contains("https://s.fbcdn.net/0.jpg")
+    assert !short.contains("Read full post")
+    post.avatar = .Some("https://s.fbcdn.net/me?${"a".repeat(400)}")
+    post.text = "word ".repeat(380)
+    let long = embed(shown("/p/code", DISCORD, content.Preview { story: post })?)?
+    assert long.contains("https://s.test/media/instagram/code/0.jpg")
+    assert !long.contains("Read full post")
+    assert long.contains("https://s.fbcdn.net/me?")
+}
+
+test "two translations share the space and one link to the post" {
+    let post = story("Sam", "See this. ".repeat(350))
+    let versions: Vec<Option<str>> = [.Some("Titta här. ".repeat(180)), .Some("Mira.")]
+    let body = parts(embed(shown("/sv,es/p/code", DISCORD, content.Preview { story: post }, versions)?)?)[1]
+    assert body.starts_with("-# Translated · Svenska\nTitta här.")
+    assert body.ends_with("\n\n-# Translated · Español\nMira…")
+    assert body.split("Read full post").len() == 2
+}
+
+test "a quoted post keeps its own text and link" {
+    let quoted = content.Story { truncated: true, ..story("Other", "A short excerpt") }
+    let quote = content.Quote { url: "https://x.com/other/status/21", story: quoted, repost: false }
+    let post = content.Preview { story: story("@sam", "Outer post. ".repeat(310)), extra: .Quoted(quote) }
+    let parts = parts(embed(shown("/x/20", DISCORD, post)?)?)
+    assert parts[0] == "## [@sam](https://x.com/sam/status/20)\n-# X"
+    assert parts[1].ends_with("… [Read full post](https://x.com/sam/status/20)")
+    assert parts[2] == ">>> **[Other](https://x.com/other/status/21)**\nA short excerpt… [Read full post](https://x.com/other/status/21)"
+}
+
+test "names with markup or emoji never break the author link" {
+    for (name, handle, expected) in [
+        ("@_first__last_", "", "[@_first__last_](URL)\n-# Bluesky"),
+        ("🎨김_민지🗜️𓅓", "", "🎨[김_민지](URL)🗜️𓅓\n-# Bluesky"),
+        ("O’Neil Jr.", "", "[O’Neil Jr](URL).\n-# Bluesky"),
+        ("A_B", "@a.test", "[A_B](URL)\n-# @a.test · Bluesky"),
+        ("A 🦋 B", "@one-two.test", "A 🦋 B\n-# [@one-two.test](URL) · Bluesky"),
+        ("A [B] & C", "@a.test", "A \\[B\\] & C\n-# [@a.test](URL) · Bluesky"),
+        ("🌱", "", "🌱\n-# [Post](URL) · Bluesky"),
+    ] {
+        let post = content.Story { handle: if handle == "" { .None } else { .Some("$handle") }, ..story(name, "") }
+        let found = parts(embed(shown("/b/a.test/xyz", DISCORD, content.Preview { story: post })?)?)
+        assert found[0] == "## ${expected.replace("URL", "https://bsky.app/profile/a.test/post/xyz")}"
+    }
+}
+
+test "Slack leads with the text and continues below it" {
+    let post = content.Preview { story: story("@sam", "A new trail.\n\nMeet us at the lake.\n\nBring boots.") }
+    let html = shown("/p/code", .Slack, post)?
+    assert tag(html, "og:title") == "A new trail."
+    assert tag(html, "og:site_name") == "@sam · Instagram"
+    assert tag(html, "og:description") == "Meet us at the lake.\n\nBring boots."
+    let quote = content.Quote { url: "https://x.com/other/status/21", story: story("@other", "Hello"), repost: true }
+    let repost = shown("/x/sam/20", .Slack, content.Preview { story: story("@sam", ""), extra: .Quoted(quote) })?
+    assert tag(repost, "og:title") == "@other: Hello"
+    assert tag(repost, "og:site_name") == "Reposted by @sam · X"
+    post.story.text = ""
+    post.story.media = [content.Media { image: "a", alt: "Two \"gulls\" & a boat" }]
+    assert tag(shown("/p/code", .Slack, post)?, "og:title") == "Two \"gulls\" & a boat"
+}
+
+test "a video player title makes room for its counts in Discord" {
+    let video = content.Preview { story: story("📽️".repeat(12), "Channel") }
+    video.story.counts = content.Counts { views: .Some(451_244_441), likes: .Some(20_183_395) }
+    let title = tag(shown("/jNQXAC9IVRw?t=5&list=PL1", DISCORD, video)?, "og:title")
+    assert title.len() <= 70
+    assert title.ends_with("📽️… · 451.2M views · 20.2M likes")
+    video.story.title = "Me at the zoo"
+    let html = shown("/sv,es/jNQXAC9IVRw?t=5&list=PL1", DISCORD, video, [.Some("Jag på djurparken"), .Some("Yo en el zoológico")])?
+    assert tag(html, "og:title") == "SV Jag på djurparken · ES Yo en el zoológico · 451.2M views"
+    assert tag(html, "og:video") == "https://www.youtube.com/embed/jNQXAC9IVRw?start=5&listType=playlist&list=PL1"
+    assert tag(html, "og:description") == "Channel\n\n451,244,441 views · 20,183,395 likes"
+    assert !html.contains("<script")
+}
+
+test "a track can be copied with only its own link" {
+    let track = story("Robo Kitty (VIP)", "")
+    track.handle = .Some("Excision & @here")
+    track.counts.views = .Some(1_400)
+    let music = content.Music {
+        length: .Some("4:10")
+        facts: ["House", "example.org/release"]
+        credits: ["Released 3 Feb 2015", "www.a.test"]
+    }
+    let answer = shown("/sc/excision/track?t=83", .Preview, content.Preview { story: track, extra: .Music(music) })?
+    let message = json.text(std.json.Cursor.new(answer), ["discord_message"]) ?? ""
+    assert message == "**Excision & ＠here** · 4:10 · Timestamp 1:23 · House\n-# Released 3 Feb 2015\n1.4K plays\nhttps://soundcloud.com/excision/track#t=1:23"
+    assert parts(answer)[0] == "## Robo Kitty (VIP)\n-# Excision & @here · [Listen](https://soundcloud.com/excision/track#t=1:23) · Track · 4:10 · From 1:23 · SoundCloud"
+}

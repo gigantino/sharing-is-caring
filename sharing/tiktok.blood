@@ -1,0 +1,62 @@
+namespace tiktok
+
+priv const CDNS: [str; 3] = ["tiktokcdn.com", "tiktokcdn-eu.com", "tiktokcdn-us.com"]
+
+pub fn fetch(id: str) -> content.Preview needs { web.Upstream } fails { web.Refused } {
+    let script: web.Read = .Between { start: "\"webapp.video-detail\":", end: "</script>", limit: 256 * 1024 }
+    let detail = web.text(web.Get { url: "https://www.tiktok.com/@/video/$id", read: script })?
+    content.Preview { story: story(detail, id) ?? fail .Missing }
+}
+
+pub fn story(detail: str, id: str) -> Option<content.Story> {
+    let data = std.json.Cursor.new(detail)
+    let post = json.at(data, ["itemInfo", "itemStruct"])?
+    let is_hidden = ["privateItem", "secret"].any { key => json.flag(post, ["$key"]) == .Some(true) }
+    if is_hidden || json.count(data, ["statusCode"]) != .Some(0) || json.text(post, ["id"])? != id { return .None }
+    let user = json.text(post, ["author", "uniqueId"])?
+    let media = [photo for image in json.items(post, ["imagePost", "images"], 35) if picture(image) is .Some(photo)]
+    if media.is_empty() && cover(post, user) is .Some(still) { media.push(still) }
+    let title = json.text(post, ["imagePost", "title"]) ?? ""
+    let description = json.text(post, ["desc"]) ?? ""
+    .Some(content.Story {
+        avatar: web.cdn_url(json.text(post, ["author", "avatarThumb"]) ?? "", CDNS),
+        published: json.count(post, ["createTime"]).map { move seconds => seconds.to_i64() },
+        text: words.trimmed("$title\n\n$description"),
+        language: json.text(post, ["textLanguage"]).filter { code => code.len() == 2 && code != "un" },
+        media,
+        counts: content.Counts {
+            likes: count(post, "diggCount"),
+            replies: count(post, "commentCount"),
+            reposts: count(post, "shareCount"),
+            bookmarks: count(post, "collectCount"),
+            views: count(post, "playCount"),
+        },
+        ..content.Story.by(json.text(post, ["author", "nickname"]), user)
+    })
+}
+
+priv fn count(post: std.json.Cursor, key: str) -> Option<u64> {
+    .Some(json.count(post, ["statsV2", "$key"]) ?? json.count(post, ["stats", "$key"])?)
+}
+
+priv fn picture(image: std.json.Cursor) -> Option<content.Media> {
+    .Some(content.Media {
+        image: first_image([json.text(url, []) for url in json.items(image, ["imageURL", "urlList"], 10)])?,
+        size: json.size(image, [], "imageWidth", "imageHeight"),
+    })
+}
+
+priv fn cover(post: std.json.Cursor, user: str) -> Option<content.Media> {
+    .Some(content.Media {
+        image: first_image([json.text(post, ["video", "cover"]), json.text(post, ["video", "originCover"])])?,
+        size: json.size(post, ["video"]),
+        alt: "Video by @$user",
+    })
+}
+
+priv fn first_image(urls: [Option<str>]) -> Option<str> {
+    for url in urls {
+        if web.cdn_url(url ?? "", CDNS) is .Some(found) { return .Some(found) }
+    }
+    .None
+}

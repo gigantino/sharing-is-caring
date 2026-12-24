@@ -1,0 +1,50 @@
+namespace links
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Share {
+    Artifact
+    PublishedArtifact
+    Canvas
+    Chat
+    Thread
+    Site
+}
+
+priv fn Share.facts(share: Share, id: view str) -> (str, str, str) {
+    match share {
+        .Artifact => ("Claude Artifact", "https://claude.ai/artifact/$id", "/a/$id"),
+        .PublishedArtifact => ("Claude Artifact", "https://claude.ai/public/artifacts/$id", "/a/$id"),
+        .Canvas => ("ChatGPT Canvas", "https://chatgpt.com/canvas/shared/$id", "/canvas/$id"),
+        .Chat => ("ChatGPT", "https://chatgpt.com/share/$id", "/g/$id"),
+        .Thread => ("ChatGPT", "https://chatgpt.com/s/$id", "/g/$id"),
+        .Site => ("ChatGPT Sites", "https://$id.chatgpt.site/", "/site/$id"),
+    }
+}
+
+pub fn Share.site(share: Share) -> str { share.facts("").0 }
+
+pub fn Share.url(share: Share, id: str) -> str { share.facts(id).1 }
+
+priv fn shared(share: Share, id: view str) -> Link fails { NotFound } {
+    require(match share {
+        .Artifact => id.len() == 22 && handle(id, 22, "-_"),
+        .PublishedArtifact | .Chat => uuid(id),
+        .Canvas => id.len() == 32 && hex(id),
+        .Thread => id.len() == 35 && id.starts_with("cx_") && hex(id[3..]),
+        .Site => {
+            let (slug, account) = cut(id, '.')
+            site_label(slug) && site_label(account)
+        }
+    })?
+    let (_, original, share_path) = share.facts(id)
+    Link { post: .Shared(share, "$id"), original, share_path }
+}
+
+priv fn site_label(label: view str) -> bool {
+    handle(label, 63, "-") && !label.starts_with("-") && !label.ends_with("-")
+}
+
+priv fn uuid(id: view str) -> bool {
+    let groups = split(id, '-')
+    groups.all({ group => hex(group) }) && [group.len() for group in groups] == [8, 4, 4, 4, 12]
+}

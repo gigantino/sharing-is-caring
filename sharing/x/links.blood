@@ -1,0 +1,37 @@
+namespace x
+
+priv const SITE: str = "https://x.com/"
+priv const SHORT: str = "https://t.co/"
+priv const OLD_SHORT: str = "http://t.co/"
+
+pub struct Shortened {
+    pub known: Vec<(str, str)> = []
+    pub attached: Vec<str> = []
+}
+
+pub fn post_at(url: str) -> Option<links.Link> {
+    let link = links.Link.parse(url) ?? return .None
+    if link.post is .X(_) && link.media_index.is_none() { .Some(link) } else { .None }
+}
+
+pub fn is_by_author(link: links.Link) -> bool { !link.original.starts_with("${SITE}i/") }
+
+pub fn author(link: links.Link) -> str {
+    let rest: view str = link.original[SITE.len()..]
+    rest[..rest.find("/") ?? rest.len()]
+}
+
+pub fn web_links(text: str) -> Vec<(u64, u64)> {
+    [
+        (span.from, if text.matches_at(span.from, SHORT) { short_end(text, span.from) } else { span.to })
+        for span in words.links(text)
+    ]
+}
+
+pub fn without_last_links(text: str) -> str {
+    let shown = words.trimmed(text)
+    while (try shown.rfind(SHORT)) is .Ok(at) && short_end(shown, at) == shown.len() { shown = words.trimmed(shown[..at]) }
+    shown
+}
+
+priv fn short_end(text: str, from: u64) -> u64 { text.skip_bytes(from + SHORT.len(), std.text.is_ascii_alnum) }

@@ -1,0 +1,192 @@
+namespace page.discord
+
+priv const LONG_ALT: u64 = 1_024
+priv const SHORT_ALT: u64 = 40
+priv const LONG_AVATAR: u64 = 350
+priv const READABLE: u64 = 512
+
+@derive(Copy)
+priv struct Plan { alt: u64, items: u64, short_urls: bool, avatar: bool }
+
+priv fn Plan.trim(mut plan: Plan) -> bool {
+    if !plan.short_urls {
+        plan.short_urls = true
+    } else if plan.alt > SHORT_ALT {
+        plan.alt = SHORT_ALT
+    } else if plan.avatar {
+        plan.avatar = false
+    } else if plan.alt > 0 {
+        plan.alt = 0
+    } else if plan.items > 1 {
+        plan.items -= 1
+    } else {
+        return false
+    }
+    true
+}
+
+pub fn component(post: page.social.Post, origin: str) -> Option<str> {
+    let nothing = content.Quote { url: "", story: content.Story { title: "" }, repost: false }
+    let quote = if post.extra is .Quoted(quote) { quote.clone() } else { nothing }
+    let quoted = page.Captions.new(quote.story)
+    let quote_size = if quoted.truncated { page.MAX_BYTES } else { words.json_len(quoted.full()) }
+    let size = if post.caption.truncated { page.MAX_BYTES } else { quote_size + words.json_len(post.caption.full()) }
+    let avatar = post.story.avatar.clone() ?? ""
+    let has_many = post.media.len() > 1
+    let plan = Plan { alt: LONG_ALT, items: page.social.MAX_MEDIA, short_urls: has_many, avatar: avatar != "" }
+    let bare = Plan { alt: 0, short_urls: true, avatar: false, ..plan }
+    let wanted = size
+    if spent(post, origin, bare) + size > page.MAX_BYTES {
+        plan = Plan { alt: SHORT_ALT, short_urls: true, avatar: plan.avatar && avatar.len() <= LONG_AVATAR, ..plan }
+        wanted = std.num.min(size, READABLE)
+    }
+    while spent(post, origin, plan) + wanted > page.MAX_BYTES && plan.trim() {}
+    let room = page.MAX_BYTES.saturating_sub(spent(post, origin, plan))
+    let text = post.caption.fit(page.portion(room, quote_size), post.link.original)?
+    let inner = quoted.fit(room - words.json_len(text), quote.url)?
+    let shown = draw(post, origin, plan, text, inner)
+    if shown.len() <= page.MAX_BYTES { .Some(shown) } else { .None }
+}
+
+priv fn spent(post: page.social.Post, origin: str, plan: Plan) -> u64 { draw(post, origin, plan, " ", "").len() }
+
+priv fn draw(post: page.social.Post, origin: str, plan: Plan, text: str, inner: str) -> str {
+    let story = post.story
+    let link = post.link
+    let parts: Vec<str> = [page.display(header(post))]
+    if post.extra is .Music(music) {
+        let credits = page.small(words.markdown(words.dotted(music.credits)))
+        page.show(mut parts, words.joined([words.markdown(words.dotted(music.facts)), credits], "\n"))
+    }
+    page.show(mut parts, text)
+    if plan.avatar && story.avatar is .Some(url) {
+        let height = if story.text.len() > 150 { 1 } else { parts.len() }
+        let below = parts.slice(height, parts.len())
+        parts.truncate(height)
+        parts = [page.beside(parts, url)]
+        parts.append_move(move below)
+    }
+    if !post.media.is_empty() { parts.push(gallery(link, post.media, origin, plan)) }
+    if link.media_index.is_none() && plan.items < story.media.len() {
+        page.show(mut parts, "[View all ${story.media.len()} items](${link.original})")
+    }
+    if post.extra is .Quoted(quote) {
+        page.show(mut parts, quote_block(quote, inner))
+        if link.media_index.is_none() && !quote.story.media.is_empty() {
+            parts.push(gallery(link, quote.story.media, origin, plan))
+        }
+    }
+    let stats = page.small(page.counts_line(link.post, story.counts, true))
+    if post.extra is .Music(music) {
+        page.show(mut parts, tracklist(music, plan.items, link.original))
+        stats = words.joined([stats, page.small(followers(music))], "\n")
+    }
+    page.show(mut parts, stats)
+    page.component(parts, post.accent)
+}
+
+priv fn gallery(link: links.Link, media: [content.Media], origin: str, plan: Plan) -> str {
+    let items: Vec<str> = []
+    let count = std.num.min(plan.items, media.len())
+    for i in 0..count {
+        let item = media[i]
+        let url = item.video.clone() ?? item.image.clone()
+        if plan.short_urls && link.post is .Instagram(code) {
+            let ending = if item.video.is_some() { "mp4" } else { "jpg" }
+            url = "$origin/media/instagram/$code/${link.media_index ?? i}.$ending"
+        }
+        let alt = words.excerpt(item.alt, std.num.min(plan.alt, LONG_ALT / count), 20)
+        items.push(page.picture(url, if plan.alt == 0 { "" } else { alt }))
+    }
+    page.gallery(items)
+}
+
+priv fn header(post: page.social.Post) -> str {
+    let site = post.link.post.site()
+    let (name, by) = byline(post.story, post.link.original, if post.extra is .Music(_) { "Listen" } else { "Post" })
+    let facts: Vec<str> = [by]
+    if post.extra is .Music(music) { facts.push(page.social.music_line(music, post.link)) }
+    if post.story.handle != .Some(site.clone()) { facts.push(site) }
+    if post.extra is .Quoted(quote) && quote.repost { facts.push("Reposted") }
+    facts.push(ago(post.story))
+    "## $name\n${page.small(words.dotted(facts))}"
+}
+
+priv fn quote_block(quote: content.Quote, text: str) -> str {
+    let (name, by) = byline(quote.story, quote.url, "Post")
+    let author = words.dotted([words.joined([">>> **$name**", by], "  "), ago(quote.story)])
+    words.joined([author, if quote.story.text == "" { "" } else { "$text" }], "\n")
+}
+
+priv fn ago(story: content.Story) -> str { if story.published is .Some(time) { "<t:$time:R>" } else { "" } }
+
+priv fn byline(story: content.Story, url: str, action: str) -> (str, str) {
+    let title = words.excerpt(story.title, 200, 1)
+    let handle = words.excerpt(story.handle.clone() ?? "", 72, 1)
+    let (from, to) = inside_decoration(title)
+    let name = title[from..to]
+    if words.is_label(name) {
+        return ("${words.markdown(title[..from])}[$name]($url)${words.markdown(title[to..])}", words.markdown(handle))
+    }
+    if action == "Post" && words.is_label(handle) { return (words.markdown(title), "[$handle]($url)") }
+    (words.markdown(title), words.dotted([words.markdown(handle), "[$action]($url)"]))
+}
+
+priv fn inside_decoration(title: str) -> (u64, u64) {
+    let (from, to): (u64, u64) = (0, 0)
+    let at: u64 = 0
+    while at < title.len() {
+        let next = title.decode_char(at)
+        if words.is_letter(next.c) || next.c == '@' || next.c == '_' {
+            if to == 0 { from = at }
+            to = at + next.len
+        }
+        at += next.len
+    }
+    (from, to)
+}
+
+priv fn followers(music: content.Music) -> str {
+    let .Some(artist) = music.profile else { return "" }
+    let name = if words.is_label(artist.name) { "[${artist.name}](${artist.url})" } else { words.markdown(artist.name) }
+    "$name · ${words.counted(artist.followers, "follower")}"
+}
+
+priv fn tracklist(music: content.Music, limit: u64, url: str) -> str {
+    let shown = music.tracks.slice(0, std.num.min(limit, music.tracks.len()))
+    let list: Vec<str> = []
+    for track in shown {
+        let number = ""
+        number.push_u64_pad_start(track.number, 2, std.text.Char('0'))
+        let line = if words.is_label(track.title) {
+            "$number  [${track.title}](${track.url})"
+        } else {
+            "[$number](${track.url})  ${words.markdown(track.title)}"
+        }
+        list.push(words.dotted([line, words.markdown(track.artist.clone() ?? ""), track.duration.clone() ?? ""]))
+    }
+    if music.track_count is .Some(count) && !shown.is_empty() && count > shown.len() {
+        list.push(page.small("[All $count tracks]($url)"))
+    }
+    std.text.join(list, "\n")
+}
+
+pub fn track_message(post: page.social.Post) -> Option<str> {
+    let .SoundCloud(path) = post.link.post else { return .None }
+    let .Music(music) = post.extra else { return .None }
+    if path.contains("/sets/") { return .None }
+    let artist = unlinked([words.excerpt(post.story.handle.clone() ?? "", 100, 1)])
+    let facts: Vec<str> = [if artist == "" { "" } else { "**$artist**" }, music.length.clone() ?? ""]
+    if post.link.start_seconds is .Some(start) { facts.push("Timestamp ${links.playback_time(start)}") }
+    facts.push(unlinked(music.facts))
+    let stats = page.counts_line(post.link.post, post.story.counts, true)
+    let credits = page.small(unlinked(music.credits))
+    .Some(words.joined([words.dotted(facts), credits, stats, post.link.original.clone()], "\n"))
+}
+
+priv fn unlinked(parts: [str]) -> str {
+    let plain = words.dotted([part.clone() for part in parts if !has_address(part)])
+    words.markdown(plain.replace("@", "＠").replace("<", "").replace(">", ""))
+}
+
+priv fn has_address(text: str) -> bool { text.contains("www.") || text.contains("/") && words.has_link(text) }

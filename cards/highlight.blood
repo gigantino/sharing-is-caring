@@ -1,0 +1,96 @@
+namespace cards
+
+@derive(Copy)
+pub struct Cell { pub ch: u32, pub ink: u32 }
+
+pub struct Run { pub at: f64, pub text: str, pub ink: u32 }
+
+pub fn runs(cells: Vec<Cell>) -> Vec<Run> {
+    let out: Vec<Run> = []
+    for i in 0..cells.len() {
+        let cell = cells[i]
+        if cell.ch == ' ' { continue }
+        let joined = i > 0 && cells[i - 1].ch != ' ' && cells[i - 1].ink == cell.ink
+        if !joined { out.push(Run { at: i.to_f64(), text: "", ink: cell.ink }) }
+        out[out.len() - 1].text.push_scalar(cell.ch)
+    }
+    out
+}
+
+priv fn word_ink(word: str, next: u8) -> u32 {
+    match word {
+        "fn" | "priv" | "pub" | "mod" | "needs" | "namespace" | "use" | "impl" | "trait" | "where"
+        | "as" | "if" | "then" | "else" | "while" | "for" | "of" | "in" | "is" | "try" | "throw"
+        | "throws" | "catch" | "finally" | "return" | "yield" | "await" | "async" | "import"
+        | "from" | "package" | "let" | "mut" | "const" | "static" | "var" | "def" | "func"
+        | "function" | "class" | "interface" | "type" | "struct" | "enum" | "export" | "default"
+        | "match" | "case" | "switch" | "break" | "continue" | "new" | "public" | "private"
+        | "protected" | "end" | "do" | "and" | "or" | "not" => PINK,
+        "str" | "string" | "char" | "bool" | "boolean" | "int" | "float" | "number" | "void"
+        | "u8" | "u16" | "u32" | "u64" | "usize" | "i8" | "i16" | "i32" | "i64" | "isize" | "f32"
+        | "f64" | "self" | "this" => CYAN,
+        "true" | "false" | "nil" | "null" | "undefined" | "True" | "False" | "None" => GOLD,
+        _ => {
+            let first = word.byte(0)
+            if std.text.is_ascii_digit(first) {
+                GOLD
+            } else if next == '(' || next == '!' {
+                PURPLE
+            } else if std.text.is_ascii_upper(first) {
+                CYAN
+            } else {
+                WHITE
+            }
+        },
+    }
+}
+
+priv fn is_word(c: u8) -> bool { std.text.is_ascii_alnum(c) || c == '_' || c == '$' }
+
+priv fn token(s: str, at: u64, syntax: str) -> (u64, u32) {
+    let c = s.byte(at)
+    let comment = match syntax {
+        "py" | "ruby" | "bash" | "yaml" | "toml" | "elixir" | "dockerfile" | "cmake" | "nix" | "r"
+        | "perl" | "powershell" | "julia" | "coffeescript" | "graphql" => "#",
+        "sql" | "lua" | "haskell" => "--",
+        _ => "//",
+    }
+    if s.matches_at(at, comment) || syntax == "php" && c == '#' { return (s.len(), GREY) }
+    if s.matches_at(at, "/*") {
+        return (if (try s.find_from("*/", at + 2)) is .Ok(i) { i + 2 } else { s.len() }, GREY)
+    }
+    if c == '"' || c == '\'' || c == '`' {
+        let escaped = false
+        for i in at + 1..s.len() {
+            let b = s.byte(i)
+            if !escaped && b == c { return (i + 1, GREEN) }
+            escaped = !escaped && b == '\\'
+        }
+        return (s.len(), GREEN)
+    }
+    if is_word(c) {
+        let end = s.skip_bytes(at, { b => is_word(b) })
+        return (end, word_ink(s[at..end], if end < s.len() { s.byte(end) } else { 0 }))
+    }
+    (at + s.decode_char(at).len, if "=<>+-*/&|%?!".contains(s[at..at + s.decode_char(at).len]) { BLUE } else { LIGHT })
+}
+
+pub fn highlight(line: str, syntax: str) -> Vec<Cell> {
+    let cells = Vec.with_capacity<Cell>(line.len())
+    let plain = syntax is "md" | "xml" | "html" | ""
+    let ink = if line.trim_start_view().starts_with("#") { BLUE } else { LIGHT }
+    let end: u64 = if plain { line.len() } else { 0 }
+    for (at, ch) in line.char_indices() {
+        if at == end && !plain {
+            let (next, color) = token(line, at, syntax)
+            end = next
+            ink = color
+        }
+        if ch != '\t' {
+            cells.push(Cell { ch, ink })
+            continue
+        }
+        for _ in 0..(if plain { 4 } else { 4 - cells.len() % 4 }) { cells.push(Cell { ch: ' ', ink }) }
+    }
+    cells
+}

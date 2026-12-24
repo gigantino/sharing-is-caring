@@ -52,7 +52,19 @@ Each link contains enough information to open the post without a database lookup
 
 After you visit [sharing.sh](https://sharing.sh/), a supported browser can open even a brand-new share link without waiting for sharing.sh. [How redirects work and how to measure them](docs/redirects.md)
 
-When a chat app asks for a preview, the server fetches the caption, media links and public counts. The original platform usually serves the media. For some X videos, sharing.sh can also package the public stream as a playable MP4. [See how posts look in Slack and Discord](docs/previews.md#how-posts-fit-in-slack).
+When a chat app asks for a preview, the server fetches the caption, media links and public counts. The original platform serves the media. [See how posts look in Slack and Discord](docs/previews.md#how-posts-fit-in-slack).
+
+The code is [Blood](https://github.com/anomalyco/blood), with a little JavaScript where a browser or Cloudflare needs it.
+
+| Folder | Job |
+| --- | --- |
+| [links](links), [browser](browser) | Turn a URL into a short link and back. `browser` is the same parser for web pages |
+| [content](content), [words](words) | What a preview consists of, and how text is cut, counted and escaped |
+| [sharing](sharing) | Answer requests. One file or folder per site fetches its previews |
+| [sharing/page](sharing/page), [cards](cards) | Write the page each chat app wants and draw the PNG cards |
+| [worker](worker), [server](server) | The two hosts: Cloudflare and your own machine |
+| [assets](assets), [extension](extension) | The link builder, its service worker and the right-click extension |
+| [tests](tests), [pack](pack), [scripts](scripts) | Checks on the finished site, saved previews for them, deploys and the sources of the pictures |
 
 ## API
 
@@ -66,16 +78,12 @@ The response is `/jNQXAC9IVRw?t=5`. Prepend `https://sharing.sh` to get the full
 
 [More examples](https://sharing.sh/index.md) · [OpenAPI](https://sharing.sh/openapi.json)
 
-### Offline clients
+Rust apps can parse links offline with [sharing-links](https://github.com/notes-supply/sharing-links).
 
-Rust apps can bundle [sharing-links](links) and call `Link::parse` locally. For example, `Link::parse("github.com/o/r/blob/main/a.rs#L2")` gives the share path `/gh/o/r/b/main/a.rs?L2`. The parser makes no network requests.
+## Run your own
 
-Use `link.can_select_lines()` to show a line selector and `link.lines` to read the selected range. Sharing links for raw GitHub files open the rendered page. Hugging Face raw files and downloads keep their original destination. When `link.post.can_translate()` is true, offer up to `MAX_LANGUAGES` targets from `Language::all()`. The server decides whether the preview contains text to translate when someone requests it.
+Run `docker compose up --build`, then open `http://127.0.0.1:8080`.
 
-## Self-hosting
-
-Run `docker compose up --build` or `cargo run --release --locked`, then open `http://127.0.0.1:8080`.
-
-You can [run the Rust server behind a reverse proxy](docs/self-hosting.md) or [deploy a Cloudflare Worker](docs/cloudflare.md). Pushing to `main` [deploys sharing.sh](docs/deploying.md).
+[Host it yourself](docs/self-hosting.md), [put it on Cloudflare](docs/cloudflare.md), or read [how sharing.sh deploys](docs/deploying.md).
 
 [MIT license](LICENSE)

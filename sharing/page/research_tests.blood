@@ -1,0 +1,66 @@
+namespace page.research
+
+priv struct Shown { json: str, card: Vec<str>, citation: str }
+
+priv fn shown(path: str, text: str, move details: content.Paper) -> Shown fails { std.NotFound } {
+    let reading = page.Reading { link: links.Link.parse(path)?, origin: "https://s.test", crawler: .Preview }
+    let story = content.Story { title: "Maps & [territories]", text: "$text" }
+    let answer = page.render(reading, content.Preview { story, extra: .Paper(details) })
+    let data = std.json.Cursor.new(answer)
+    let parts = [json.text(part, ["content"]) ?? "" for part in json.items(data, ["component", "components"], 9)]
+    Shown { json: answer, card: parts, citation: json.text(data, ["research", "citation"]) ?? "" }
+}
+
+priv fn paper() -> content.Paper {
+    content.Paper {
+        authors: ["Author $n" for n in 1u64..=12]
+        venue: "Journal of Maps."
+        date: "Feb 2024"
+        kind: "Preprint"
+        topics: ["maps"]
+        doi: .Some("10.1234/a(b)")
+        links: [content.Resource { label: "PDF", url: "https://a.b/c(d)" }]
+    }
+}
+
+test "a card keeps the whole abstract if it fits, and otherwise says less about the paper" {
+    let short = shown("/arxiv/1706.03762", "See https://github.com/a/b_c.", paper())?
+    let heading = "## Maps & \\[territories\\]\nAuthor 1, Author 2, Author 3, Author 4, Author 5"
+    assert short.card[0].starts_with(heading)
+    assert short.card[0].contains("Author 10 + 2 more\n-# [arXiv](https://arxiv.org/abs/1706.03762) · ")
+    assert short.card[0].ends_with("\n-# maps")
+    assert short.card[1] == "**Abstract**\nSee <https://github.com/a/b_c>."
+    assert short.card[2] == "[PDF](https://a.b/c%28d%29)"
+    let long = shown("/alpha/1706.03762", "A <word> ".repeat(900), paper())?
+    assert long.card[0].contains("Author 3 + 9 more")
+    assert !long.card[0].contains("-# maps")
+    assert long.card[1].ends_with("… [Full abstract](https://arxiv.org/abs/1706.03762)")
+    let size = long.json.find(",\"research\":")? + 1
+    assert size <= page.MAX_BYTES
+    assert size > page.MAX_BYTES - 40
+}
+
+test "a line of details that is too long shortens the longest one" {
+    let facts: Vec<str> = ["v7", "Twelve pages with nine figures and an appendix", "6,060 citations"]
+    assert squeezed(facts, 50) == "v7 · Twelve pages with nine… · 6,060 citations"
+    assert squeezed(facts, 90) == std.text.join(facts, " · ")
+}
+
+test "a citation names the version that was shared, or else the published paper" {
+    let names = "${std.text.join(paper().authors, ", ")}. Maps & [territories]. Journal of Maps. Feb 2024."
+    assert shown("/alpha/1706.03762v2", "", paper())?.citation == "$names Version 2. https://arxiv.org/abs/1706.03762v2"
+    assert shown("/arxiv/1706.03762", "", paper())?.citation == "$names https://doi.org/10.1234/a%28b%29"
+    let named = shown("/alpha/2612.gpt4v2", "", content.Paper {})?
+    assert named.citation == "Maps & [territories]. alphaXiv. https://www.alphaxiv.org/abs/2612.gpt4v2"
+    let retracted = shown("/archive/book/page/n3", "", content.Paper { kind: "Retracted Publication" })?
+    assert retracted.citation.ends_with("Internet Archive. [Retracted Publication] https://archive.org/details/book")
+}
+
+test "the full record keeps every author and the untouched abstract" {
+    let record = json.at(std.json.Cursor.new(shown("/pubmed/42", "A \"<b>\"", paper())?.json), ["research"]) ?? fail NotFound {}
+    assert json.text(record, ["abstract"]) == .Some("A \"<b>\"")
+    assert json.items(record, ["authors"], 99).len() == 12
+    assert json.text(record, ["kind"]) == .Some("PubMed")
+    assert json.text(record, ["publication_type"]) == .Some("Preprint")
+    assert json.text(json.items(json.items(record, ["resources"], 9)[0], [], 9)[1], []) == .Some("https://a.b/c(d)")
+}

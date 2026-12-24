@@ -1,0 +1,75 @@
+namespace web
+
+pub struct Transfer {
+    priv get: Get
+    priv reply: Reply = Reply {}
+    priv next: Option<Get> = .None
+    priv held: std.bytes.Bytes
+    priv seen: u64 = 0
+    priv searched: u64 = 0
+    priv inside: bool = false
+}
+
+pub enum Outcome { Done(Reply), Moved(Get) }
+
+pub fn Transfer.new(get: Get) -> Transfer { Transfer { get: get.clone(), held: std.bytes.Bytes.new() } }
+
+pub fn Transfer.begin(mut t: Transfer, status: u16, move headers: Vec<(str, str)>) -> bool {
+    t.reply = Reply { status, headers }
+    t.next = next(t.get, status, "${t.reply.header("Location") ?? ""}")
+    is_ok(status) && !(t.get.read is .Headers)
+}
+
+pub fn Transfer.push(mut t: Transfer, chunk: [u8]) -> bool fails { Refused } {
+    match t.get.read {
+        .Headers => true,
+        .All(limit) => {
+            if chunk.len() > limit - t.held.len() { fail .TooLarge }
+            t.held.push_bytes(chunk)
+            false
+        }
+        .First(bytes) => {
+            t.held.push_bytes(chunk[..std.num.min(chunk.len(), bytes - t.held.len())])
+            t.held.len() == bytes
+        }
+        .Between { start, end, limit } => {
+            t.seen += chunk.len()
+            if t.seen > BODY_LIMIT { fail .TooLarge }
+            t.held.push_bytes(chunk)
+            if !t.inside {
+                let at = std.bytes.find(t.held, 0, t.held.len(), start)
+                t.inside = at < t.held.len()
+                t.held.consume(if t.inside { at + start.len() } else { t.held.len().saturating_sub(start.len()) })
+            }
+            if !t.inside { return false }
+            let at = find_folded(t.held, t.searched, end)
+            let found = at < t.held.len()
+            if (if found { at } else { t.held.len().saturating_sub(end.len()) }) > limit { fail .TooLarge }
+            t.searched = t.held.len().saturating_sub(end.len())
+            if found { t.held.truncate(at) }
+            found
+        }
+    }
+}
+
+pub fn Transfer.finish(move t: Transfer) -> Outcome fails { Refused } {
+    let status = t.reply.status
+    if t.next is .Some(get) { return .Moved(get.clone()) }
+    if t.get.read is .Headers { return .Done(t.reply) }
+    if !is_ok(status) { fail .Status(status) }
+    if t.get.read is .Between { limit, .. } {
+        if !t.inside { fail .Invalid }
+        if t.held.len() > limit { fail .TooLarge }
+    }
+    .Done(Reply { body: std.bytes.Bytes.into_vec(move t.held), ..t.reply })
+}
+
+priv fn is_ok(status: u16) -> bool { status >= 200 && status <= 299 }
+
+priv fn find_folded(bytes: [u8], from: u64, mark: str) -> u64 {
+    let last = (bytes.len() + 1).saturating_sub(mark.len())
+    for at in from..last {
+        if std.bytes.eq_ignore_ascii_case(bytes, at, at + mark.len(), mark) { return at }
+    }
+    bytes.len()
+}

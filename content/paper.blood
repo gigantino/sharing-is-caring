@@ -1,0 +1,25 @@
+namespace content
+
+@derive(bind.Pack, std.Json, Eq, Show, Default)
+pub struct Paper {
+    pub authors: Vec<str> = []
+    pub venue: str = ""
+    pub date: str = ""
+    pub kind: str = ""
+    pub topics: Vec<str> = []
+    pub facts: Vec<str> = []
+    pub doi: Option<str> = .None
+    pub links: Vec<Resource> = []
+}
+
+@derive(bind.Pack, std.Json, Eq, Show)
+pub struct Resource { pub label: str, pub url: str }
+
+pub fn Paper.link(mut paper: Paper, label: str, url: str) {
+    if paper.links.any({ known => known.label == label }) { return }
+    paper.links.push(Resource { label: "$label", url: "$url" })
+}
+
+pub fn Paper.is_notice(paper: Paper) -> bool {
+    paper.kind is "Retracted Publication" | "Retraction of Publication" | "Expression of Concern" | "Published Erratum"
+}

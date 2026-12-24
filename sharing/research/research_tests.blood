@@ -1,0 +1,232 @@
+namespace research
+
+priv layer web.Upstream.Canned(pages: Vec<(str, str)>): web.Upstream {
+    fn send_all(gets: [web.Get]) -> Vec<Result<web.Reply, web.Refused>> { [canned(pages, get.url) for get in gets] }
+}
+
+priv fn canned(pages: Vec<(str, str)>, url: str) -> Result<web.Reply, web.Refused> {
+    for (part, body) in pages {
+        if url.contains(part) { return .Ok(web.Reply { status: 200, body: std.bytes.of_str(body) }) }
+    }
+    .Err(if url.contains("timeout") { .Timeout } else { .Status(404) })
+}
+
+priv struct Shown { story: content.Story, paper: content.Paper, keep_s: u64 }
+
+priv fn shown(site: links.Research, id: str, pages: Vec<(str, str)>) -> Shown fails { web.Refused } {
+    provide { web.Upstream.Canned(pages) } {
+        let found = fetch(site, id)?
+        let .Paper(paper) = found.extra else { fail .Invalid }
+        Shown { story: found.story, paper, keep_s: found.keep_s }
+    }
+}
+
+priv fn labels(paper: content.Paper) -> str { std.text.join([link.label.clone() for link in paper.links], " ") }
+
+priv const ARXIV: str = """
+    <head><meta property="og:url" content="https://arxiv.org/abs/1706.03762v7" />
+    <meta name="citation_title" content="Text &amp; diagrams" /><meta name="citation_author" content="Lee, Alex" />
+    <meta name="citation_date" content="2017/06/12" /><meta name="citation_online_date" content="2023/08/02" />
+    <meta name="citation_doi" content="10.1000/example" />
+    <meta name="citation_abstract" content="The full
+      text, with x &lt; y." /></head>
+    <div id="abs"><a href="https://arxiv.org/html/1706.03762v7">HTML</a><table>
+    <td class="tablecell label">Comments:</td>
+    <td class="tablecell comments mathjax">15 pages, <a href="https://github.com/owner/paper">this https URL</a></td>
+    <td class="tablecell subjects"><span class="primary-subject">Language (cs.CL)</span>; Learning (cs.LG)</td>
+    <td class="tablecell label">Report&nbsp;number:</td> <td class="tablecell jref">No. 2</td>
+    <td class="tablecell label">Journal&nbsp;reference:</td>
+    <td class="tablecell jref">A. Lee. Text &amp; diagrams. In Example 2020</td></table></div>
+    <div class="submission-history"><a href="https://github.com/arxiv/labs">Labs</a></div>
+    """
+
+priv const ALPHAXIV: str = """
+    <head><meta property="og:url" content="https://www.alphaxiv.org/abs/1706.03762"/>
+    <meta property="og:image" content="https://api.alphaxiv.org/open-graph/v1/paper/1706.03762.png?v=2"/>
+    <meta name="citation_pdf_url" content="https://pdfs.assets.alphaxiv.org/1706.03762v7.pdf"/>
+    <script type="application/ld+json">{"@type":"WebPage"}</script>
+    <script type="application/ld+json">{"@type":"ScholarlyArticle","headline":"Text","abstract":"An\\nabstract.",
+    "author":[{"name":"Alex Lee"}],"datePublished":"2023-08-02T00:00:00Z","citation":{"identifier":"1706.03762"},
+    "interactionStatistic":[{"interactionType":{"@type":"ViewAction"},"userInteractionCount":2031}],"commentCount":1}</script></head>
+    <script>{bibtex:"url={https://arxiv.org/abs/1706.03762}, \\n}",citationsCount:89,other:null}</script>
+    <video aria-label="Video explainer" src="https://explainers.assets.alphaxiv.org/0ab1.mp4"></video>
+    """
+
+test "an arXiv paper gains its picture, video and activity from alphaXiv" {
+    let both: Vec<(str, str)> = [("//arxiv.org", ARXIV.clone()), ("alphaxiv.org", ALPHAXIV.clone())]
+    let found = shown(.Arxiv, "1706.03762", both)?
+    assert found.story.title == "Text & diagrams"
+    assert found.story.text == "The full text, with x < y."
+    assert found.paper.authors == ["Alex Lee"]
+    assert found.paper.date == "12 Jun 2017"
+    assert found.paper.venue == "Example 2020"
+    assert found.paper.topics == ["Language (cs.CL)", "Learning (cs.LG)"]
+    assert found.paper.facts == ["v7", "Revised 2 Aug 2023", "15 pages", "89 citations · 2,031 views · 1 comment on alphaXiv"]
+    assert labels(found.paper) == "PDF alphaXiv HTML Code DOI"
+    assert found.story.media[0].image == "https://api.alphaxiv.org/open-graph/v1/paper/1706.03762.png?v=2"
+    assert found.story.media[0].video == .Some("https://explainers.assets.alphaxiv.org/0ab1.mp4")
+    let pinned = shown(.AlphaXiv, "1706.03762v7", both)?
+    assert labels(pinned.paper) == "PDF arXiv HTML Code DOI"
+    assert pinned.paper.facts[0] == "Revised 2 Aug 2023"
+    assert pinned.story.media[0].image.ends_with("/1706.03762v7.png?v=2")
+}
+
+test "alphaXiv answers alone for a paper but not for one of its versions" {
+    let alone: Vec<(str, str)> = [("alphaxiv.org", ALPHAXIV.clone())]
+    let found = shown(.Arxiv, "1706.03762", alone)?
+    assert found.story.text == "An abstract."
+    assert found.paper.facts[0] == "v7"
+    assert labels(found.paper) == "PDF alphaXiv"
+    assert (try shown(.Arxiv, "1706.03762v7", alone)) is .Err(.Missing)
+    assert (try shown(.Arxiv, "1706.03762v1", [("//arxiv.org", ARXIV.clone())])) is .Err(.Missing)
+}
+
+priv const EUROPE: str = """
+    {"hitCount":1,"resultList":{"result":[{"pmid":"42","pmcid":"PMC49","doi":"10.1234/abc","title":"Learning &amp; memory.",
+    "abstractText":"<h4>Aim</h4>Read <i>carefully</i>.<h4>Results:</h4>Done.","isOpenAccess":"Y","hasPDF":"Y","citedByCount":1120,
+    "authorList":{"author":[{"firstName":"Ana","lastName":"Lee"},{"collectiveName":"R Group"}]},"pageInfo":"11-13",
+    "journalInfo":{"volume":"3","issue":"1","dateOfPublication":"2024 Feb","journal":{"title":"Research"}},
+    "pubTypeList":{"pubType":["Journal Article","Retracted Publication"]},"keywordList":{"keyword":["Reading"]},
+    "meshHeadingList":{"meshHeading":[{"majorTopic_YN":"N","descriptorName":"Humans"},{"majorTopic_YN":"Y","descriptorName":"Memory"}]}}]}}
+    """
+
+priv const MEDLINE: str = """
+
+    PMID- 42
+    DP  - 2024 Feb 5
+    TI  - Learning and 
+          memory.
+    AB  - AIM: Read carefully.
+    FAU - Lee, Ana
+    CN  - R Group
+    JT  - Research
+    PT  - Journal Article
+    PT  - Review
+    OT  - *Recall
+    MH  - *Memory/physiology
+    MH  - Lung/*metabolism/pathology
+    MH  - Humans
+    PMC - PMC49
+    AID - S01 [pii]
+    AID - 10.1234/abc [doi]
+    """
+
+test "a PubMed record reads the same from either of its sources" {
+    let europe = shown(.PubMed, "42", [("europepmc", EUROPE.clone())])?
+    assert europe.story.text == "Aim: Read carefully.\nResults: Done."
+    assert europe.paper.authors == ["Ana Lee", "R Group"]
+    assert europe.paper.date == "Feb 2024"
+    assert europe.paper.topics == ["Reading", "Memory"]
+    assert europe.paper.facts == ["3(1): 11-13", "1,120 citations", "Open access"]
+    assert europe.paper.kind == "Retracted Publication"
+    assert labels(europe.paper) == "Full text PDF DOI"
+    let ncbi = shown(.Pmc, "PMC49", [("eutils", MEDLINE.clone())])?
+    assert ncbi.story.title == "Learning and memory."
+    assert ncbi.story.text == "AIM: Read carefully."
+    assert ncbi.paper.authors == ["Ana Lee", "R Group"]
+    assert ncbi.paper.date == "5 Feb 2024"
+    assert ncbi.paper.kind == "Review"
+    assert ncbi.paper.topics == ["Recall", "Memory", "Lung"]
+    assert labels(ncbi.paper) == "PubMed DOI"
+    assert (try shown(.PubMed, "43", [("europepmc", EUROPE.clone()), ("eutils", MEDLINE.clone())])) is .Err(.Missing)
+}
+
+test "a DOI takes what Crossref lacks from Europe PMC" {
+    let crossref = """
+        {"message":{"DOI":"10.1234/ABC","title":["Learning"],"type":"book-chapter","issued":{"date-parts":[[2024,2]]},
+        "author":[{"given":"A.","family":"Lee"},{"name":"R Group"}],"publisher":"House","reference-count":0}}
+        """
+    let found = shown(.Doi, "10.1234/abc", [("crossref", crossref.clone()), ("europepmc", EUROPE.clone())])?
+    assert found.story.title == "Learning"
+    assert found.story.text.starts_with("Aim: Read")
+    assert found.keep_s == 1_800
+    assert found.paper.kind == "Retracted Publication"
+    assert found.paper.date == "Feb 2024"
+    assert found.paper.venue == "House"
+    assert found.paper.authors == ["A. Lee", "R Group"]
+    assert found.paper.facts == ["Open access"]
+    assert labels(found.paper) == "PubMed Full text PDF"
+    let slow = shown(.Doi, "10.1234/timeout", [("crossref", crossref.replace("ABC", "timeout"))])?
+    assert slow.keep_s == 0
+    assert slow.paper.kind == "Book chapter"
+    assert (try shown(.Doi, "10.1234/timeout", [])) is .Err(.Timeout)
+}
+
+test "a preprint link shows the version it names, or else the latest" {
+    let edition = """
+        {"doi":"10.1101/2020.09.09.20191205","version":"1","title":"Edition 1","authors":"Lee, A. B.; Han, P.","abstract":"One.",
+        "date":"2020-09-09","server":"medRxiv","license":"cc_by_nc","category":"oncology","published":"10.1234/abc"}
+        """
+    let later = edition.replace("\"1\"", "\"2\"").replace("Edition 1", "Edition 2").replace("10.1234/abc", "NA")
+    let pages: Vec<(str, str)> = [("medrxiv/10.1101/2020.09.09.20191205", "{\"collection\":[$edition,$later]}")]
+    let named = shown(.MedRxiv, "10.1101/2020.09.09.20191205v1", pages)?
+    assert named.story.title == "Edition 1"
+    assert named.paper.authors == ["A. B. Lee", "P. Han"]
+    assert named.paper.facts == ["CC BY NC"]
+    assert labels(named.paper) == "PDF Published version DOI"
+    let latest = shown(.MedRxiv, "10.1101/2020.09.09.20191205", pages)?
+    assert latest.story.title == "Edition 2"
+    assert latest.paper.facts[0] == "v2"
+    assert labels(latest.paper) == "PDF DOI"
+    assert (try shown(.MedRxiv, "10.1101/2020.09.09.20191205v3", pages)) is .Err(.Missing)
+}
+
+test "an archive item links only to files that everyone may open" {
+    let item = """
+        {"files":[{"name":"my book.pdf","format":"Text PDF"},{"name":"book.epub","format":"EPUB","private":"true"},
+        {"name":"../elsewhere","format":"DjVuTXT"}],"metadata":{"identifier":"book","title":"Book","creator":["Alice","Bob"],
+        "mediatype":"texts","date":"1921-03","imagecount":"201","description":["One","Two"]}}
+        """
+    let found = shown(.Archive, "book", [("metadata/book", item.clone())])?
+    assert found.story.text == "One\n\nTwo"
+    assert found.paper.authors == ["Alice", "Bob"]
+    assert found.paper.date == "Mar 1921"
+    assert found.paper.facts == ["201 scans"]
+    assert found.story.media[0].image == "https://archive.org/services/img/book"
+    assert found.paper.links == [content.Resource { label: "PDF", url: "https://archive.org/download/book/my%20book.pdf" }]
+    let limited = item.replace("\"title\"", "\"access-restricted-item\":\"true\",\"title\"")
+    assert shown(.Archive, "book", [("metadata/book", limited)])?.paper.links.is_empty()
+    let hidden = item.replace("\"title\"", "\"private\":true,\"title\"")
+    assert (try shown(.Archive, "book", [("metadata/book", hidden)])) is .Err(.Missing)
+}
+
+test "an OpenReview paper is read from dblp" {
+    let row = """
+        {"title":{"value":"Adam?."},"venue":{"value":"ICLR"},"year":{"value":"2018"},"name":{"value":"Ana Lee"}}
+        """
+    let rows = "$row,${row.replace("Ana", "Bo")}"
+    let found = shown(.OpenReview, "a_B", [("Fforum%3Fid%3Da_B%3E", "{\"results\":{\"bindings\":[$rows]}}")])?
+    assert found.story.title == "Adam?"
+    assert found.paper.authors == ["Ana Lee", "Bo Lee"]
+    assert found.paper.date == "2018"
+    assert found.paper.links == [content.Resource { label: "PDF", url: "https://openreview.net/pdf?id=a_B" }]
+    assert (try shown(.OpenReview, "a_B", [("dblp", "{\"results\":{\"bindings\":[]}}")])) is .Err(.Missing)
+}
+
+test "most damaged answers can still be read and none stops the preview" {
+    for (site, id, part, body) in [
+        (links.Research.Arxiv, "1706.03762", "//arxiv.org", ARXIV.clone()),
+        (links.Research.Arxiv, "1706.03762", "alphaxiv.org", ALPHAXIV.clone()),
+        (links.Research.PubMed, "42", "europepmc", EUROPE.clone()),
+        (links.Research.Pmc, "PMC49", "eutils", MEDLINE.clone()),
+    ] {
+        let read: u64 = 0
+        for i in 0..body.len() {
+            let damaged = "${body[..i]}é${body[i + 1..]}"
+            if (try shown(site, id, [("$part", damaged)])).is_ok() { read += 1 }
+        }
+        assert read > body.len() / 2
+    }
+}
+
+test "a version is the number after the last v" {
+    assert versioned("1706.03762v7") == ("1706.03762", "7")
+    assert versioned("solv-int/9901001v3") == ("solv-int/9901001", "3")
+    for id in ["1706.03762", "solv-int/9901001", "10.1101/123456", "v", ""] { assert versioned(id) == ("$id", "") }
+}
+
+test "dates are shown as precisely as they are known" {
+    let known = [date(raw) for raw in ["2017/6/2", "2017-06", "2017", "2024-02-29T00:00:00Z"]]
+    assert known == ["2 Jun 2017", "Jun 2017", "2017", "29 Feb 2024"]
+    for raw in ["", "[1921?]", "2023-02-29", "2017-13"] { assert date(raw) == "" }
+}

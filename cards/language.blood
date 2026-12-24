@@ -1,0 +1,43 @@
+namespace cards
+
+pub struct Language { pub name: str, pub syntax: str }
+
+priv const LANGUAGES: [(str, str); 50] = [
+    ("Blood", ".blood"), ("Rust", ".rs"), ("TypeScript", ".ts .tsx .mts .cts"), ("JavaScript", ".js .jsx .mjs .cjs"),
+    ("Python", ".py .pyi"), ("Go", ".go"), ("Java", ".java"), ("C#", ".cs"), ("C", ".c .h"),
+    ("C++", ".cc .cpp .hpp .cxx"), ("Ruby", ".rb"), ("Elixir", ".ex .exs"), ("PHP", ".php"), ("Swift", ".swift"),
+    ("Kotlin", ".kt .kts"), ("Lua", ".lua"), ("Zig", ".zig"), ("Shell", ".sh .bash .zsh"), ("JSON", ".json .jsonc"),
+    ("TOML", ".toml"), ("YAML", ".yml .yaml"), ("SQL", ".sql"), ("HTML", ".html .htm"), ("CSS", ".css"),
+    ("Markdown", ".md .mdx .markdown"), ("XML", ".xml .svg"), ("Diff", ".diff .patch"), ("Vue", ".vue"),
+    ("Svelte", ".svelte"), ("Astro", ".astro"), ("Scala", ".scala"), ("Dart", ".dart"), ("F#", ".fs .fsx"),
+    ("Haskell", ".hs"), ("Nix", ".nix"), ("R", ".r"), ("Perl", ".pl .pm"), ("PowerShell", ".ps1 .psm1"),
+    ("CoffeeScript", ".coffee"), ("CMake", ".cmake"), ("GraphQL", ".graphql .gql"), ("Julia", ".jl"),
+    ("SCSS", ".scss"), ("OCaml", ".ml .mli"), ("Clojure", ".clj .cljs"), ("GDScript", ".gd"),
+    ("Dockerfile", "dockerfile"), ("Objective-C", ".m .mm"), ("Jupyter Notebook", ".ipynb"),
+    ("WebAssembly", ".wat .wasm"),
+]
+
+pub fn Language.of(file: str) -> Language {
+    let path = file.ascii_lower_str()
+    for (name, endings) in LANGUAGES {
+        if !endings.split(" ").any({ ending => path.ends_with(ending) }) { continue }
+        let syntax = match name {
+            "Blood" => "rust",
+            "TypeScript" => "ts",
+            "JavaScript" => "js",
+            "Python" => "py",
+            "Markdown" => "md",
+            "C#" => "cs",
+            "C++" => "cpp",
+            "F#" => "fsharp",
+            "Shell" => "bash",
+            "Objective-C" => "objectivec",
+            "Jupyter Notebook" => "json",
+            "WebAssembly" => "wasm",
+            "Vue" | "Svelte" | "Astro" => "html",
+            _ => name.ascii_lower_str(),
+        }
+        return Language { name: name.clone(), syntax }
+    }
+    Language { name: "", syntax: "" }
+}

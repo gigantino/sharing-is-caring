@@ -1,0 +1,43 @@
+namespace page.hub
+
+priv fn row(path: str, kind: content.HubKind) -> str fails { NotFound } {
+    let details = content.Hub { kind, owner: "", base_model: if kind is .Model { .Some("c/d") } else { .None } }
+    let shown = ["$label" for (label, _) in actions(links.Link.parse(path)?, details)]
+    std.text.join(shown, " · ")
+}
+
+test "the links under a preview start with what was shared" {
+    assert row("/hf/a/b", .Model)? == "Model card · Files · Community · Base model"
+    assert row("/hf/a/b/blob/dev/src/my%20file_1.py?L2", .Model)?.starts_with("my file\\_1.py · Model card · Files")
+    assert row("/hf/a/b/resolve/main/x.bin?download=true", .Model)?.starts_with("Download file · Model card")
+    assert row("/hf/a/b/discussions/5", .PullRequest)? == "Pull request · Model card · Files · Community"
+    assert row("/hf/datasets/a/b/viewer/default/train?row=9", .Dataset)? == "Row 9 · Dataset card · Viewer · Files · Community"
+    assert row("/hf/spaces/a/b/tree/main", .Space)? == "Files · Open Space · Community"
+    assert row("/hf/papers/1706.03762", .Paper)? == "Paper · arXiv · PDF"
+    assert row("/hf/jane", .Profile)? == "Open on Hugging Face"
+}
+
+test "links of a revision and an old model name lead to the right repository" {
+    let details = content.Hub { kind: .Model, owner: "" }
+    let revision = actions(links.Link.parse("/hf/a/b/blob/dev/x.py")?, details)
+    assert revision[1].1 == "https://huggingface.co/a/b"
+    assert revision[2].1 == "https://huggingface.co/a/b/tree/dev"
+    assert actions(links.Link.parse("/hf/gpt2")?, details)[1].1 == "https://huggingface.co/gpt2/tree/main"
+}
+
+test "a long abstract fills what the picture and the links leave" {
+    let story = content.Story { title: "A <b>", text: "日本語 \"A < B\" *results*. ".repeat(200) }
+    let details = content.Hub { kind: .Paper, owner: "arXiv 1706.03762" }
+    let link = links.Link.parse("/hf/papers/1706.03762")?
+    let shown = render(page.Reading { link, origin: "https://sharing.sh", crawler: .Preview }, content.Preview { story, extra: .Hub(details.clone()) }, details)
+    assert shown.len() <= page.MAX_BYTES
+    assert shown.len() > page.MAX_BYTES - 100
+    assert shown.contains("…")
+    assert shown.contains("[PDF](https://arxiv.org/pdf/1706.03762)")
+}
+
+test "a count reads like a phrase" {
+    let stats = [("Likes", "3"), ("Rows", "<1K"), ("Status", "Running"), ("Download (30d)", "1")]
+    let said = [phrase(content.Stat { label: "$label", value: "$value" }) for (label, value) in stats]
+    assert said == ["3 likes", "<1K rows", "Running", "1 download in 30 days"]
+}

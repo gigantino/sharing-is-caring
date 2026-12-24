@@ -1,0 +1,47 @@
+namespace github.repository
+
+priv fn chapters(entries: [(str, u64)]) -> str {
+    let toc = ["{\"level\":$level,\"text\":\"$name\",\"anchor\":\"${name.replace(" ", "-")}\"}" for (name, level) in entries]
+    let files = "[{\"preferredFileType\":\"readme\",\"headerInfo\":{\"toc\":[${std.text.join(toc, ",")}]}}]"
+    std.text.join([section.label.clone() for section in sections(std.json.Cursor.new(files), "Tool")], ", ")
+}
+
+test "useful chapters come first and fit one line" {
+    let tool: Vec<(str, u64)> = [
+        ("Tool", 1), ("Features", 2), ("Quick start", 3), ("Try it", 2), ("TRY IT", 2), ("Install", 2),
+    ]
+    assert chapters(tool) == "README, Try it, Install, Features"
+    let dull: Vec<(str, u64)> = [("License", 2), ("TOOL", 2), ("a)", 2), ("Deep", 4), ("Usage", 3), ("安装", 2)]
+    assert chapters(dull) == "README, 安装, Usage"
+    let long: Vec<(str, u64)> = [
+        ("A chapter that no line has room for at all, sorry", 2), ("Press / 新聞 ✨", 2), ("Short", 2),
+    ]
+    assert chapters(long) == "README, Short"
+}
+
+test "licenses, languages and artwork are read as GitHub writes them" {
+    let files = """
+        [{"preferredFileType":"license","tabName":"MIT"},{"preferredFileType":"license","tabName":"License"},
+        {"preferredFileType":"license","tabName":"Zlib"}]
+        """
+    assert license(std.json.Cursor.new(files)) == .Some("MIT · Zlib")
+    assert license(std.json.Cursor.new("[]")) is .None
+    let shares = """
+        {"languages":[{"name":"Rust","percentage":99.96,"color":"#dea584"},{"name":"C","percentage":0.0,"color":null}]}
+        """
+    let found = ["${l.name} ${l.percentage()} ${l.color}" for l in languages(std.json.Cursor.new(shares))]
+    assert found == ["Rust 100% 14591364", "C <0.1% 15592941"]
+    assert languages(std.json.Cursor.new("null")).is_empty()
+    assert artwork("<meta property=\"og:image\" content=\"https://opengraph.githubassets.com/1/a/b\">") is .None
+    assert artwork("<meta property=\"og:image\" content=\"https://repository-images.githubusercontent.com/1/a\">").is_some()
+}
+
+test "a photo needs an account number" {
+    assert avatar_id("https://avatars.githubusercontent.com/u/42?s=64&v=4") == .Some(42)
+    for url in [
+        "https://avatars.githubusercontent.com/in/42", "https://avatars.githubusercontent.com/u/0",
+        "https://example.org/u/42",
+    ] {
+        assert avatar_id(url) is .None
+    }
+}

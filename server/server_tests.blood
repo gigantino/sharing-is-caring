@@ -1,0 +1,47 @@
+namespace server
+
+priv const TELEGRAM: str = "TelegramBot (like TwitterBot)"
+
+priv layer Busy: http.WorkerLane needs { http.WorkerLane } {
+    fn in_flight() -> u64 { LOOKUPS }
+    ..
+}
+
+priv fn site() -> Site {
+    let home = "<https://sharing.sh/> `sharing.sh/` <b>sharing.sh/</b>"
+    Site { origin: "http://s.test:81", files: [file("/", "text/html", std.bytes.of_str(moved(home, "http://s.test:81")))] }
+}
+
+priv fn seen(server: http.TestServer, path: str, agent: str = "Mozilla/5.0") -> str needs { http.Exchange } fails { std.Malformed } {
+    let r = server.call(http.TestReq.get(path).header("User-Agent", agent))
+    let shown = if r.header("Location") is .Some(url) { "$url" } else { r.body_text()? }
+    "${r.status} $shown"
+}
+
+test "a click is answered at the door, and a busy server still gives the link" {
+    provide { http.SseHub.None, http.PipeLane.None, http.WorkerLane.None, Busy } {
+        provide { Front(site()) } {
+            let server = http.TestServer.new()?
+            assert seen(server, "/jack/status/20?s=19")? == "307 https://x.com/jack/status/20"
+            assert seen(server, "/https://x.com/jack/status/20")? == "307 https://x.com/jack/status/20"
+            assert seen(server, "/x/20", TELEGRAM)? == "307 https://x.com/i/status/20"
+            assert seen(server, "/gh/o/r/b/feature%2Fx/a.rs?L2")? == "307 https://github.com/o/r/blob/feature/x/a.rs#L2"
+            assert seen(server, "/on.soundcloud.com/token", TELEGRAM)? == "307 https://on.soundcloud.com/token"
+            assert seen(server, "/sv/https://github.com/o/r/blob/dev/cli%2Fui.rs")? == "307 https://github.com/o/r/blob/dev/cli/ui.rs"
+            assert seen(server, "/card/v5/gh/o/r.png")? == "503 Unavailable."
+            assert seen(server, "/", TELEGRAM)? == "200 <http://s.test:81/> `s.test:81/` <b>s.test:81/</b>"
+            assert server.call(http.TestReq.delete("/x/20")).status == 405
+            let home = server.call(http.TestReq.get("/"))
+            let again = server.call(http.TestReq.get("/").header("If-None-Match", "${home.header("ETag") ?? ""}"))
+            assert again.status == 304
+            assert again.body_text()? == ""
+        }
+    }
+}
+
+test "a public origin has no path or credentials" {
+    assert public_origin("https://share.example/") == .Some("https://share.example")
+    for raw in ["https://a@b", "https://a/path", "https://a?q", "file:///", "share.example"] {
+        assert public_origin(raw) is .None
+    }
+}

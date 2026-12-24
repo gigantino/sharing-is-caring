@@ -1,0 +1,77 @@
+namespace github
+
+priv const SOURCE_ARCHIVES: u64 = 2
+
+priv fn profile(login: str) -> content.Preview needs { web.Upstream } fails { web.Refused } {
+    let shown = web.text(html(login))?
+    let head = markup.head(shown, shown.len())
+    let name = head.property("profile:username") ?? fail .Missing
+    let title = head.property("og:title") ?? name.clone()
+    let (bio, rest) = words.cut(" ${head.property("og:description") ?? ""}", " $title has ")
+    let repositories = number(words.cut(rest, " ").0)
+    if title == "$name - Overview" {
+        title = words.trimmed(markup.decode_entities(between(shown, "itemprop=\"name\">", "<")))
+        bio = markup.decode_entities(between(shown, "data-bio-text=\"", "\""))
+        repositories = counter(shown, "Repositories\n")
+    }
+    if title == "" { title = name.clone() }
+    let details = content.GitHub { repo: "", context: "", facts: counts([(repositories, "public repo")]) }
+    if followers(shown) is .Some(fact) { details.facts.push(fact) }
+    preview(details, title, bio, Author { name: "@$name", avatar: head.property("og:image") ?? "" }, .None)
+}
+
+priv fn followers(shown: str) -> Option<content.Fact> {
+    let before = shown[..shown.find("followers\n</a>") ?? return .None]
+    let count = words.cut(before[(before.rfind("\">") ?? return .None) + 2..], "<").0
+    let ending = if count == "1" { "" } else { "s" }
+    .Some(content.Fact { text: "${std.text.ascii_upper_str(count)} follower$ending", unit: "follower" })
+}
+
+priv fn release(repo: str, arg: str) -> content.Preview needs { web.Upstream } fails { web.Refused } {
+    let shown = web.text(html("$repo/releases/$arg"))?
+    let head = markup.head(shown, shown.len())
+    let heading = without_last(head.property("og:title") ?? fail .Missing, " · ")
+    let title = heading.strip_prefix("Release ") ?? fail .Missing
+    let tag = words.decoded(words.cut(head.property("og:url") ?? "", "/releases/tag/").1)
+    let tags = markup.div(shown, "repo-content-pjax-container", 64 * 1024) ?? []
+    let found = described(head, tags)
+    let kind = if tags.is_empty() { "Tag" }
+        else if shown.contains(">Pre-release</span>") { "Pre-release" }
+        else { "Release" }
+    let details = content.GitHub {
+        repo: "$repo"
+        context: if title == tag { kind } else { "$kind $tag" }
+        facts: counts([(counter(shown, "Assets</span>\n").filter({ n => n > SOURCE_ARCHIVES }), "asset")])
+    }
+    preview(details, title, found.body, found.author, found.published)
+}
+
+priv fn discussion(repo: str, id: str) -> content.Preview needs { web.Upstream } fails { web.Refused } {
+    let shown = web.text(html("$repo/discussions/$id"))?
+    let head = markup.head(shown, shown.len())
+    let title = (head.property("og:title") ?? "").strip_suffix(" · Discussion #$id") ?? fail .Invalid
+    let tags = markup.div(shown, "discussion_bucket", 64 * 1024) ?? []
+    let details = content.GitHub { repo: "$repo", context: "Discussion #$id" }
+    let is_answered = tags.any { tag => tag.attr("title") == .Some("Answered") }
+    if is_answered { details.facts.push(content.Fact { text: "Answered" }) }
+    for tag in tags {
+        let fact = words.on_one_line(tag.text)
+        if fact.ends_with(" comment") || fact.ends_with(" comments") {
+            details.facts.push(content.Fact { text: fact, unit: "comment" })
+            break
+        }
+    }
+    let found = described(head, tags)
+    preview(details, without_last(title, " · "), found.body, found.author, found.published)
+}
+
+priv fn described(head: markup.Head, tags: Vec<markup.Tag>) -> Remark {
+    let found = Remark.of(tags)
+    if tags.is_empty() { found.body = head.property("og:description") ?? "" }
+    found
+}
+
+pub fn counter(shown: str, label: str) -> Option<u64> {
+    let at = shown.find(label) ?? return .None
+    number(between(shown[at..shown.floor_char_boundary(std.num.min(at + 200, shown.len()))], "title=\"", "\""))
+}

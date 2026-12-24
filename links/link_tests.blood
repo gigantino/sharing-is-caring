@@ -1,0 +1,175 @@
+namespace links
+
+test "every language in the picker is accepted once" {
+    provide { std.sys.Host } {
+        let table = std.sys.Fs.read_text("assets/languages.txt")?
+        assert LANGUAGES == "\n${table.trim_end_view()}"
+        let codes: Vec<view str> = []
+        for row in split(table.trim_view(), '\n') {
+            let (code, name) = cut(row, ' ')
+            assert !name.is_empty()
+            assert !codes.contains(code)
+            codes.push(code.clone())
+            let link = Link.parse("/${code.to_owned().ascii_upper_str()}/x/jack/20")?
+            assert link.languages == [Language { code: code.to_owned(), name: name.to_owned() }]
+        }
+    }
+    for route in ["gh", "hf", "sc", "rd", "tt"] { assert (try Language.parse(route)).is_err() }
+}
+
+test "repository links accept old language prefixes without copying them" {
+    for path in ["/gh/o/r", "/gh/o/r/b/main/a.rs?L2-L4", "/hf/org/r", "/hf/datasets/org/data"] {
+        assert Link.parse("/sv,de$path")? == Link.parse(path)?
+    }
+    let blog = Link.parse("/sv/hf/blog/smolagents")?
+    assert blog.languages == [Language.parse("sv")?]
+    assert blog.share_path == "/sv/hf/blog/smolagents"
+}
+
+test "only conversations can be translated" {
+    for (input, translate) in [
+        ("github.com/o/r/blob/main/a.rs#L2-L4", false)
+        ("raw.githubusercontent.com/o/r/main/a.rs", false)
+        ("github.com/o/r/pull/42/files", false)
+        ("github.com/o/r/tree/main/blob", false)
+        ("hf.co/org/blob", false)
+        ("hf.co/org/r/blob/main/a.rs#L2", false)
+        ("hf.co/datasets/org/r/raw/main/model.txt", false)
+        ("hf.co/spaces/org/r/resolve/dev/app.py?download=true", false)
+        ("hf.co/org/r/tree/main/blob/dir", false)
+        ("hf.co/blog/smolagents", true)
+        ("hf.co/posts/jane/23", true)
+        ("/de,es/x/jack/20", true)
+        ("youtu.be/jNQXAC9IVRw", true)
+    ] {
+        let link = Link.parse(input)?
+        assert link.post.can_translate() == translate
+        assert Link.parse(link.share_path)? == link
+    }
+}
+
+test "file links carry their selected lines" {
+    for input in [
+        "github.com/o/r/blob/main/a.rs#L3C5-L8C2"
+        "hf.co/o/r/blob/main/a.rs#L3-L8"
+        "gist.github.com/user/abcde#file-main-rs-L3-L8"
+    ] {
+        let link = Link.parse(input)?
+        assert link.lines == .Some(Lines { first: 3, last: 8 })
+        assert Link.parse(link.share_path)?.lines == link.lines
+    }
+    for input in ["hf.co/o/r/resolve/main/file#L3-L8", "hf.co/o/r/raw/main/file#L3-L8"] {
+        assert Link.parse(input)?.lines == .None
+    }
+}
+
+test "translation only changes the share path" {
+    for (input, plain, short) in [
+        ("/sv,es/x.com/jack/status/20?s=19", "/x.com/jack/status/20?s=19", "/sv,es/x/jack/20")
+        ("/SV/https://youtu.be/jNQXAC9IVRw?si=a&t=5", "/https://youtu.be/jNQXAC9IVRw?si=a&t=5", "/sv/jNQXAC9IVRw?t=5")
+        ("/en/instagram.com/p/abc/?img_index=2", "/instagram.com/p/abc/?img_index=2", "/en/p/abc?i=2")
+        ("/ja,fr/bsky.app/profile/a.test/post/key", "/bsky.app/profile/a.test/post/key", "/ja,fr/b/a.test/key")
+    ] {
+        let translated = Link.parse(input)?
+        assert translated.share_path == short
+        assert Link.parse(short)? == translated
+        let original = Link.parse(plain)?
+        assert translated == Link { languages: translated.languages.clone(), share_path: short.clone(), ..original }
+    }
+    assert Link.parse("/sv/status/20")?.languages.is_empty()
+    for path in ["/xx/x/20", "/fr,fr/x/20", "/en,it,fr/x/20", "/fr/xx/20", "/fr/example.org/test"] {
+        assert (try Link.parse(path)).is_err()
+    }
+}
+
+test "canonical links round trip" {
+    for (input, expected) in [
+        ("https://mobile.twitter.com/jack/status/20?s=20", "x.com/jack/status/20")
+        ("HTTPS://WWW.X.COM:443/jack/status/20?s=19", "x.com/jack/status/20")
+        ("/http://X.COM:80/jack/status/20", "x.com/jack/status/20")
+        ("/i/web/status/20", "x.com/i/status/20")
+        ("/https://x.com/jack/status/20", "x.com/jack/status/20")
+        ("\u{a0} https://x.com/jack/status/20\u{3000}\n", "x.com/jack/status/20")
+        ("/jNQXAC9IVRw?t=5", "www.youtube.com/watch?v=jNQXAC9IVRw&t=5s")
+        ("fixvx.com/jack/status/20/photo/2", "x.com/jack/status/20/photo/2")
+        ("www.instagram.com/name/reels/abc-_/?igsh=x", "www.instagram.com/reel/abc-_/")
+        ("/p/abc/?img_index=2&igsh=abc", "www.instagram.com/p/abc/?img_index=2")
+        ("/watch?v=jNQXAC9IVRw&si=1&t=1m2s", "www.youtube.com/watch?v=jNQXAC9IVRw&t=62s")
+        ("https://youtu.be/jNQXAC9IVRw#t=23", "www.youtube.com/watch?v=jNQXAC9IVRw&t=23s")
+        ("m.youtube.com/shorts/jNQXAC9IVRw?start=1h2m", "www.youtube.com/watch?v=jNQXAC9IVRw&t=3720s")
+        ("/profile/BSky.app/post/abc", "bsky.app/profile/bsky.app/post/abc")
+    ] {
+        let link = Link.parse(input)?
+        assert link.original == "https://$expected"
+        assert Link.parse(link.share_path)? == link
+    }
+}
+
+test "compact paths keep the post and the selected media" {
+    for (input, short, target) in [
+        ("x.com/jack/status/20", "/x/jack/20", "x.com/jack/status/20")
+        ("https://x.com/jack/status/20/photo/4", "/x/jack/20/p4", "x.com/jack/status/20/photo/4")
+        ("x.com/i/status/20", "/x/20", "x.com/i/status/20")
+        (
+            "fixvx.com/FishAudio/status/2132520998893129946?s=19",
+            "/x/FishAudio/2132520998893129946",
+            "x.com/FishAudio/status/2132520998893129946",
+        ),
+        ("/x/status/20", "/x/x/20", "x.com/x/status/20")
+        ("x.com/status/status/20", "/x.com/status/status/20", "x.com/status/status/20")
+        ("/x/p/20", "/p/20", "www.instagram.com/p/20/")
+        ("x.com/p/status/20", "/x.com/p/status/20", "x.com/p/status/20")
+        ("x.com/name/status/123/photo/2", "/x/name/123/p2", "x.com/name/status/123/photo/2")
+        ("x.com/name/status/123/video/1", "/x/name/123/v1", "x.com/name/status/123/video/1")
+        ("instagram.com/reel/abc/", "/r/abc", "www.instagram.com/reel/abc/")
+        ("instagram.com/p/abc/?img_index=2", "/p/abc?i=2", "www.instagram.com/p/abc/?img_index=2")
+        ("youtube.com/shorts/jNQXAC9IVRw?t=1m5s", "/jNQXAC9IVRw?t=65", "www.youtube.com/watch?v=jNQXAC9IVRw&t=65s")
+        ("bsky.app/profile/bsky.app/post/abc", "/b/bsky.app/abc", "bsky.app/profile/bsky.app/post/abc")
+    ] {
+        let link = Link.parse(input)?
+        assert link.share_path == short
+        assert link.original == "https://$target"
+        assert Link.parse(short)? == link
+    }
+}
+
+test "unknown and malformed links are rejected" {
+    for input in [
+        "https://x.com.example.org/user/status/4"
+        "https://localhost/p/abc"
+        "https://x.com@evil.example/jack/status/20"
+        "https://x.com/../jack/status/20"
+        "ftp://x.com/jack/status/20"
+        "https:///x.com/jack/status/20"
+        "https://me@x.com/user/status/4"
+        "https://instagram.com:8000/p/abc"
+        "file:///etc/hosts"
+        "//example.com"
+        "/example.com/p/post"
+        "/jack/status/000000000000000000000020"
+        "/user/status/2/photo/5"
+        "/x/name/12/v0"
+        "/x/name/12/p5"
+        "/x/notanid"
+        "/x/name/12/p2/extra"
+        "https://x.com/jack/status/20/photo/1/extra"
+        "/b/unknown/abc"
+        "https://x.com/name/status/not-a-number"
+        "/watch?v=hello"
+        "/reel/abc%2Fdef"
+        "https://youtu.be/abcdefghijk/extra"
+        "bsky.app/profile/bob/post/123"
+        ""
+        "/"
+    ] {
+        assert (try Link.parse(input)).is_err()
+    }
+    assert (try Link.parse("x.com/jack/status/20?${"a".repeat(LIMIT)}")).is_err()
+    for query in ["i=21", "img_index=0", "i=x"] { assert Link.parse("/r/abc?$query")? == Link.parse("/r/abc")? }
+}
+
+test "a shared form opens the builder with its first link" {
+    assert received("text=Watch+htTps%3A%2F%2Fyoutu.be%2FjNQXAC9IVRw%3Ft%3D5%26v%3D1") == "/#share=htTps%3A%2F%2Fyoutu.be%2FjNQXAC9IVRw%3Ft%3D5%26v%3D1"
+    assert received("text=(見てhttps://b.test/a)&url=no+link.org&title=https://a.test") == "/#share=https%3A%2F%2Fb.test%2Fa"
+    assert received("url=https%3A%2F%2F&text=ftp://a.test") == "/#share="
+}

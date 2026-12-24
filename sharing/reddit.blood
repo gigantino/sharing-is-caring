@@ -1,0 +1,30 @@
+namespace reddit
+
+// https://www.reddit.com/oembed needs /r/all/ in the address and names the real subreddit in its answer
+pub fn fetch(id: str) -> content.Preview needs { web.Upstream } fails { web.Refused } {
+    let post = "https://www.reddit.com/r/all/comments/$id/"
+    let about = web.text(web.Get { url: "https://www.reddit.com/oembed?url=$post" })?
+    content.Preview { story: story(about, id) ?? fail .Missing }
+}
+
+pub fn story(about: str, id: str) -> Option<content.Story> {
+    let post = std.json.Cursor.new(about)
+    let text = words.trimmed(json.text(post, ["title"])?)
+    let place = subreddit(json.text(post, ["html"])?, id)?
+    let author = json.text(post, ["author_name"]) ?? ""
+    let is_known = author != "" && !author.starts_with("[")
+    let title = if !id.contains("/comment/") { place }
+        else if is_known { "Comment by u/$author in $place" }
+        else { "Comment in $place" }
+    if text == "" { .None } else { .Some(content.Story { title, text }) }
+}
+
+priv fn subreddit(html: str, id: str) -> Option<str> {
+    for url in markup.links(html) {
+        let link = links.Link.parse(url) ?? continue
+        let path = url.split_once("/r/") ?? continue
+        let name = path.after.split("/")[0]
+        if link.post == .Reddit("$id") && !name.eq_ignore_ascii_case("all") { return .Some("r/$name") }
+    }
+    .None
+}

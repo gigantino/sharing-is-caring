@@ -1,0 +1,141 @@
+namespace github
+
+priv const HUNK_LINES: u64 = 10
+
+priv struct Change {
+    name: str
+    place: str
+    size: Option<content.Changes>
+    text: str
+    start: content.Start
+}
+
+priv fn files(repo: str, id: str, selected: str) -> content.Preview needs { web.Upstream } fails { web.Refused } {
+    let diff = web.text(code("https://patch-diff.githubusercontent.com/raw/$repo/pull/$id.diff"))?
+    let found = change(diff, selected) ?? fail .Missing
+    let details = content.GitHub {
+        repo: "$repo"
+        context: "Pull request #$id · Files"
+        changes: found.size
+        code: .Some(found.patch())
+    }
+    preview(details, filename(found.name), "", Author {}, .None)
+}
+
+priv fn commit(repo: str, hash: str, selected: str) -> content.Preview needs { web.Upstream } fails { web.Refused } {
+    let path = "$repo/commit/$hash"
+    let answers = load_all(data(path), [code("https://github.com/$path.diff")])?
+    let route = json.at(std.json.Cursor.new(answers.texts[0]), ["payload", "commitRoute"]) ?? fail .Invalid
+    let found = json.at(route, ["commit"]) ?? fail .Invalid
+    let details = content.GitHub {
+        repo: "$repo"
+        context: "Commit ${reference(json.text(found, ["oid"]) ?? hash.clone())}"
+        facts: counts([(json.count(route, ["headerInfo", "filesChanged"]), "file")])
+        changes: changes(route, ["headerInfo", "additions"], ["headerInfo", "deletions"])
+        code: patch(answers.texts[1], selected)
+    }
+    let title = visible(json.text(found, ["shortMessageMarkdown"]) ?? fail .Invalid)
+    let message = visible(json.text(found, ["bodyMessageHtml"]) ?? "")
+    let writer = Author.of(json.items(found, ["authors"], 1).get_cloned(0))
+    let written = words.seconds(json.text(found, ["authoredDate"]) ?? "")
+    answers.told(preview(details, title, message, writer, written))
+}
+
+priv fn compare(repo: str, range: str, selected: str) -> content.Preview needs { web.Upstream } fails { web.Refused } {
+    let path = "$repo/compare/$range"
+    let answers = load_all(html(path), [code("https://github.com/$path.diff")])?
+    let shown = answers.texts[0].clone()
+    let details = content.GitHub {
+        repo: "$repo"
+        context: "Compare"
+        facts: counts([
+            (total(shown, "Commits\n", 1), "commit"),
+            (total(shown, "Files changed\n", 2), "file"),
+        ], CAPPED)
+        code: patch(answers.texts[1], selected)
+    }
+    let (base, head) = words.cut(range, "...")
+    let title = "${words.decoded(base)} → ${words.decoded(head)}"
+    answers.told(preview(details, title, "", Author {}, .None))
+}
+
+priv fn total(shown: str, tab: str, place: u64) -> Option<u64> {
+    if counter(shown, tab) is .Some(n) { return .Some(n) }
+    number(words.cut(shown.splitn("class=\"text-emphasized\">", 4).get_cloned(place) ?? "", "<").0)
+}
+
+priv fn patch(diff: str, selected: str) -> Option<content.Code> { .Some(change(diff, selected)?.patch()) }
+
+priv fn Change.patch(c: Change) -> content.Code {
+    .Patch { path: filename(c.name), place: c.place.clone(), text: c.text.clone(), start: .Some(c.start) }
+}
+
+priv fn change(diff: str, selected: str) -> Option<Change> {
+    let line = if selected.len() > 64 { words.cut(selected[64..], "-").0 } else { "" }
+    let files = "\n$diff".split("\ndiff --git ")
+    for i in 0..files.len() {
+        let lines = files[i].lines()
+        let name = if lines.is_empty() { "" } else { words.cut(lines[0], " b/").1 }
+        if name == "" || selected != "" && !selected.starts_with(hash(name)) { continue }
+        let first = lines.find_index({ line => line.starts_with("@@ ") }) ?? continue
+        let hunks = lines.slice(first, lines.len())
+        let (text, start) = hunk(hunks, line)?
+        let side = if line.starts_with("L") { "Original line" } else { "Line" }
+        let is_whole = i + 1 < files.len() || diff.len() < CODE_LIMIT
+        let size = content.Changes { added: marked(hunks, "+"), removed: marked(hunks, "-") }
+        return .Some(Change {
+            name
+            place: if line == "" { "" } else { "$side ${line[1..]}" }
+            size: if is_whole { .Some(size) } else { .None }
+            text
+            start
+        })
+    }
+    .None
+}
+
+priv fn hash(name: str) -> str { std.text.to_hex(std.crypto.sha256(name).to_vec()) }
+
+priv fn marked(lines: Vec<str>, mark: str) -> u64 { lines.filter({ line => line.starts_with(mark) }).len() }
+
+priv fn hunk(lines: Vec<str>, target: str) -> Option<(str, content.Start)> {
+    let is_old = target.starts_with("L")
+    let wanted = if target == "" { 0 } else { std.num.parse_u64(target[1..]) ?? return .None }
+    let at = content.Start { old: 0, new: 0 }
+    let before = at
+    for i in 0..lines.len() {
+        let line = lines[i]
+        if line.starts_with("\\") { continue }
+        if line.starts_with("@@") {
+            at = opening(line)?
+            continue
+        }
+        let is_added = line.starts_with("+")
+        let is_removed = line.starts_with("-")
+        let is_wanted = if target == "" { is_added || is_removed }
+            else if is_old { !is_added && at.old == wanted }
+            else { !is_removed && at.new == wanted }
+        if is_wanted {
+            let leads = !lines[i - 1].starts_with("@@") && words.trimmed(lines[i - 1]) != ""
+            let from = if leads { i - 1 } else { i }
+            let to = i + 1
+            while to < std.num.min(lines.len(), i + HUNK_LINES) && !lines[to].starts_with("@@") {
+                to += 1
+                if lines[to - 1].starts_with(" ") { break }
+            }
+            return .Some((std.text.join(lines.slice(from, to), "\n"), if leads { before } else { at }))
+        }
+        before = at
+        if !is_added { at.old += 1 }
+        if !is_removed { at.new += 1 }
+    }
+    .None
+}
+
+priv fn opening(line: str) -> Option<content.Start> {
+    let parts = line.split(" ")
+    .Some(content.Start {
+        old: number(words.cut(parts.get_cloned(1)?.replace("-", ""), ",").0)?
+        new: number(words.cut(parts.get_cloned(2)?.replace("+", ""), ",").0)?
+    })
+}

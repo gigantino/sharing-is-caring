@@ -1,0 +1,64 @@
+namespace sharing
+
+priv const SHELF: str = "previews"
+priv const GONE_S: u64 = 60
+priv const FAILED_S: u64 = 15
+priv const REFRESH_S: u64 = 30
+
+pub fn now_s() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000_000 }
+
+pub fn entry(move found: Result<content.Preview, web.Refused>) -> content.Entry needs { std.sys.Clock } {
+    let keep_s = match found {
+        .Ok(preview) => preview.keep_s,
+        .Err(why) => if why.is_gone() { GONE_S } else { FAILED_S },
+    }
+    content.Entry { until_s: now_s() + keep_s, found: found.ok() }
+}
+
+priv fn lookup(post: links.Post, mut stale: Option<links.Post>) -> Option<content.Preview> needs { Outside } {
+    let key = "$post"
+    let entry = saved(key) ?? {
+        let fresh = entry(move try fetch(post))
+        keep(key, fresh)
+        fresh
+    }
+    if entry.until_s <= now_s() { stale = .Some(post.clone()) }
+    entry.found
+}
+
+pub fn refresh(post: links.Post) needs { Outside } {
+    let key = "$post"
+    if web.Cache.get("refreshing", key).is_some() { return }
+    web.Cache.put("refreshing", key, "1", REFRESH_S)
+    let found = try fetch(post)
+    if found is .Err(why) && !why.is_gone() { return }
+    let fresh = entry(move found)
+    if fresh.until_s > now_s() { keep(key, fresh) }
+}
+
+priv fn saved(key: str) -> Option<content.Entry> needs { web.Cache } {
+    .Some(content.unpack(web.Cache.get(SHELF, key)?.body) ?? return .None)
+}
+
+priv fn keep(key: str, entry: content.Entry) needs { web.Cache, std.sys.Clock } {
+    web.Cache.put(SHELF, key, content.pack(entry).view_of(), entry.forget_s() - now_s())
+}
+
+priv fn fetch(post: links.Post) -> content.Preview needs { web.Upstream, x.Posts, std.sys.Clock } fails { web.Refused } {
+    let ms: u64 = if post is .Research(.Archive, _) | .X(_) { 6_500 } else { 4_000 }
+    provide { web.Upstream.Within(ms) } {
+        match post {
+            .X(id) => x.fetch(id)?,
+            .Instagram(code) => instagram.fetch(code)?,
+            .TikTok(id) => tiktok.fetch(id)?,
+            .YouTube(id) => youtube.fetch(id)?,
+            .SoundCloud(path) => soundcloud.fetch(path)?,
+            .Bluesky { actor, key } => bluesky.fetch(actor, key)?,
+            .Reddit(id) => reddit.fetch(id)?,
+            .Shared(share, id) => assistants.fetch(share, id)?,
+            .GitHub(kind, path) => github.fetch(kind, path)?,
+            .HuggingFace(kind, key) => hub.fetch(kind, key)?,
+            .Research(site, id) => research.fetch(site, id)?,
+        }
+    }
+}

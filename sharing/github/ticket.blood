@@ -1,0 +1,95 @@
+namespace github
+
+priv const OPENINGS: [str; 6] = [
+    "summary", "description", "what changed", "what does this pr do?", "what's changed", "overview",
+]
+
+priv fn issue(repo: str, id: str) -> content.Preview needs { web.Upstream } fails { web.Refused } {
+    let answer = web.text(data("$repo/issues/$id"))?
+    let route = ["payload", "issueViewerRoute", "data", "repository", "issue"]
+    let found = json.at(std.json.Cursor.new(answer), route) ?? fail .Invalid
+    let facts = [
+        content.Fact { text: words.excerpt(json.text(label, ["node", "name"]) ?? "", 36, 1) }
+        for label in json.items(found, ["labels", "edges"], 2)
+    ]
+    facts.append_move(counts([(json.count(found, ["totalCommentsCount"]), "comment")]))
+    let details = content.GitHub { repo: "$repo", context: "Issue #$id", state: state(found), facts }
+    let title = json.text(found, ["title"]) ?? fail .Invalid
+    let opened = words.seconds(json.text(found, ["createdAt"]) ?? "")
+    let body = visible(json.text(found, ["bodyHTML"]) ?? "")
+    preview(details, title, body, Author.of(json.at(found, ["author"])), opened)
+}
+
+priv fn pull(repo: str, id: str) -> content.Preview needs { web.Upstream } fails { web.Refused } {
+    let page = "$repo/pull/$id/page_data"
+    let sides = [fragment("$page/$part") for part in ["description", "tab_counts", "diffstat"]]
+    let answers = load_all(fragment("$page/header"), sides)?
+    let found = json.at(std.json.Cursor.new(answers.texts[0]), ["pullRequest"]) ?? fail .Invalid
+    let body = json.text(std.json.Cursor.new(answers.texts[1]), ["bodyHtml"]) ?? ""
+    let tabs = std.json.Cursor.new(answers.texts[2])
+    let details = content.GitHub {
+        repo: "$repo"
+        context: "Pull request #$id"
+        state: state(found)
+        facts: counts([
+            (json.count(tabs, ["filesChangedCount"]), "file"),
+            (json.count(found, ["commitsCount"]), "commit"),
+            (json.count(tabs, ["conversationCount"]), "comment"),
+        ])
+        changes: changes(std.json.Cursor.new(answers.texts[3]), ["diffstat", "linesAdded"], ["diffstat", "linesDeleted"])
+        pull: .Some(content.Pull {
+            number: "$id"
+            base: words.excerpt(json.text(found, ["baseBranch"]) ?? "", 100, 1)
+            head: words.excerpt(json.text(found, ["headBranch"]) ?? "", 100, 1)
+        })
+    }
+    let title = json.text(found, ["title"]) ?? fail .Invalid
+    let opened = words.seconds(json.text(found, ["createdTime"]) ?? "")
+    let author = Author.of(json.at(found, ["author"]))
+    answers.told(preview(details, title, visible(body), author, opened))
+}
+
+priv fn state(ticket: std.json.Cursor) -> Option<content.State> {
+    let is_completed = json.text(ticket, ["stateReason"]) == .Some("COMPLETED")
+    match json.text(ticket, ["state"])? {
+        "OPEN" | "QUEUED" => .Some(.Open),
+        "DRAFT" => .Some(.Draft),
+        "MERGED" => .Some(.Merged),
+        "CLOSED" => .Some(if is_completed { .Completed } else { .Closed }),
+        _ => .None,
+    }
+}
+
+pub fn changes(found: std.json.Cursor, added: [str], removed: [str]) -> Option<content.Changes> {
+    .Some(content.Changes { added: json.count(found, added)?, removed: json.count(found, removed)? })
+}
+
+pub fn visible(html: str) -> str {
+    let tags = markup.div("<div id=\"body\">$html</div>", "body", 32 * 1024) ?? return ""
+    written(tags, 0)
+}
+
+pub fn written(tags: [markup.Tag], start: u64) -> str {
+    let texts = markup.text(tags, start)
+    let is_quoting = false
+    for i in 0..texts.len() {
+        let tag = tags[start + i]
+        if tag.is("blockquote") || tag.is("/blockquote") { is_quoting = tag.is("blockquote") }
+        if is_quoting && tag.is("p") { texts[i] = "> ${texts[i]}" }
+        if tag.is("/td") || tag.is("/th") { texts[i] = " " }
+        if tag.is("tr") { texts[i] = "" }
+    }
+    prose(std.text.join(texts, ""))
+}
+
+priv fn prose(raw: str) -> str {
+    let kept: Vec<str> = []
+    for part in raw.lines() {
+        let line = words.trimmed(part)
+        let label = words.without_end(line, ":")
+        let is_opening = kept.is_empty() && OPENINGS.any({ opening => label.eq_ignore_ascii_case(opening) })
+        let is_gap = line == "" && (kept.is_empty() || kept[kept.len() - 1] == "")
+        if !is_opening && !is_gap { kept.push(line) }
+    }
+    std.text.join(kept, "\n")
+}

@@ -1,0 +1,150 @@
+namespace links
+
+test "article views and fragments round trip" {
+    for (input, path, target) in [
+        ("arxiv.org/abs/1706.03762?utm_source=abc", "/arxiv/1706.03762", "arxiv.org/abs/1706.03762")
+        (
+            "export.arxiv.org/pdf/0706.0001v2.pdf#page=42",
+            "/arxiv/pdf/0706.0001v2?page=42",
+            "arxiv.org/pdf/0706.0001v2#page=42",
+        ),
+        ("/html/2402.00001v1#S2.SS1", "/arxiv/html/2402.00001v1?section=S2.SS1", "arxiv.org/html/2402.00001v1#S2.SS1")
+        ("/pdf/hep-th/9901001", "/arxiv/pdf/hep-th/9901001", "arxiv.org/pdf/hep-th/9901001")
+        ("arxiv.org/abs/math.GT/0309136v1", "/arxiv/math/0309136v1", "arxiv.org/abs/math/0309136v1")
+        (
+            "www.alphaxiv.org/abs/2601.22040#overview",
+            "/alpha/2601.22040?section=overview",
+            "www.alphaxiv.org/abs/2601.22040#overview",
+        ),
+        ("/overview/2601.22040", "/alpha/overview/2601.22040", "www.alphaxiv.org/overview/2601.22040")
+        ("alphaxiv.org/de/abs/2601.22040.md", "/alpha/de/2601.22040.md", "www.alphaxiv.org/de/abs/2601.22040.md")
+        ("alphaxiv.org/pdf/2601.22040v3", "/alpha/pdf/2601.22040v3", "www.alphaxiv.org/pdf/2601.22040v3")
+        (
+            "www.alphaxiv.org/abs/2612.video-review-v2?ref=x",
+            "/alpha/2612.video-review-v2",
+            "www.alphaxiv.org/abs/2612.video-review-v2",
+        ),
+        (
+            "alphaxiv.org/abs/2612.video-review-v2.pdf#page=5",
+            "/alpha/2612.video-review-v2.pdf?page=5",
+            "www.alphaxiv.org/abs/2612.video-review-v2.pdf#page=5",
+        ),
+        (
+            "alphaxiv.org/es/overview/2611.3d-scenes",
+            "/alpha/es/overview/2611.3d-scenes",
+            "www.alphaxiv.org/es/overview/2611.3d-scenes",
+        ),
+        (
+            "pubmed.ncbi.nlm.nih.gov/31452104/?utm_medium=feed#abstract",
+            "/pubmed/31452104?section=abstract",
+            "pubmed.ncbi.nlm.nih.gov/31452104/#abstract",
+        ),
+        ("www.ncbi.nlm.nih.gov/pubmed/123", "/pubmed/123", "pubmed.ncbi.nlm.nih.gov/123/")
+        ("www.ncbi.nlm.nih.gov/pmc/articles/pmc1234/", "/pmc/PMC1234", "pmc.ncbi.nlm.nih.gov/articles/PMC1234/")
+        ("doi.org/10.1000%2FABC.01%2Fxyz", "/doi/10.1000/ABC.01/xyz", "doi.org/10.1000/ABC.01/xyz")
+        (
+            "dx.doi.org/10.1016/S0140-6736(20)32515-1",
+            "/doi/10.1016/S0140-6736%2820%2932515-1",
+            "doi.org/10.1016/S0140-6736%2820%2932515-1",
+        ),
+        (
+            "www.biorxiv.org/content/10.1101/000001v3.full.pdf#page=2",
+            "/biorxiv/10.1101/000001v3.full.pdf?page=2",
+            "www.biorxiv.org/content/10.1101/000001v3.full.pdf#page=2",
+        ),
+        (
+            "biorxiv.org/content/10.1101/000001v3.supplementary-material",
+            "/biorxiv/10.1101/000001v3.supplementary-material",
+            "www.biorxiv.org/content/10.1101/000001v3.supplementary-material",
+        ),
+        (
+            "medrxiv.org/content/10.1101/000001v3.article-metrics",
+            "/medrxiv/10.1101/000001v3.article-metrics",
+            "www.medrxiv.org/content/10.1101/000001v3.article-metrics",
+        ),
+        (
+            "medrxiv.org/content/10.64898/2026.01.01.12345678v2.full",
+            "/medrxiv/10.64898/2026.01.01.12345678v2.full",
+            "www.medrxiv.org/content/10.64898/2026.01.01.12345678v2.full",
+        ),
+        (
+            "archive.org/details/Book_ID/page/n3/mode/2up",
+            "/archive/Book_ID/page/n3/mode/2up",
+            "archive.org/details/Book_ID/page/n3/mode/2up",
+        ),
+        (
+            "openreview.net/forum?id=hjYmsV6nXZ&noteId=7gJrNDYNSs&ref=home",
+            "/openreview/hjYmsV6nXZ?noteId=7gJrNDYNSs",
+            "openreview.net/forum?id=hjYmsV6nXZ&noteId=7gJrNDYNSs",
+        ),
+        (
+            "openreview.net/pdf?id=hjYmsV6nXZ#page=1",
+            "/openreview/pdf/hjYmsV6nXZ?page=1",
+            "openreview.net/pdf?id=hjYmsV6nXZ#page=1",
+        ),
+    ] {
+        let link = Link.parse(input)?
+        assert link.share_path == path
+        assert link.original == "https://$target"
+        assert Link.parse(path)? == link
+        assert Link.parse(link.original)? == link
+        assert link.into_destination("mobile") == "https://$target"
+    }
+}
+
+test "caches follow the work and the selected version" {
+    for (one, two, id) in [
+        ("/arxiv/1706.03762v1", "/arxiv/pdf/1706.03762v1?page=8", "1706.03762v1")
+        ("/alpha/2601.22040", "/alpha/overview/2601.22040", "2601.22040")
+        ("/alpha/2612.video-review-v2", "/alpha/2612.video-review-v2.md", "2612.video-review-v2")
+        ("/doi/10.1000/a%28b%29", "/doi/10.1000/a(b)", "10.1000/a(b)")
+        ("/pmc/123", "/pmc/PMC123", "PMC123")
+        ("/biorxiv/10.1101/123456v2", "/biorxiv/10.1101/123456v2.full.pdf", "10.1101/123456v2")
+        ("/openreview/a_bC", "/openreview/pdf/a_bC", "a_bC")
+        ("/archive/B", "/archive/B/page/2", "B")
+    ] {
+        let link = Link.parse(one)?
+        let translated = Link.parse("/sv,de$two")?
+        assert translated.share_path.starts_with("/sv,de/")
+        assert translated.post == link.post
+        assert link.post is .Research(_, key) && key == id
+    }
+    assert Link.parse("/arxiv/1706.03762")?.post != Link.parse("/arxiv/1706.03762v1")?.post
+    assert Link.parse("/arxiv/status/20")?.post == .X("20")
+}
+
+test "pages that are not articles and unsafe ids are rejected" {
+    for input in [
+        "arxiv.org/list/cs.AI/recent"
+        "arxiv.org/abs/2401.00001v0"
+        "/arxiv/../0001001"
+        "/arxiv/pdf/1706.03762.pdf/extra"
+        "https://alphaxiv.org.example/abs/2601.22040"
+        "https://alpha/2601.22040"
+        "alphaxiv.org/abs/../1706.03762"
+        "arxiv.org/abs/2612.video-review"
+        "/alpha/2612.review%2Fother"
+        "/alpha/2612.review.other"
+        "pubmed.ncbi.nlm.nih.gov/?term=abc"
+        "pubmed.ncbi.nlm.nih.gov/0"
+        "/pubmed/+123"
+        "/pmc/PMC123/a"
+        "doi.org/10.12/xyz"
+        "doi.org/10.1000/"
+        "doi.org/10.1000/foo%2F..%2Fbar"
+        "/doi/10.1000/x%23z"
+        "/doi/10.1000/%252F"
+        "/doi/10.1000/%0a"
+        "/doi/10.1000/x%3fy"
+        "/doi/10.1000/%ff"
+        "/biorxiv/10.1234/123456"
+        "/biorxiv/10.1101/123456v1x"
+        "/archive/.."
+        "archive.org/details/example/private"
+        "openreview.net/forum?id=evil%2Fslug"
+        "openreview.net/profile?id=abc"
+        "/openreview/pdf/abc/def"
+    ] {
+        assert (try Link.parse(input)).is_err()
+    }
+}

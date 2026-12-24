@@ -1,44 +1,41 @@
 # How fast can a share link open?
 
-## First click from chat
+There are three ways to reach the original.
 
-The link builder keeps the author in X links. `/x/jack/20` opens `https://x.com/jack/status/20` directly. If you paste a URL like `x.com/i/status/20`, there's no handle to keep. X usually adds it in a second redirect. Discord's preview title can skip that step because the preview already includes the author.
+1. **In the browser.** The [link builder](https://sharing.sh/) registers a [service worker](../assets/redirect.js) that contains the [link parser](../links/link.blood) as WebAssembly. It [answers the next click with a redirect](https://developer.mozilla.org/en-US/docs/Web/API/Response/redirect_static), also for a link the browser has never seen and also when sharing.sh is down.
+2. **From the browser's cache.** Without the service worker, a browser can reuse a redirect for a day. The answer is private and varies by `User-Agent`.
+3. **From the server.** A first click pays for a connection and a round trip. The server parses the path and returns an empty 307. It never waits for a post, a translation or a database.
 
-YouTube usually redirects phone browsers from `www.youtube.com` to `m.youtube.com`. We send Android and iOS browsers that identify themselves to the mobile site directly. Other browsers get `www.youtube.com`. Both keep the timestamp, playlist, position and highlighted comment. The Discord player URL stays the same.
+Links from the Reddit, SoundCloud and TikTok apps are the exception. The server has to follow one redirect to learn where they go.
 
-## Three ways to reach the original
+The builder keeps the author in X links, because `x.com/jack/status/20` opens directly while `x.com/i/status/20` redirects once more. Phones go straight to the mobile address of a site that would send them there anyway, such as YouTube.
 
-1. **Local routing.** Visiting the Cloudflare link builder loads the [Rust parser](../links/src/lib.rs) as WebAssembly. The page saves a copy in Cache Storage and registers a [service worker](../assets/redirect.js). On the next navigation it can [return a redirect](https://developer.mozilla.org/en-US/docs/Web/API/Response/redirect_static) for a link the browser has never seen. This works even if sharing.sh is down. Opening the destination still requires the original site.
-2. **Browser cache.** Without the service worker, the browser can reuse a previous HTTP 307 for the same URL for up to a day. The response is private and varies by User-Agent. Reloads and separate browser profiles may still hit the server.
-3. **Server.** A first-time visitor usually pays for a connection and a round trip. The Worker or standalone Rust server parses the path and returns an empty 307. It never waits for a post, a translation or a database lookup.
+## Keeping the service worker up to date
 
-Reddit, SoundCloud and TikTok app links need one upstream redirect before the destination is known. The server caches only successful public destinations for five minutes and applies language and timestamp choices separately for each visitor.
+`redirect.js` imports [parser.js](../assets/parser.js), which imports `parser.wasm.js`, written by the build. After every click the worker asks the browser to check these files in the background. A changed parser is tried first and then answers the next click. If it does not run, the old one stays. A visitor never has to open the homepage again, and there is no version number to raise.
 
-The service worker handles GET navigations on the share origin. It leaves the homepage, API requests and media requests alone. If the parser is missing or can't handle a link, the server takes over. Chat crawlers get uncached responses, including when a failed lookup falls back to a redirect.
+The worker has to ask, because Chrome skips its own check when a redirect leaves the site. Left alone it checks once a day.
 
-The trade-off is an earlier download of the same parser the builder uses to shorten links, about 33 KiB gzipped. With Data Saver enabled it waits until you shorten a link. The service worker stores the parser only. The browser manages its own HTTP cache and history. Clearing site data removes local routing. The standalone server uses the HTTP cache and server paths. On both installations a service worker also handles incoming shares from other apps.
+A browser that cannot run the parser, such as Safari before 16.4, gets no service worker. The builder then asks the server.
 
-## Measuring the redirect
+The parser is about 80 KB to download. Clearing site data removes the service worker. It leaves the homepage and everything it cannot parse to the server. It also receives links that people share from other apps, so that their text stays on the device.
 
-To include the time spent following redirects at X, run each link in a fresh curl process. The last column measures seconds until the first byte of the final response. It excludes rendering and app startup.
+[tests/returning.test.mjs](../tests/returning.test.mjs) checks all of this in headless Chrome.
+
+## Measuring
+
+This opens a link five times with a new connection each and prints the time until the redirect arrives.
+
+```sh
+for i in 1 2 3 4 5; do
+  curl -so /dev/null -w 'connected %{time_appconnect}s, redirect %{time_starttransfer}s\n' https://sharing.sh/x/jack/20
+done
+```
+
+About half of it is the connection. To include redirects at the destination, compare the time to the first byte of the final page.
 
 ```sh
 for path in x/20 x/jack/20; do
   curl -sSL -o /dev/null -w '%{url_effective}  %{num_redirects} redirects  %{time_starttransfer}s\n' "https://sharing.sh/$path"
 done
 ```
-
-Run the following from the repository root. The first two commands use curl and stop before going to the destination. They check the status and destination of each response.
-
-```sh
-python3 scripts/measure-redirects.py
-python3 scripts/measure-redirects.py --http3
-npm run build
-node scripts/measure-worker.js
-```
-
-The network test rotates through six links. It measures time to first byte with a new curl process per request, then with one connection reused after a warm-up. System DNS caches may already be warm. The HTTP/3 test requires a build of curl with QUIC support.
-
-The local test measures a production build inside workerd. Pass two module directories to compare revisions in alternating order. Each sample averages 1,200 requests, including request construction, handler execution and a status and Location check. It discards five warm-up batches and reports the median of 31 batches. This measures local throughput. It excludes DNS, TLS, Cloudflare routing and destination loading.
-
-To check local routing, serve the Cloudflare build on localhost, open the homepage in a fresh browser profile and wait for the service worker to activate. Stop the local server. In a new tab in that profile, open a previously unvisited share path on the same origin. The original site should load. Browser checks for service worker updates can still occur in the background.

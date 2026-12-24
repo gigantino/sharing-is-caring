@@ -1,0 +1,38 @@
+namespace links
+
+priv fn soundcloud(url: Url) -> Link fails { NotFound } {
+    let path = lower(url.path)
+    let (artist, item) = cut(path, '/')
+    require(url.len() == 2 || url.len() == 3 && item.starts_with("sets/"))?
+    for i in 0..url.len() { require(handle(url.at(i), 255, "-_"))? }
+    require(!secret_token(url.params))?
+    require(!(artist is "discover" | "stream" | "upload" | "search" | "charts" | "you" | "settings" | "messages"
+        | "notifications" | "people" | "tags" | "stations" | "pages" | "signin" | "signup" | "logout" | "apps"
+        | "mobile" | "go" | "creators" | "pro" | "oembed" | "popular" | "feed" | "stats" | "jobs" | "imprint"
+        | "terms-of-use" | "for" | "sets"))?
+    require(!(item is "tracks" | "sets" | "albums" | "reposts" | "likes" | "following" | "followers" | "comments"
+        | "popular-tracks" | "spotlight" | "recommended"))?
+    let link = Link {
+        original: "https://soundcloud.com/$path"
+        share_path: if is_route(artist) { "/soundcloud.com/$path" } else { "/sc/$path" }
+        post: .SoundCloud(path)
+    }
+    if soundcloud_start(url) is .Some(seconds) { start_track(mut link, seconds) }
+    link
+}
+
+priv fn start_track(mut link: Link, seconds: u64) {
+    if link.post is .SoundCloud(path) && !path.contains("/sets/") {
+        link.original = "${cut(link.original, '#').0}#t=${playback_time(seconds)}"
+        link.share_path = "${cut(link.share_path, '?').0}?t=$seconds"
+        link.start_seconds = .Some(seconds)
+    }
+}
+
+priv fn secret_token(params: view str) -> bool {
+    split(params, '&').any { pair => lower(form(cut(pair, '=').0)) == "secret_token" }
+}
+
+priv fn soundcloud_start(url: Url) -> Option<u64> {
+    (try moment(query(cut(url.fragment, '#').1, "t") ?? query(url.params, "t") ?? "")).ok()
+}

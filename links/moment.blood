@@ -1,0 +1,31 @@
+namespace links
+
+priv fn moment(text: view str) -> u64 fails { NotFound } {
+    require(text.len() <= 10)?
+    let bytes: [u8] = text
+    let total: u64 = 0
+    let count: u64 = 0
+    for b in bytes {
+        if std.text.is_ascii_digit(b) {
+            count = count * 10 + (b - '0').to_u64()
+            continue
+        }
+        match b {
+            ':' => { total = (total + count) * 60 }
+            'h' => { total += count * 3600 }
+            'm' => { total += count * 60 }
+            's' => { total += count }
+            _ => fail NotFound {},
+        }
+        count = 0
+    }
+    require(total + count > 0)?
+    total + count
+}
+
+pub fn playback_time(seconds: u64) -> str {
+    let (hours, minutes, rest) = (seconds / 3600, seconds / 60 % 60, two_digits(seconds % 60))
+    if hours > 0 { "$hours:${two_digits(minutes)}:$rest" } else { "$minutes:$rest" }
+}
+
+priv fn two_digits(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }

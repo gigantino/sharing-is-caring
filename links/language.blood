@@ -1,0 +1,83 @@
+namespace links
+
+@derive(Eq, Hash, Show)
+pub struct Language {
+    pub code: str
+    pub name: str
+}
+
+priv const LANGUAGES: str = """
+
+    ar العربية
+    bg Български
+    ca Català
+    zh 中文
+    hr Hrvatski
+    cs Čeština
+    da Dansk
+    nl Nederlands
+    en English
+    et Eesti
+    fi Suomi
+    fr Français
+    de Deutsch
+    el Ελληνικά
+    he עברית
+    hi हिन्दी
+    hu Magyar
+    id Bahasa Indonesia
+    it Italiano
+    ja 日本語
+    ko 한국어
+    lv Latviešu
+    lt Lietuvių
+    no Norsk
+    fa فارسی
+    pl Polski
+    pt Português
+    ro Română
+    ru Русский
+    sk Slovenčina
+    sl Slovenščina
+    es Español
+    sv Svenska
+    th ไทย
+    tr Türkçe
+    uk Українська
+    vi Tiếng Việt
+    """
+
+pub fn Language.parse(text: view str) -> Language from {} fails { NotFound } {
+    require(text.len() == 2)?
+    let start = LANGUAGES.find("\n${lower(text)} ")? + 1
+    let (code, name) = cut(cut(LANGUAGES[start..], '\n').0, ' ')
+    Language { code: code.to_owned(), name: name.to_owned() }
+}
+
+priv fn targets(prefix: view str) -> Vec<Language> fails { NotFound } {
+    let (first, second) = cut(prefix, ',')
+    let languages = [Language.parse(first)?]
+    if first.len() < prefix.len() {
+        languages.push(Language.parse(second)?)
+        require(languages[0] != languages[1])?
+    }
+    languages
+}
+
+priv fn language_prefix(languages: Vec<Language>) -> str {
+    "/${std.text.join([language.code.clone() for language in languages], ",")}"
+}
+
+priv fn parse_input(input: view str) -> (view str, Vec<Language>) fails { NotFound } {
+    let text = words.trimmed_view(input)
+    let bytes: [u8] = text
+    require(text.len() <= LIMIT && !bytes.any({ b => b == '\\' || b == '\r' || b == '\n' || b == '\t' }))?
+    if text.starts_with("/") {
+        let (prefix, path) = cut(text[1..], '/')
+        if !path.starts_with("status/") && !path.starts_with("statuses/")
+            && (try targets(prefix)) is .Ok(languages) {
+            return (text[1 + prefix.len()..], languages.clone())
+        }
+    };
+    (text, [])
+}

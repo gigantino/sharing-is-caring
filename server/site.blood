@@ -1,0 +1,94 @@
+namespace server
+
+priv const KINDS: [(str, str); 10] = [
+    ("html", "text/html; charset=utf-8"),
+    ("md", "text/markdown; charset=utf-8"),
+    ("json", "application/json"),
+    ("xml", "application/xml"),
+    ("svg", "image/svg+xml"),
+    ("png", "image/png"),
+    ("js", "text/javascript"),
+    ("wasm", "application/wasm"),
+    ("zip", "application/zip"),
+    ("webmanifest", "application/manifest+json"),
+]
+priv const DEEPEST: u64 = 16
+priv const FORM_LIMIT: u64 = 256 * 1024
+
+priv struct File { path: str, kind: str, body: Vec<u8>, etag: str }
+
+pub struct Site {
+    pub origin: str
+    priv files: Vec<File> = []
+}
+
+pub fn Site.load(dir: str, origin: str) -> Site needs { std.sys.Fs } fails { std.sys.IoError } {
+    let site = Site { origin: "$origin" }
+    for entry in std.sys.Fs.list(dir)? {
+        let kind = kind_of(entry.name)
+        let body = std.sys.Fs.read(std.path.join(dir, entry.name))?
+        if origin != "" && (kind.starts_with("text/") || kind is "application/json" | "application/xml") {
+            body = std.bytes.of_str(moved(std.text.from_utf8_lossy(body), origin))
+        }
+        site.files.push(file(if entry.name == "index.html" { "/" } else { "/${entry.name}" }, kind, body))
+    }
+    site
+}
+
+priv fn file(path: str, kind: str, move body: Vec<u8>) -> File {
+    let etag = "\"${std.text.fmt_hex_u64(std.hash.xxh64(body, 0), 16)}\""
+    File { path: "$path", kind: "$kind", body, etag }
+}
+
+priv fn kind_of(name: str) -> str {
+    for (ending, kind) in KINDS { if name.ends_with(".$ending") { return kind.clone() } }
+    "text/plain; charset=utf-8"
+}
+
+priv fn moved(text: str, origin: str) -> str {
+    let host = origin[(origin.find("://") ?? 0) + "://".len()..]
+    text.replace("https://sharing.sh", origin).replace("`sharing.sh/`", "`$host/`").replace(">sharing.sh/<", ">$host/<")
+}
+
+priv fn public_origin(raw: str) -> Option<str> {
+    let bare = raw.strip_suffix("/") ?? raw.clone()
+    let host = bare.strip_prefix("https://") ?? (bare.strip_prefix("http://") ?? return .None)
+    if host == "" || ["/", "@", "?", "#"].any({ mark => host.contains(mark) }) { .None } else { .Some(bare) }
+}
+
+pub fn Site.routes(site: Site, mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    let id: u32 = 0
+    for file in site.files {
+        b.add(.Get, file.path, id)?
+        id += 1
+    }
+    for (path, limit) in [("/receive", FORM_LIMIT), ("/link", links.LIMIT), ("/preview", links.LIMIT)] {
+        b.add_with_plan(.Post, path, id, .Worker { max_bytes: .Some(limit) })?
+        id += 1
+    }
+    let policy = http.RoutePolicy { encoding: .Encoded, body_plan: .Worker { max_bytes: .Some(links.LIMIT) } }
+    for scheme in ["", "/https:/", "/http:/", "/{p0}/https:/", "/{p0}/http:/"] {
+        let pattern = scheme.clone()
+        for depth in scheme.count("{")..DEEPEST {
+            pattern.push("/{p$depth}")
+            b.add(.Get, pattern, id, policy)?
+            id += 1
+        }
+    }
+    b.add(.Get, "/*link", id, policy)?
+}
+
+pub fn Site.owns(site: Site, req: http.Request) -> bool {
+    req.match_status != 200 || req.route_id.to_u64() < site.files.len()
+}
+
+pub fn Site.serve(site: Site, req: http.Request) -> http.Response {
+    if req.match_status == 404 { return http.Response.text(404, "Unsupported post URL.") }
+    if http.unmatched_response(req) is .Some(answer) { return answer }
+    let file = site.files[req.route_id.to_u64()]
+    let is_known = req.header("if-none-match") == .Some(file.etag.clone())
+    let found = if is_known { http.Response.empty(304) } else { http.Response.bytes(200, file.body.clone()) }
+    found.with_content_type(file.kind)
+        .with_added_header("ETag", file.etag)
+        .with_added_header("Cache-Control", "no-cache")
+}

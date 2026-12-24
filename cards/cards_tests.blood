@@ -1,0 +1,159 @@
+namespace cards
+
+test "every language mark is visible" {
+    for i in 0..MARKS.len() {
+        let c = Canvas.new(.Full, 100.0, 0x66e0c3)
+        assert c.mark(0.0, 50.0, MARK, MARKS[i].0)
+        let bright: u64 = 0
+        for channel in c.paper.pixels { if channel > 128 && channel < 255 { bright += 1 } }
+        assert bright > 40
+    }
+    let c = Canvas.new(.Full, 100.0, 0x66e0c3)
+    assert !c.mark(0.0, 50.0, MARK, "Not a language")
+}
+
+test "a language comes from the ending of a file name" {
+    for (file, name) in [("src/main.rs", "Rust"), ("Dockerfile", "Dockerfile"), ("a.b/c.TSX", "TypeScript")] {
+        assert Language.of(file).name == name
+    }
+    for file in ["a.b/c", "go", "R", ""] { assert Language.of(file).name == "" }
+}
+
+test "long titles keep their words and balance the last line" {
+    let title = "Avoid redundant logic when reconciling multiple sibling fibers on the critical path (#438661)"
+    let block = fitted(title, WHITE, 1100.0, [(56.0, 3)])
+    assert block.whole
+    assert std.text.join(block.lines, " ") == title
+    assert block.lines.all { line => block.style.width(line) <= 1100.0 }
+    assert block.lines[block.lines.len() - 1].contains(" ")
+    let named = fitted("Move _get_connection to get_connection_with_tls_context", WHITE, 900.0, TITLES)
+    assert named.lines[1] == "get_connection_with_tls_context"
+}
+
+test "long names break after a separator, then shrink, then end in an ellipsis" {
+    let name = "Meta-Llama-3.1-405B-Instruct-Quantized-GGUF-experimental"
+    let block = fitted(name, WHITE, 900.0, TITLES)
+    assert block.whole
+    assert block.lines.len() == 2
+    assert std.text.join(block.lines, "") == name
+    let cut = fitted("x".repeat(400), WHITE, 900.0, TITLES)
+    assert !cut.whole
+    assert cut.lines[0].ends_with("…")
+    assert cut.style.width(cut.lines[0]) <= 900.0
+}
+
+test "code that ends inside a line says so" {
+    let line = highlight("word ".repeat(40), "")
+    let l = listing(.Full, [Row { number: .Some(n), kind: .Selected, cells: line.clone() } for n in 1..=12u64], false, true)
+    let last = l.rows[l.rows.len() - 1].cells
+    assert l.clipped
+    assert last[last.len() - 1].ch == 0x2026
+}
+
+priv fn patch(path: str, place: str = "") -> content.GitHub {
+    content.GitHub { repo: "o/r", context: "#1", code: .Some(.Patch { path: "$path", place: "$place", text: "+a", start: .None }) }
+}
+
+test "a diff takes its language from the changed file" {
+    assert changed_file(patch("src/a.rs", "Line 3"), "Fix it") == ("src/a.rs", "Line 3")
+    assert theme(.Commit, patch("src/a.rs"), "Fix it") == theme(.Files, patch("b.rs", "Line 3"), "b.rs")
+}
+
+priv fn repository(languages: Vec<(str, u16)>) -> content.Repository {
+    let repo: content.Repository = content.Repository { stars: .Some(50), forks: .Some(2), contributors: .Some(4) }
+    for i in 0..languages.len() {
+        let (name, tenths) = languages[i]
+        repo.languages.push(content.Language { name: name.clone(), tenths, color: 0xdea584 + i.to_u32() })
+    }
+    repo
+}
+
+priv fn pixel(c: Canvas, x: u64, y: u64) -> u32 {
+    std.bytes.load_u32_le(c.paper.pixels, (y * c.paper.width + x) * 4)
+}
+
+test "the gallery leaves room for the alt badge" {
+    for share in [0u16, 1000] {
+        let c = draw_repository(.Gallery, .None, repository(if share > 0 { [("Rust", share)] } else { [] }), Avatars {})
+        for y in c.paper.height - 128..c.paper.height {
+            for x in 0..183u64 { assert pixel(c, x, y) == packed(PAPER) }
+        }
+    }
+}
+
+test "the strip keeps every language share" {
+    let shares: [i64; 5] = [500, 250, 100, 90, 60]
+    let languages: Vec<(str, u16)> = [("Rust", 500), ("C", 250), ("Go", 100), ("R", 90), ("D", 60)]
+    let c = draw_repository(.Full, .None, repository(languages), Avatars {})
+    let widths: [i64; 5] = [0; 5]
+    let total: i64 = 0
+    for x in 0..c.paper.width {
+        for i in 0..5u64 {
+            if pixel(c, x, 238) != packed(0xdea584 + i.to_u32()) { continue }
+            widths[i] += 1
+            total += 1
+        }
+    }
+    for i in 0..5u64 { assert (1000 * widths[i] - shares[i] * total).abs() < 10 * total }
+}
+
+priv fn text_of(cells: Vec<Cell>) -> str {
+    let out = ""
+    for cell in cells { out.push_scalar(cell.ch) }
+    out
+}
+
+test "highlighting keeps the code and does not treat strings as comments" {
+    let sample = "priv fn color(s: str) needs { Console } { env(\"https://example.org\") } // note"
+    let cells = highlight(sample, "rust")
+    assert text_of(cells) == sample
+    let parts: [(str, u32); 6] =
+        [("priv", PINK), ("color", PURPLE), ("needs", PINK), ("Console", CYAN), ("https://", GREEN), ("// note", GREY)]
+    for (text, ink) in parts {
+        let start = sample.find(text)?
+        for i in start..start + text.len() { assert cells[i].ink == ink }
+    }
+}
+
+test "highlighting expands tabs and keeps Unicode" {
+    for syntax in ["rust", "py", "ts", "md", "diff", ""] {
+        assert text_of(highlight("\tlet имя = 'café';", syntax)) == "    let имя = 'café';"
+    }
+}
+
+test "a copyright header is skipped unless it is selected" {
+    let text = "/* Copyright 2018 Example\n * SPDX-License-Identifier: MIT\n */\n\nfn main() {}"
+    assert source(text, .Some(5), .None, 1500).text == "fn main() {}"
+    assert source(text, .Some(5), .Some(links.Lines { first: 1, last: 1 }), 1500).text == "/* Copyright 2018 Example"
+}
+
+test "selected code keeps its whitespace and actual range" {
+    let code = "\tfirst\r\n    second\n\nlast\n"
+    let part = source(code, .Some(4), .Some(links.Lines { first: 2, last: 4 }), 1500)
+    assert part.text == "    second\n\nlast"
+    assert part.location == "Lines 2–4 of 4"
+    assert !part.partial
+    let before = part.nearby(code, 1, 1)
+    assert before[0].number == 1
+    assert before[0].text == "\tfirst"
+    let last = source(code, .Some(4), .Some(links.Lines { first: 4, last: 4 }), 1500)
+    let near = last.nearby(code, 2, 9)
+    assert near.len() == 3
+    assert near[0].number == 2
+    assert near[2].text == "last"
+    let long = source("ab\n".repeat(80), .Some(80), .Some(links.Lines { first: 14, last: 70 }), 1500)
+    assert long.location == "Lines 14–31 of 80"
+    assert long.partial
+    assert source("", .Some(0), .None, 1500).location == "Empty file"
+}
+
+test "a minified or missing line never shows another line" {
+    let text = "first\n${"🪸<".repeat(10_000)}\nlast"
+    let part = source(text, .None, .Some(links.Lines { first: 2, last: 2 }), 1500)
+    assert part.text.starts_with("🪸<")
+    assert words.json_len(part.text) <= 1500
+    assert part.partial
+    let missing = source(text, .None, .Some(links.Lines { first: 4_294_967_295, last: 4_294_967_295 }), 1500)
+    assert missing.text.is_empty()
+    assert missing.location.contains("4294967295")
+}

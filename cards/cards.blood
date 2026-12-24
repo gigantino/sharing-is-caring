@@ -1,0 +1,73 @@
+namespace cards
+
+priv const MINT: u32 = 0x66e0c3
+
+pub fn can_draw(link: links.Link, preview: content.Preview) -> bool {
+    match (preview.extra, link.post) {
+        (.Hub(hub), _) => shows_hub(preview.story, hub),
+        (.GitHub(details), .GitHub(kind, _)) => shows_github(link, kind, preview.story, details),
+        _ => false,
+    }
+}
+
+priv fn shows_github(link: links.Link, kind: links.GitHub, story: content.Story, details: content.GitHub) -> bool {
+    if details.repository is .Some(repo) {
+        return repo.highlights().len() >= (if repo.languages.is_empty() { 2 } else { 1 })
+    }
+    let snippet = Snippet.of(link, story, details)
+    let facts = std.text.join([fact.text.clone() for fact in details.facts], "")
+    let prose = "${story.title}${details.context}$facts${story.handle ?? ""}${snippet.location}"
+    let ends = if details.pull is .Some(pull) { "${pull.base}${pull.head}" } else { "" }
+    let code = "${snippet.text}$ends"
+    if !story.media.is_empty() || !Face.Sans.supports(prose) || !Face.Mono.supports(code) { return false }
+    if details.code.is_some() { return !snippet.text.trim_view().is_empty() }
+    !(kind is .Repository | .File | .Directory | .Gist) && (kind != .Profile || Face.Sans.supports(story.text))
+}
+
+pub fn draw(layout: Layout, link: links.Link, preview: content.Preview, avatars: Avatars) -> Option<Vec<u8>> {
+    if !can_draw(link, preview) { return .None }
+    let story = preview.story
+    let canvas = match (preview.extra, link.post) {
+        (.Hub(hub), _) => draw_hub(layout, story, hub),
+        (.GitHub(details), .GitHub(kind, path)) => {
+            let anchor = path[(path.find("#") ?? path.len())..]
+            if details.repository is .Some(repo) {
+                draw_repository(layout, cover(story, details), repo, avatars)
+            } else if details.code is .Some(.Directory { names }) {
+                draw_directory(layout, story, details, names)
+            } else if details.code.is_some() {
+                draw_editor(layout, link, kind, anchor, story, details)
+            } else {
+                draw_summary(layout, kind, story, details)
+            }
+        }
+        _ => return .None,
+    }
+    .Some(canvas.png())
+}
+
+pub fn theme(kind: links.GitHub, details: content.GitHub, title: str) -> u32 {
+    if details.state is .Some(state) {
+        return match state {
+            .Open => 0x4bdd9b,
+            .Draft => 0xa2b4d2,
+            .Closed => 0xff7081,
+            .Completed | .Merged => 0xb390ff,
+        }
+    }
+    if details.repository is .Some(repo) { return repo.color() ?? MINT }
+    if kind == .Release { return 0xffc674 }
+    match Language.of(changed_file(details, title).0).name {
+        "Blood" | "Ruby" => 0xff607e,
+        "Rust" | "Swift" | "HTML" => 0xff9f6b,
+        "JavaScript" | "Python" => 0xf6d16d,
+        "Go" | "C" => 0x5ed6e7,
+        "Shell" => 0x6ddb9e,
+        "CSS" | "C#" => 0xb394ff,
+        _ => 0x6caaff,
+    }
+}
+
+priv fn changed_file(details: content.GitHub, title: str) -> (str, str) {
+    if details.code is .Some(.Patch { path, place, .. }) { (path.clone(), place.clone()) } else { (title.clone(), "") }
+}

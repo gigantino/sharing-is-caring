@@ -1,0 +1,46 @@
+namespace assistants
+
+pub fn fetch(share: links.Share, id: str) -> content.Preview needs { web.Upstream } fails { web.Refused } {
+    let is_thread = share is .Thread
+    let url = if is_thread { "https://chatgpt.com/backend-api/wham/shared_threads/$id" } else { share.url(id) }
+    let found = web.text(web.Get { url: url.clone() })?
+    content.Preview { story: (if is_thread { thread(found) } else { page(found, url) }) ?? fail .Missing }
+}
+
+pub fn thread(raw: str) -> Option<content.Story> {
+    let data = std.json.Cursor.new(raw)
+    let title = words.excerpt(json.text(data, ["title"])?, 256, 1)
+    let answer = ""
+    for turn in json.items(data, ["turns"], 1) {
+        for item in json.items(turn, ["items"], 1_000) {
+            let is_final = (json.text(item, ["phase"]) ?? "final_answer") == "final_answer"
+            let text = json.text(item, ["text"]) ?? ""
+            if is_final && json.text(item, ["type"]) == .Some("agentMessage") && words.trimmed(text) != "" { answer = text }
+        }
+    }
+    if title == "" { .None } else { .Some(content.Story { title, text: words.excerpt(answer, 520, 6) }) }
+}
+
+pub fn page(html: str, url: str) -> Option<content.Story> {
+    let head = markup.head(html, 32 * 1024)
+    let name = words.first([words.trimmed(head.property("og:title") ?? ""), words.trimmed(head.title.clone() ?? "")])
+    let title = name.strip_prefix("ChatGPT - ") ?? name
+    let text = head.property("og:description") ?? head.property("description") ?? ""
+    let is_empty = title is "" | "ChatGPT" | "Claude" | "Claude Artifact" | "Shared chat" | "Check out this chat"
+    if is_empty || text == "Sign in to Claude to continue." { return .None }
+    let media: Vec<content.Media> = []
+    if picture(head, url) is .Some(image) {
+        media.push(content.Media { image, alt: words.excerpt(head.property("og:image:alt") ?? title.clone(), 256, 2) })
+    }
+    .Some(content.Story {
+        text: if text == title || text == "Shared via ChatGPT" { "" } else { words.excerpt(text, 1_000, 10) }
+        title: words.excerpt(title, 256, 1)
+        media
+    })
+}
+
+priv fn picture(head: markup.Head, url: str) -> Option<str> {
+    let image = std.url.resolve(url, head.property("og:image")?) ?? return .None
+    let is_own = image.href().starts_with(url)
+    web.cdn_url(image.href(), [if is_own { image.host.clone() } else { "frame.claudeusercontent.com" }])
+}

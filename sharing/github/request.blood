@@ -1,0 +1,49 @@
+namespace github
+
+priv const CODE_LIMIT: u64 = 256 * 1024
+priv const SIDE_MS: u64 = 2_400
+
+priv fn site(path: str, name: str, value: str) -> web.Get {
+    web.Get {
+        url: "https://github.com/$path"
+        header: .Some((name.clone(), value.clone()))
+        ms: 4_000
+        read: .First(web.BODY_LIMIT)
+    }
+}
+
+pub fn html(path: str) -> web.Get { site(path, "Accept", "text/html") }
+
+pub fn data(path: str) -> web.Get { site(path, "Accept", "application/json") }
+
+pub fn fragment(path: str) -> web.Get { site(path, "X-Requested-With", "XMLHttpRequest") }
+
+pub fn code(url: str) -> web.Get { web.Get { url: "$url", read: .First(CODE_LIMIT) } }
+
+pub fn avatar(id: u64) -> web.Get {
+    web.Get { url: "https://avatars.githubusercontent.com/u/$id?s=84&v=4", ms: 750, read: .All(32 * 1024) }
+}
+
+pub struct Answers { pub texts: Vec<str>, priv is_whole: bool }
+
+pub fn Answers.told(answers: Answers, move found: content.Preview) -> content.Preview {
+    found.partial(!answers.is_whole)
+}
+
+pub fn load_all(main: web.Get, sides: [web.Get]) -> Answers needs { web.Upstream } fails { web.Refused } {
+    let gets: Vec<web.Get> = [main.clone()]
+    for side in sides { gets.push(web.Get { ms: SIDE_MS, ..side.clone() }) }
+    let texts: Vec<str> = []
+    let refused: Vec<web.Refused> = []
+    for reply in web.Upstream.send_all(gets) {
+        match reply {
+            .Ok(answer) => texts.push(answer.text()),
+            .Err(why) => {
+                refused.push(why)
+                texts.push("")
+            }
+        }
+    }
+    if refused.len() == gets.len() { fail refused[0] }
+    Answers { texts, is_whole: refused.is_empty() }
+}

@@ -1,0 +1,26 @@
+namespace page
+
+pub const MAX_BYTES: u64 = 3_000
+
+pub fn component(parts: Vec<str>, accent: u32) -> str {
+    let json = "{\"component\":{\"accent_color\":$accent,\"components\":[${std.text.join(parts, ",")}],\"type\":17}}"
+    json.replace("<", "\\u003c")
+}
+
+pub fn display(text: str) -> str { "{\"content\":${std.json.encode(text)},\"type\":10}" }
+
+pub fn show(mut parts: Vec<str>, text: str) { if text != "" { parts.push(display(text)) } }
+
+pub fn small(text: str) -> str { if text == "" { "" } else { "-# $text" } }
+
+pub fn gallery(items: Vec<str>) -> str { "{\"items\":[${std.text.join(items, ",")}],\"type\":12}" }
+
+pub fn picture(url: str, alt: str = "") -> str {
+    let shown = if alt == "" { "" } else { "\"description\":${std.json.encode(alt)}," }
+    "{$shown\"media\":{\"url\":${std.json.encode(url)}}}"
+}
+
+pub fn beside(parts: Vec<str>, avatar: str) -> str {
+    let picture = "{\"media\":{\"url\":${std.json.encode(avatar)}},\"type\":11}"
+    "{\"accessory\":$picture,\"components\":[${std.text.join(parts, ",")}],\"type\":9}"
+}

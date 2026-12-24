@@ -1,0 +1,49 @@
+namespace page.player
+
+priv const GAP: str = " · "
+
+pub fn title(post: page.social.Post, limit: u64, with_counts: bool) -> str {
+    let counts = if with_counts { page.phrases(post.link.post, post.story.counts, true) } else { [] }
+    let kept: u64 = 0
+    for count in counts { kept += GAP.len() + count.len() }
+    let room = if post.versions.len() > 1 { limit } else { limit.saturating_sub(kept) }
+    let shown = translated(post.story.title, post.versions, room)
+    for count in counts {
+        if shown.len() + GAP.len() + count.len() > limit { break }
+        shown.push("$GAP$count")
+    }
+    shown
+}
+
+priv fn translated(original: str, versions: Vec<(links.Language, str)>, budget: u64) -> str {
+    if versions.is_empty() { return words.excerpt(original, budget, 1) }
+    let room = budget.saturating_sub("SV ".len() * versions.len() + GAP.len() * (versions.len() - 1))
+    let titles: Vec<str> = []
+    for i in 0..versions.len() {
+        let (language, text) = versions[i]
+        let others = if i + 1 < versions.len() { versions[i + 1].1.len() } else { 0 }
+        let title = words.excerpt(text, page.portion(room, others), 1)
+        room = room.saturating_sub(title.len())
+        titles.push("${std.text.ascii_upper_str(language.code)} $title")
+    }
+    words.dotted(titles)
+}
+
+pub fn tags(link: links.Link, extra: content.Extra) -> str {
+    let .YouTube(id) = link.post else { return "" }
+    let options: Vec<str> = []
+    if link.start_seconds is .Some(seconds) { options.push("start=$seconds") }
+    for option in link.share_path.replace("?", "&").split("&") {
+        if option.starts_with("list=") { options.push("listType=playlist&$option") }
+        if option.starts_with("index=") { options.push(option.clone()) }
+    }
+    let query = std.text.join(options, "&")
+    let url = "https://www.youtube.com/embed/$id${if query == "" { "" } else { "?" }}$query"
+    let size = if extra is .Player(size) { size } else { content.Size { width: 640, height: 360 } }
+    let out = ""
+    for key in ["og:video", "og:video:url", "og:video:secure_url", "twitter:player"] { page.tag(mut out, key, url) }
+    for key in ["og:video", "twitter:player"] { page.size_tags(mut out, key, size) }
+    let about = "https://www.youtube.com/oembed?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3D$id&amp;format=json"
+    out.push("<link rel=\"alternate\" type=\"application/json+oembed\" href=\"$about\">\n")
+    out
+}

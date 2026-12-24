@@ -1,0 +1,153 @@
+namespace research
+
+priv struct Record {
+    title: str = ""
+    text: str = ""
+    paper: content.Paper = content.Paper {}
+    notes: Vec<str> = []
+    media: Option<content.Media> = .None
+}
+
+priv struct Source { url: str, read: fn(str, str) -> Option<Record>, ms: u64 = 2_400 }
+
+priv fn sources(site: links.Research, id: str) -> Vec<Source> {
+    match site {
+        .Arxiv | .AlphaXiv => [
+            Source { url: links.Research.Arxiv.url(id), read: from_arxiv },
+            Source { url: links.Research.AlphaXiv.url(id), read: from_alphaxiv },
+        ],
+        .AlphaXivSlug => [Source { url: site.url(id), read: from_alphaxiv_slug }],
+        .PubMed => [europe_pmc("EXT_ID:$id AND SRC:MED"), medline("pubmed", id)],
+        .Pmc => [europe_pmc("PMCID:$id"), medline("pmc", id[3..])],
+        .Doi => [
+            Source { url: "https://api.crossref.org/works/${doi_path(id)}", read: from_crossref },
+            Source { url: "https://api.datacite.org/dois/${doi_path(id)}", read: from_datacite },
+            europe_pmc("DOI:\"$id\""),
+        ],
+        .BioRxiv | .MedRxiv => {
+            let server = site.site().ascii_lower_str()
+            [Source { url: "https://api.biorxiv.org/details/$server/${versioned(id).0}", read: from_biorxiv }]
+        }
+        .Archive => [Source { url: "https://archive.org/metadata/$id", read: from_archive, ms: 6_000 }],
+        .OpenReview => [dblp(site.url(id))],
+    }
+}
+
+pub fn fetch(site: links.Research, id: str) -> content.Preview needs { web.Upstream } fails { web.Refused } {
+    let asked = sources(site, id)
+    let replies = web.Upstream.send_all([web.Get { url: source.url.clone(), ms: source.ms } for source in asked])
+    let found = Record {}
+    let refused: Option<web.Refused> = .None
+    for i in 0..asked.len() {
+        let read = asked[i].read
+        match replies[i] {
+            .Ok(reply) => if read(reply.text(), id) is .Some(record) { found.add(record) },
+            .Err(why) => if !why.is_gone() { refused = .Some(why) },
+        }
+    }
+    let Record { title, text, paper, notes, media } = found
+    if title == "" { fail refused ?? .Missing }
+    paper.facts.append_cloned(notes)
+    paper.facts = filled(paper.facts)
+    paper.topics.dedup()
+    if paper.doi is .Some(doi) && doi_path(doi) != "" { paper.link("DOI", links.Research.Doi.url(doi)) }
+    let here = site.url(id)
+    paper.links.retain { link => !link.url.eq_ignore_ascii_case(here) }
+    let story = content.Story { title: title.clone(), text }
+    if media is .Some(item) { story.media.push(content.Media { alt: title, ..item }) }
+    content.Preview { story, extra: .Paper(paper), keep_s: 1_800 }.partial(refused.is_some())
+}
+
+priv fn Record.add(mut r: Record, other: Record) {
+    if r.title == "" {
+        r = other.clone()
+        return
+    }
+    if r.text == "" { r.text = other.text.clone() }
+    if r.media is .None { r.media = other.media.clone() }
+    r.notes.append_cloned(other.notes)
+    let more = other.paper
+    if r.paper.topics.is_empty() { r.paper.topics = more.topics.clone() }
+    if more.is_notice() { r.paper.kind = more.kind.clone() }
+    for link in more.links { r.paper.link(link.label, link.url) }
+}
+
+priv fn doi_path(doi: str) -> str { links.doi_path(doi) ?? "" }
+
+pub fn versioned(id: str) -> (str, str) {
+    let parts = id.rsplit_once("v") ?? return (id.clone(), "")
+    let version = parts.after
+    if version == "" || version.skip_bytes(0, std.text.is_ascii_digit) < version.len() { return (id.clone(), "") }
+    (parts.before, version)
+}
+
+priv fn text(c: std.json.Cursor, path: [str]) -> str { words.trimmed(json.text(c, path) ?? "") }
+
+priv fn strings(c: std.json.Cursor, path: [str]) -> Vec<str> {
+    let values = json.items(c, path, std.u64.MAX)
+    if values.is_empty() && json.at(c, path) is .Some(value) { values.push(value) }
+    filled([markup.plain_text(value.as_str() ?? "") for value in values])
+}
+
+priv fn filled(options: Vec<str>) -> Vec<str> { [option.clone() for option in options if option != ""] }
+
+priv fn given_first(name: str) -> str {
+    let parts = name.split_once(", ") ?? return words.on_one_line(name)
+    words.on_one_line("${parts.after} ${parts.before}")
+}
+
+priv fn people(c: std.json.Cursor, path: [str], given: str, family: str) -> Vec<str> {
+    filled([
+        words.on_one_line(words.first([
+            words.joined([text(person, ["$given"]), text(person, ["$family"])], " "),
+            text(person, ["name"]),
+            text(person, ["fullName"]),
+            text(person, ["collectiveName"]),
+        ]))
+        for person in json.items(c, path, std.u64.MAX)
+    ])
+}
+
+priv fn date(raw: str) -> str {
+    let day = ""
+    for part in "${raw[..raw.find("T") ?? raw.len()]}".replace("/", "-").split("-") {
+        if day != "" { day.push("-") }
+        day.push_pad_start(part, 2, std.text.Char('0'))
+    }
+    let whole = match day.len() {
+        4 => "$day-01-01",
+        7 => "$day-01",
+        10 => day.clone(),
+        _ => return "",
+    }
+    let shown = words.date(std.time.days_from_civil(std.time.parse_date(whole) ?? return "") * 86_400)
+    match day.len() { 4 => day, 7 => shown[2..].clone(), _ => shown }
+}
+
+priv fn day_first(raw: str) -> str {
+    let parts = words.split(raw)
+    parts.reverse()
+    std.text.join(parts, " ")
+}
+
+priv fn abstract_text(raw: str) -> str {
+    let sections: Vec<str> = []
+    for part in raw.split("<h4>") {
+        let section = part.split_once("</h4>") ?? std.text.Pair { before: "", after: part.clone() }
+        let label = "${words.without_end(markup.plain_text(section.before), ":")}"
+        let body = markup.plain_text(section.after)
+        let is_plain = label == "" || body == "" || label.eq_ignore_ascii_case("abstract")
+        sections.push(if is_plain { body } else { "$label: $body" })
+    }
+    words.joined(sections, "\n")
+}
+
+priv fn counted(count: Option<u64>, unit: str) -> str {
+    let n = count ?? 0
+    if n == 0 { "" } else { words.counted(n, unit, false) }
+}
+
+priv fn place(volume: str, issue: str, pages: str) -> str {
+    let part = if issue == "" { "$volume" } else { "$volume($issue)" }
+    if part == "" && pages != "" { "pp. $pages" } else { words.joined([part, pages.clone()], ": ") }
+}

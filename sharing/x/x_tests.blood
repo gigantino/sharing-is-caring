@@ -1,0 +1,143 @@
+namespace x
+
+priv fn tweet(rest: str, text: str = "Hi", id: str = "20") -> str {
+    "{\"id_str\":\"$id\",\"user\":{\"name\":\"Sam\",\"screen_name\":\"sam\"},\"text\":${std.json.encode(text)}$rest}"
+}
+
+priv fn shown(raw: str) -> content.Preview fails { std.NotFound } { parse(raw, "20") ?? fail std.NotFound {} }
+
+priv fn story(rest: str, text: str = "Hi") -> content.Story fails { std.NotFound } { shown(tweet(rest, text))?.story }
+
+priv fn reading(page: str) -> content.Story fails { std.NotFound } { read_page(page, "20") ?? fail std.NotFound {} }
+
+test "links are expanded once and only shown media lose theirs" {
+    let media = """
+        ,"mediaDetails":[{"url":"https://t.co/one","media_url_https":"https://pbs.twimg.com/p.jpg"},
+        {"url":"https://t.co/c","media_url_https":"https://elsewhere.test/p.jpg"}]
+        """
+    let shown = story(media, "Look https://t.co/one https://t.co/onetwo https://t.co/c")?
+    assert shown.text == "Look  https://t.co/onetwo https://t.co/c"
+    let card = """
+        ,"entities":{"urls":[{"url":"https://t.co/a","expanded_url":"https://example.org/a."}]},
+        "card":{"url":"https://t.co/a"}
+        """
+    assert story(card, "A &amp; B https://t.co/a")?.text == "A & B https://example.org/a."
+    let quote = """
+        ,"card":{"url":"https://t.co/doc"},"quoted_tweet":{"id_str":"21","user":{"screen_name":"jack"}}
+        """
+    assert story(quote)?.text == "Hi\n\nhttps://t.co/doc\n\nhttps://x.com/jack/status/21"
+}
+
+test "chat apps get the best video they can play" {
+    let variants = [
+        "{\"content_type\":\"video/mp4\",\"bitrate\":$rate,\"url\":\"https://video.twimg.com/$rate.mp4\"}"
+        for rate in [8_000_000u64, 2_000_000, 500_000]
+    ]
+    let video = """
+        ,"mediaDetails":[{"media_url_https":"https://pbs.twimg.com/p.jpg",
+        "video_info":{"variants":[${std.text.join(variants, ",")}]}}]
+        """
+    assert story(video)?.media[0].video == .Some("https://video.twimg.com/2000000.mp4")
+}
+
+test "a quoted post is shown instead of its link" {
+    let quoted = ",\"quoted_tweet\":${tweet("", "More", "21")}"
+    let found = shown(tweet(quoted, "https://x.com/jack/status/210 https://x.com/sam/status/21"))?
+    assert found.story.text == "https://x.com/jack/status/210"
+    assert found.extra is .Quoted(quote) && quote.url == "https://x.com/sam/status/21" && quote.story.text == "More" && !quote.repost
+    let reposted = shown(tweet(",\"retweeted_status\":${tweet("", "More", "21")}", "RT @sam: More"))?
+    assert reposted.story.text == ""
+    assert reposted.extra is .Quoted(quote) && quote.repost
+}
+
+test "private and unrelated posts are never shown" {
+    assert is_denied("{\"__typename\":\"TweetTombstone\"}")
+    assert is_denied("{\"user\":{\"protected\":true}}")
+    assert !is_denied(tweet(""))
+    assert parse(tweet(""), "21") is .None
+    assert parse("{\"id_str\":\"20\"}", "20") is .None
+}
+
+priv const HEAD: str = """
+    <meta property="og:url" content="https://x.com/sam/status/20"/>
+    <meta property="og:title" content="Sam (@sam) on X"/>
+    <meta property="og:description" content="A full…"/>
+    <meta property="og:image" content="https://jf.x.com/images/media-preview/20"/>
+    """
+priv const POST: str = r#"
+    x:{focalTweetId:"20",m:{authorAvatarUrl:"https://pbs.twimg.com/a_normal.jpg",replyCount:7
+    ,screenName:"sam",status:"available",text:"A full \x3Cpost>"},isSinglePost:!0}
+    "#
+
+test "a public page gives the whole post, or what chat apps are shown" {
+    let whole = reading("$HEAD$POST")?
+    assert whole.title == "Sam"
+    assert whole.text == "A full <post>"
+    assert !whole.truncated
+    assert whole.counts.replies == .Some(7)
+    assert whole.avatar == .Some("https://pbs.twimg.com/a_200x200.jpg")
+    assert whole.media[0].image == "https://jf.x.com/images/media-preview/20"
+    let short = reading("$HEAD${POST.replace("available", "unavailable")}")?
+    assert short.text == "A full…"
+    assert short.truncated
+    assert read_page("$HEAD$POST", "21") is .None
+    assert read_page(POST, "20") is .None
+}
+
+test "a long post is completed by a page that continues its excerpt" {
+    let excerpt = """
+        ,"note_tweet":{"id":"n"},
+        "entities":{"urls":[{"url":"https://t.co/a","expanded_url":"https://a.test/"}]}
+        """
+    let note = tweet(excerpt, "A &lt;b&gt;… https://t.co/pic")
+    let cut = shown(note)?.story
+    assert cut.truncated
+    assert cut.text == "A <b>… https://t.co/pic\n\nhttps://a.test/"
+    let followed = Shortened { known: [("https://t.co/c", "https://c.test/")] }
+    let whole = parse(note, "20", "A <b> https://t.co/a c https://t.co/c", followed) ?? fail std.NotFound {}
+    assert !whole.story.truncated
+    assert whole.story.text == "A <b> https://a.test/ c https://c.test/"
+    assert parse(note, "20", "Another <b> text") is .None
+    assert parse(note, "20", "A <b>…") is .None
+}
+
+priv fn embed(html: str) -> content.Story fails { std.NotFound } {
+    let shown = std.json.encode("<blockquote><p lang=\"en\" dir=\"ltr\">$html</p>&mdash; Sam")
+    read_embed("{\"url\":\"https://x.com/sam/status/20\",\"author_name\":\"Sam\",\"html\":$shown}", "20") ?? fail std.NotFound {}
+}
+
+test "an embed keeps its language and shows where its short links are" {
+    let linked = embed("Hi<br>&lt;you&gt; <a href=\"https://x.com/hashtag/a\">#a</a>.<a href=\"http://t.co/a\">pic.x.com/a</a>")?
+    assert linked.text == "Hi\n<you> #a.https://t.co/a"
+    assert linked.language == .Some("en")
+    assert !linked.truncated
+    assert embed("Hi… <a href=\"https://t.co/a\">a</a>")?.truncated
+    assert !embed("Hi… you")?.truncated
+    assert web_links("a https://t.co/a本 (https://a.test/b).") == [(2, 16), (21, 37)]
+}
+
+priv layer web.Upstream.Pages: web.Upstream {
+    fn send_all(gets: [web.Get]) -> Vec<Result<web.Reply, web.Refused>> { [answer(get.url) for get in gets] }
+}
+
+priv fn answer(url: str) -> Result<web.Reply, web.Refused> {
+    let target = match url {
+        "https://t.co/quote" => "https://twitter.com/ana/status/21",
+        "https://t.co/pic" => "https://twitter.com/sam/status/20/photo/1",
+        "https://t.co/web" => "https://a.test/",
+        _ => "",
+    }
+    if target != "" { return .Ok(web.Reply { status: 301, headers: [("Location", target)] }) }
+    let post = if url.contains("/21") { ("ana", "21", "Web https://t.co/web") } else { ("sam", "20", "Hi http://t.co/pic https://t.co/quote") }
+    let page = "<meta property=\"og:url\" content=\"https://x.com/${post.0}/status/${post.1}\"/><meta property=\"og:description\" content=\"${post.2}\"/>"
+    if url.starts_with("https://x.com/") { .Ok(web.Reply { status: 200, body: std.bytes.of_str(page) }) } else { .Err(.Offline) }
+}
+
+test "short links on a public page become a picture, a quote or their address" {
+    provide { web.Upstream.Pages } {
+        let found = from_pages("20", false)?
+        assert found.story.text == "Hi"
+        assert found.story.media[0].image == "https://jf.x.com/images/media-preview/20"
+        assert found.extra is .Quoted(quote) && quote.url == "https://x.com/ana/status/21" && quote.story.text == "Web https://a.test/"
+    }
+}

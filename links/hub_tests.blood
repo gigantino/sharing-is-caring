@@ -1,0 +1,75 @@
+namespace links
+
+test "Hugging Face short links keep the destination but drop tracking" {
+    for (source, short, target) in [
+        ("https://hf.co/Qwen/Qwen3-8B?utm_source=twitter", "Qwen/Qwen3-8B", "Qwen/Qwen3-8B")
+        (
+            "http://WWW.HUGGINGFACE.CO/datasets/owner/repo/viewer/default/train?row=94&utm_id=track",
+            "datasets/owner/repo/viewer/default/train?row=94",
+            "datasets/owner/repo/viewer/default/train?row=94",
+        ),
+        ("/https://huggingface.co/spaces/demo/hello_world/", "spaces/demo/hello_world", "spaces/demo/hello_world")
+        ("/hf.co/datasets/squad", "datasets/squad", "datasets/squad")
+        ("huggingface.co/org", "org", "org")
+        ("huggingface.co/org/a#model-details", "org/a?section=model-details", "org/a#model-details")
+        (
+            "huggingface.co/org/a/blob/dev/foo%20bar/config.json#L5-L7",
+            "org/a/blob/dev/foo%20bar/config.json?L5-L7",
+            "org/a/blob/dev/foo%20bar/config.json#L5-L7",
+        ),
+        (
+            "huggingface.co/o/r/resolve/main/model.safetensors?token=drop&download=true",
+            "o/r/resolve/main/model.safetensors?download=true",
+            "o/r/resolve/main/model.safetensors?download=true",
+        ),
+        ("huggingface.co/o/r/discussions/45#65cb", "o/r/discussions/45?section=65cb", "o/r/discussions/45#65cb")
+        ("huggingface.co/collections/Qwen/qwen3", "collections/Qwen/qwen3", "collections/Qwen/qwen3")
+        ("huggingface.co/papers/1706.03762", "papers/1706.03762", "papers/1706.03762")
+        ("huggingface.co/posts/u/123", "posts/u/123", "posts/u/123")
+        ("huggingface.co/blog/smolagents", "blog/smolagents", "blog/smolagents")
+    ] {
+        let link = Link.parse(source)?
+        assert link.original == "https://huggingface.co/$target"
+        assert link.share_path == "/hf/$short"
+        assert link.languages.is_empty()
+        assert Link.parse(link.share_path)? == link
+    }
+    assert Link.parse("/hf/status/20")?.post == .X("20")
+}
+
+test "Hugging Face cache keys tell revisions and discussions apart" {
+    let model = Link.parse("/hf/o/r")?.post
+    for path in ["/hf/o/r/tree/main", "/hf/o/r/blob/main/config.json?L2"] { assert Link.parse(path)?.post == model }
+    for path in ["/hf/o/r/tree/dev", "/hf/o/r/discussions/2", "/hf/datasets/o/r", "/hf/spaces/o/r"] {
+        assert Link.parse(path)?.post != model
+    }
+    assert Link.parse("/hf/datasets/o/r")?.post == Link.parse("/hf/datasets/o/r/viewer/train?row=1")?.post
+}
+
+test "Hugging Face rejects actions, impostor hosts and unsafe paths" {
+    for input in [
+        "https://huggingface.co@example.com/o/r"
+        "https://hf.co.evil.example/o/r"
+        "https://evil.huggingface.co/o/r"
+        "https://huggingface.co:8080/o/r"
+        "/hf/api/models/a"
+        "/hf/../a"
+        "/hf/u/a/tree/../a"
+        "/hf/u/a/tree/main/%2e%2e/f"
+        "/hf/u/a/tree/main/b%5ct"
+        "/hf/settings/tokens"
+        "/hf/login"
+        "/hf/datasets"
+        "/hf/spaces/u"
+        "/hf/papers/no"
+        "/hf/o/r/discussions/zero"
+        "/hf/o/r/edit/main/README.md"
+        "/hf/o/r/blob/main"
+        "/hf/o/r/viewer"
+        "/hf/https://example.com"
+        "/hf/o/r/commit/abc"
+        "/hf/o/r/resolve/main/%0afile"
+    ] {
+        assert (try Link.parse(input)).is_err()
+    }
+}

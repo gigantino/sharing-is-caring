@@ -1,0 +1,5 @@
+Package {
+    name: "content"
+    caps: []
+    deps: [Dep { name: "words" }]
+}

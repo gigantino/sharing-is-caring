@@ -1,0 +1,172 @@
+namespace links
+
+@derive(Copy, Eq, Hash, Show)
+pub enum GitHub {
+    Profile
+    Repository
+    File
+    Directory
+    Issue
+    Pull
+    Files
+    Commit
+    Compare
+    Release
+    Discussion
+    Gist
+}
+
+priv const ANCHORS: [str; 7] = ["issuecomment-", "discussion_r", "pullrequestreview-", "r", "diff-", "file-", "L"]
+
+@derive(Copy, Eq, Show)
+pub struct Lines {
+    pub first: u64
+    pub last: u64
+}
+
+pub fn Lines.parse(anchor: view str) -> Lines fails { NotFound } {
+    require(anchor.starts_with("L"))?
+    let (start, end) = cut(anchor[1..], '-')
+    let first = line(start)?
+    let last = if anchor.contains("-") { line(end.strip_prefix("L")?)? } else { first }
+    require(first <= last)?
+    Lines { first, last }
+}
+
+priv fn line(text: view str) -> u64 fails { NotFound } {
+    let (line, column) = cut(text, 'C')
+    if text.contains("C") { ordinal(column, SERIAL_LIMIT)? }
+    ordinal(line, SERIAL_LIMIT)?
+}
+
+priv fn owner(name: view str) -> bool {
+    handle(name, 39, "-") && !name.starts_with("-") && !name.ends_with("-")
+}
+
+priv fn sha(text: view str) -> bool {
+    text.len() >= 7 && text.len() <= 40 && hex(text)
+}
+
+priv fn selection(url: Url) -> str {
+    if url.fragment.len() > 1 { return url.fragment[1..] }
+    for param in split(url.params, '&') {
+        if !param.contains("=") && ANCHORS.any({ prefix => param.starts_with(prefix) }) { return "$param" }
+    }
+    ""
+}
+
+priv fn github_raw(url: Url) -> Link fails { NotFound } {
+    let file = url.skip(2).path
+    let path = file.strip_prefix("refs/heads/") ?? file.strip_prefix("refs/tags/") ?? "$file"
+    let page = "${url.take(2)}/blob/$path"
+    let parts = split(page, '/')
+    github(Url { path: page, parts, ..url }, false)?
+}
+
+priv fn github(url: Url, short: bool) -> Link fails { NotFound } {
+    let (user, name) = (url.at(0), url.at(1))
+    require(owner(user))?
+    require(!(user is "login" | "logout" | "settings" | "notifications" | "sessions" | "search" | "new"))?
+    require(url.len() == 1 || handle(name, 100, "-_.") && !(name is "." | ".."))?
+    let kind: view str = match url.at(2) {
+        "raw" => "blob",
+        "b" if short => "blob",
+        "i" if short => "issues",
+        "pr" if short => "pull",
+        "c" if short => "commit",
+        kind => kind,
+    }
+    let (page, suffix) = github_page(kind, url)?
+    let target = url.take(2).to_owned()
+    let share_path = "/gh/$target"
+    if !suffix.is_empty() {
+        let alias: view str = match kind {
+            "blob" => "b",
+            "issues" => "i",
+            "pull" => "pr",
+            "commit" => "c",
+            kind => kind,
+        }
+        target.push("/$kind/$suffix")
+        share_path.push("/$alias/$suffix")
+    }
+    let link = Link { post: .GitHub(page, "$target"), original: "https://github.com/$target", share_path }
+    let anchor = selection(url)
+    if page is .File { link.lines = (try Lines.parse(anchor)).ok() }
+    let markdown = link.lines.is_some() && suffix.ascii_lower_str().ends_with(".md")
+    if markdown || page is .File && split(url.params, '&').any({ param => param == "plain=1" }) {
+        link.original.push("?plain=1")
+        if !markdown { link.share_path.push("?plain=1") }
+    }
+    let targeted = page is .Issue | .Pull | .Files && comment(anchor)
+        || page is .Files | .Commit | .Compare && anchor.starts_with("diff-") && handle(anchor, 100, "-")
+    if targeted { link.post = .GitHub(page, "$target#$anchor") }
+    if targeted || link.lines.is_some() {
+        append(mut link, "#$anchor", anchor)
+    } else if !url.fragment.is_empty() && handle(anchor, 256, "._-") {
+        link.original.push("#$anchor")
+        link.share_path.push("#$anchor")
+    }
+    link
+}
+
+priv fn github_page(kind: view str, url: Url) -> (GitHub, str) fails { NotFound } {
+    let tail = url.skip(3)
+    match kind {
+        "" if url.len() == 1 => (GitHub.Profile, ""),
+        "" if url.len() == 2 => (GitHub.Repository, ""),
+        "blob" => {
+            let path = repository_path(tail.path)?
+            require(path.contains("/"))?
+            (GitHub.File, path)
+        }
+        "tree" => (GitHub.Directory, repository_path(tail.path)?),
+        "issues" | "discussions" | "pull" => {
+            ordinal(tail.at(0), SERIAL_LIMIT)?
+            (match (kind, tail.len(), tail.at(1)) {
+                ("issues", 1, _) => GitHub.Issue,
+                ("discussions", 1, _) => GitHub.Discussion,
+                ("pull", 1, _) | ("pull", 2, "commits" | "checks") => GitHub.Pull,
+                ("pull", 2, "files" | "changes") => GitHub.Files,
+                ("pull", 3, "commits") if sha(tail.at(2)) => GitHub.Commit,
+                _ => fail NotFound {},
+            }, "${tail.path}")
+        }
+        "commit" if sha(tail.path) => (GitHub.Commit, "${tail.path}"),
+        "compare" => {
+            let range = repository_path(tail.path)?
+            let dots = range.find("...")?
+            require(dots > 0 && dots + 3 < range.len())?
+            (GitHub.Compare, range)
+        }
+        "releases" if tail.path == "latest" => (GitHub.Release, "latest"),
+        "releases" if tail.at(0) == "tag" => (GitHub.Release, "tag/${repository_path(tail.skip(1).path)?}"),
+        _ => fail NotFound {},
+    }
+}
+
+priv fn comment(anchor: view str) -> bool {
+    for prefix in ANCHORS[..4] {
+        if anchor.starts_with(prefix) { return (try ordinal(anchor[prefix.len()..], std.u64.MAX)).is_ok() }
+    }
+    false
+}
+
+priv fn gist(url: Url) -> Link fails { NotFound } {
+    let (user, id, revision) = (url.at(0), url.at(1), url.at(2))
+    require(owner(user) && id.len() >= 5 && id.len() <= 32 && hex(id))?
+    require(url.len() == 2 || url.len() == 3 && sha(revision))?
+    let link = Link {
+        post: .GitHub(.Gist, "${url.path}")
+        original: "https://gist.github.com/${url.path}"
+        share_path: "/gist/${url.path}"
+    }
+    let anchor = selection(url)
+    if anchor.starts_with("file-") && handle(anchor, 256, "-_.") {
+        let file: view str = anchor[..anchor.find("-L") ?? anchor.len()]
+        link.lines = (try Lines.parse(cut(anchor[file.len()..], '-').1)).ok()
+        link.post = .GitHub(.Gist, "${url.path}#$file")
+        append(mut link, "#$anchor", anchor)
+    }
+    link
+}

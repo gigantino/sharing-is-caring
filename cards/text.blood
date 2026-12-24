@@ -1,0 +1,105 @@
+namespace cards
+
+pub const CELL: f64 = 0.6
+
+pub struct Glyph { pub key: u32, pub advance: u32, pub path: str }
+
+@derive(Copy, Eq, std.EnumTag)
+pub enum Face { Sans, Mono }
+
+@derive(Copy)
+pub struct Style { pub face: Face, pub px: f64, pub ink: u32 }
+
+pub struct Block { pub style: Style, pub lines: Vec<str>, pub whole: bool }
+
+pub fn Block.step(block: Block) -> f64 { block.style.px + 12.0 }
+pub fn Block.height(block: Block) -> f64 { block.step() * block.lines.len().to_f64() }
+
+pub fn sans(px: f64, ink: u32) -> Style { Style { face: .Sans, px, ink } }
+pub fn mono(px: f64, ink: u32) -> Style { Style { face: .Mono, px, ink } }
+
+pub fn Face.glyph(face: Face, ch: u32) -> Option<u64> {
+    let key = face.tag().to_u32() << 16 | ch
+    (try GLYPHS[..].binary_search_by { glyph => glyph.key.cmp(key) }).ok()
+}
+
+pub fn Style.width(style: Style, s: str) -> f64 {
+    let units: u32 = 0
+    for ch in s.chars() { if style.face.glyph(ch) is .Some(i) { units += GLYPHS[i].advance } }
+    units.to_f64() * style.px / 1000.0
+}
+
+pub fn Face.supports(face: Face, s: str) -> bool {
+    for ch in s.chars() { if ch != '\n' && ch != '\t' && face.glyph(ch).is_none() { return false } }
+    true
+}
+
+pub fn Style.fit(style: Style, s: str, width: f64, keep_end: bool) -> str {
+    if style.width(s) <= width { return s.clone() }
+    let room = width - style.width("…")
+    let cut: u64 = if keep_end { s.len() } else { 0 }
+    while if keep_end { cut > 0 } else { cut < s.len() } {
+        let next = if keep_end { s.char_start_before(cut) } else { cut + s.decode_char(cut).len }
+        room -= if keep_end { style.width(s[next..cut]) } else { style.width(s[cut..next]) }
+        if room < 0.0 { break }
+        cut = next
+    }
+    if keep_end { "…${s[cut..]}" } else { "${s[..cut]}…" }
+}
+
+priv fn flow(pieces: Vec<str>, style: Style, width: f64) -> Vec<str> {
+    let lines: Vec<str> = []
+    let used: f64 = 0.0
+    for piece in pieces {
+        if lines.is_empty() || used + style.width(piece.trim_end_view()) > width {
+            lines.push("")
+            used = 0.0
+        }
+        lines[lines.len() - 1].push(piece)
+        used += style.width(piece)
+    }
+    lines
+}
+
+pub fn wrap(pieces: Vec<str>, style: Style, width: f64, most: u64) -> Block {
+    let lines = flow(pieces, style, width)
+    let whole = lines.len() <= most && lines.all({ line => style.width(line.trim_end_view()) <= width })
+    if lines.len() > most {
+        lines.truncate(most)
+        lines[most - 1] = "${lines[most - 1].trim_end_view()}…"
+    }
+    for step in 1..10 {
+        let narrower = flow(pieces, style, width * (1.0 - step.to_f64() / 20.0))
+        if !whole || narrower.len() > lines.len() { break }
+        lines = narrower
+    }
+    let trimmed = [line.trim_end().strip_suffix(" ·") ?? line.trim_end() for line in lines]
+    Block { style, lines: [style.fit(line, width, false) for line in trimmed], whole }
+}
+
+priv fn pieces(text: str, style: Style, width: f64) -> Vec<str> {
+    let out: Vec<str> = []
+    for word in text.words_views() {
+        let fits = style.width(word) <= width
+        let start: u64 = 0
+        for i in 0..word.len() {
+            if fits || !(word.byte(i) is '-' | '_' | '/') { continue }
+            out.push(word[start..=i].clone())
+            start = i + 1
+        }
+        out.push("${word[start..]} ")
+    }
+    out
+}
+
+pub fn fitted(text: str, ink: u32, width: f64, sizes: [(f64, u64)]) -> Block {
+    let smallest = sans(sizes[sizes.len() - 1].0, ink)
+    let best = Block { style: smallest, lines: [], whole: false }
+    for (px, rows) in sizes {
+        let style = sans(px, ink)
+        let breaking = if text.contains(" ") { smallest } else { style }
+        best = wrap(pieces(text, breaking, width), style, width, rows)
+        if best.whole { break }
+    }
+    best
+}

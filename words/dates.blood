@@ -1,0 +1,15 @@
+namespace words
+
+priv const DAY: i64 = 86_400
+priv const MONTHS: [str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+pub fn date(seconds: i64) -> str {
+    let days = std.num.clamp(seconds.div_floor(DAY), std.time.CIVIL_MIN_DAY, std.time.CIVIL_MAX_DAY)
+    let day = std.time.civil_from_days(days)
+    "${day.day.to_u64()} ${MONTHS[(day.month - 1).to_u64()]} ${day.year}"
+}
+
+pub fn seconds(date: str) -> Option<i64> {
+    let at = std.time.parse_rfc3339(date) ?? return .None
+    .Some(at.ns.div_floor(1_000_000_000))
+}

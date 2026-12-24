@@ -1,0 +1,115 @@
+namespace content
+
+priv const PARTIAL_S: u64 = 60
+priv const STALE_S: u64 = 3_600
+
+@derive(bind.Pack, std.Json)
+pub struct Preview {
+    pub story: Story
+    pub extra: Extra = .Nothing
+    pub keep_s: u64 = 300
+    pub is_partial: bool = false
+}
+
+@derive(bind.Pack, std.Json)
+pub enum Extra {
+    Nothing
+    Quoted(Quote)
+    Player(Size)
+    GitHub(GitHub)
+    Hub(Hub)
+    Music(Music)
+    Paper(Paper)
+}
+
+@derive(bind.Pack, std.Json, Eq, Show)
+pub struct Story {
+    pub title: str
+    pub handle: Option<str> = .None
+    pub avatar: Option<str> = .None
+    pub published: Option<i64> = .None
+    pub language: Option<str> = .None
+    pub text: str = ""
+    pub truncated: bool = false
+    pub media: Vec<Media> = []
+    pub attachments: Option<Vec<u64>> = .None
+    pub counts: Counts = Counts {}
+}
+
+@derive(bind.Pack, std.Json, Eq, Show)
+pub struct Media {
+    pub image: str
+    pub video: Option<str> = .None
+    pub size: Option<Size> = .None
+    pub alt: str = ""
+}
+
+@derive(bind.Pack, std.Json, Copy, Eq, Show)
+pub struct Size { pub width: u64, pub height: u64 }
+
+@derive(bind.Pack, std.Json, Eq, Show, Default)
+pub struct Counts {
+    pub likes: Option<u64> = .None
+    pub replies: Option<u64> = .None
+    pub reposts: Option<u64> = .None
+    pub quotes: Option<u64> = .None
+    pub bookmarks: Option<u64> = .None
+    pub views: Option<u64> = .None
+}
+
+@derive(bind.Pack, std.Json, Eq, Show)
+pub struct Quote {
+    pub url: str
+    pub story: Story
+    pub repost: bool
+}
+
+@derive(bind.Pack)
+pub struct Entry {
+    pub until_s: u64
+    pub found: Option<Preview>
+}
+
+@derive(Copy)
+pub struct OtherLayout {}
+
+pub fn Preview.partial(move preview: Preview, is_partial: bool = true) -> Preview {
+    if is_partial { Preview { keep_s: 0, is_partial, ..preview } } else { preview }
+}
+
+pub fn Entry.forget_s(entry: Entry) -> u64 {
+    let .Some(preview) = entry.found else { return entry.until_s }
+    entry.until_s + (if preview.is_partial { PARTIAL_S } else { STALE_S })
+}
+
+pub fn pack(entry: Entry) -> buf<u8> {
+    let out = std.buf.new<u8>()
+    entry.pack(mut out)
+    out
+}
+
+pub fn unpack(bytes: [u8]) -> Entry fails { OtherLayout } {
+    let r = bind.reader(bytes) ?? fail OtherLayout {}
+    let entry = bind.Pack.unpack<Entry>(bytes, mut r) ?? fail OtherLayout {}
+    bind.finished(bytes, r) ?? fail OtherLayout {}
+    entry
+}
+
+pub fn Story.by(name: Option<str>, username: str) -> Story {
+    let handle = "@$username"
+    let given = name ?? ""
+    let shown = words.trimmed(given)
+    if shown == "" || shown == handle { return Story { title: handle } }
+    Story { title: shown, handle: .Some(handle) }
+}
+
+pub fn Story.attachment(s: Story, index: u64) -> Option<view Media> {
+    let .Some(indices) = s.attachments else { return s.media.get_view(index) }
+    s.media.get_view(indices.find_index({ i => i == index })?)
+}
+
+pub fn Size.checked(width: Option<u64>, height: Option<u64>) -> Option<Size> {
+    let size = Size { width: width?, height: height? }
+    let fits = size.width >= 1 && size.width <= 32_768 && size.height >= 1 && size.height <= 32_768
+    if fits { .Some(size) } else { .None }
+}

@@ -1,0 +1,172 @@
+namespace soundcloud
+
+priv const CDNS: [str; 1] = ["sndcdn.com"]
+priv const NAME_BYTES: u64 = 76
+
+pub fn fetch(path: str) -> content.Preview needs { web.Upstream } fails { web.Refused } {
+    let url = "https://soundcloud.com/$path"
+    let about = web.Get { url: "https://soundcloud.com/oembed?format=json&url=$url" }
+    let script: web.Read = .Between { start: "window.__sc_hydration = ", end: ";</script>", limit: 256 * 1024 }
+    let (summary, page) = web.text_with(about, web.Get { url: url.clone(), ms: 1_100, read: script })?
+    preview(summary, page, url) ?? fail .Invalid
+}
+
+pub fn preview(about: str, page: str, url: str) -> Option<content.Preview> {
+    let data = std.json.Cursor.new(about)
+    let nodes = json.items(std.json.Cursor.new(page), [], 20)
+    let items = [data for node in nodes if json.at(node, ["data"]) is .Some(data)]
+    let found = items.find_index { item => json.text(item, ["permalink_url"]) == .Some("$url") && is_public(item) }
+    let item = if found is .Some(i) { items[i] } else { std.json.Cursor.new("{}") }
+    let uploader = name(data, ["author_name"]) ?? ""
+    let artist = name(item, ["publisher_metadata", "artist"]) ?? uploader.clone()
+    let raw = words.trimmed(json.text(data, ["title"])?)
+    let title = words.trimmed(raw.strip_suffix(" by $uploader") ?? raw)
+    if title == "" { return .None }
+    if artist != "" && (try title.split_once(" - ")) is .Ok(parts) {
+        if parts.before == artist || parts.before.starts_with("$artist & ") {
+            artist = parts.before.clone()
+            title = words.trimmed(parts.after)
+        }
+    }
+    let known = [title.clone(), artist.clone(), uploader]
+    let media: Vec<content.Media> = []
+    if cover(data, item, title) is .Some(image) { media.push(image) }
+    let preview = content.Preview {
+        story: content.Story {
+            text: description(json.text(data, ["description"]) ?? "", known),
+            title,
+            handle: if artist == "" { .None } else { .Some(artist.clone()) },
+            media,
+            counts: content.Counts {
+                views: json.count(item, ["playback_count"]),
+                likes: json.count(item, ["likes_count"]),
+                replies: json.count(item, ["comment_count"]),
+                reposts: json.count(item, ["reposts_count"]),
+            },
+        }
+        extra: .Music(content.Music {
+            kind: kind(item, url),
+            length: duration(item),
+            facts: facts(item, known),
+            credits: credits(item, known),
+            profile: profile(item, url),
+            track_count: json.count(item, ["track_count"]),
+            tracks: tracks(item, artist),
+        })
+    }
+    .Some(preview.partial(found.is_none()))
+}
+
+priv fn is_public(item: std.json.Cursor) -> bool {
+    let is_hidden = json.flag(item, ["public"]) == .Some(false) || json.text(item, ["secret_token"]).is_some()
+    !is_hidden && json.text(item, ["sharing"]) == .Some("public")
+}
+
+priv fn name(item: std.json.Cursor, path: [str]) -> Option<str> {
+    let text = words.excerpt(json.text(item, path)?, NAME_BYTES, 1)
+    if text == "" || text.contains("://") { .None } else { .Some(text) }
+}
+
+priv fn is_new(text: str, known: [str]) -> bool { !known.any({ other => other.eq_ignore_ascii_case(text) }) }
+
+priv fn duration(item: std.json.Cursor) -> Option<str> {
+    let seconds = (json.count(item, ["full_duration"]) ?? json.count(item, ["duration"])?) / 1000
+    if seconds > 0 { .Some(links.playback_time(seconds)) } else { .None }
+}
+
+priv fn kind(item: std.json.Cursor, url: str) -> str {
+    match json.text(item, ["set_type"]) ?? "" {
+        _ if !url.contains("/sets/") => "Track",
+        "ep" => "EP",
+        "single" => "Single",
+        "compilation" => "Compilation",
+        kind => if kind == "album" || json.flag(item, ["is_album"]) == .Some(true) { "Album" } else { "Playlist" },
+    }
+}
+
+priv fn facts(item: std.json.Cursor, known: [str]) -> Vec<str> {
+    let parts: Vec<str> = []
+    let publisher = json.at(item, ["publisher_metadata"]) ?? std.json.Cursor.new("{}")
+    if name(publisher, ["album_title"]) is .Some(album) && is_new(album, known) { parts.push("From $album") }
+    if name(item, ["genre"]) is .Some(genre) && is_new(genre, known) { parts.push(genre) }
+    if json.count(item, ["bpm"]) is .Some(bpm) && bpm > 0 && bpm < 1000 { parts.push("$bpm BPM") }
+    if json.flag(publisher, ["explicit"]) == .Some(true) { parts.push("Explicit") }
+    parts
+}
+
+priv fn credits(item: std.json.Cursor, known: [str]) -> Vec<str> {
+    let parts: Vec<str> = []
+    for (key, verb) in [("release_date", "Released"), ("display_date", "Posted"), ("created_at", "Posted")] {
+        if !parts.is_empty() { break }
+        if words.seconds(json.text(item, ["$key"]) ?? "") is .Some(at) { parts.push("$verb ${words.date(at)}") }
+    }
+    if name(item, ["label_name"]) is .Some(label) { parts.push(label) }
+    let writer = name(item, ["publisher_metadata", "writer_composer"])
+    if writer is .Some(person) && is_new(person, known) { parts.push("Written by $person") }
+    parts
+}
+
+priv fn profile(item: std.json.Cursor, url: str) -> Option<content.Artist> {
+    .Some(content.Artist {
+        name: name(item, ["user", "username"])?,
+        url: "https://soundcloud.com/${url.split("/")[3]}",
+        followers: json.count(item, ["user", "followers_count"])?,
+    })
+}
+
+priv fn tracks(item: std.json.Cursor, artist: str) -> Vec<content.Track> {
+    let shown: Vec<content.Track> = []
+    let number: u64 = 0
+    for entry in json.items(item, ["tracks"], 50) {
+        number += 1
+        if shown.len() < 5 && track(entry, number, artist) is .Some(song) { shown.push(song) }
+    }
+    shown
+}
+
+priv fn track(item: std.json.Cursor, number: u64, owner: str) -> Option<content.Track> {
+    let url = json.text(item, ["permalink_url"])?
+    let link = links.Link.parse(url) ?? return .None
+    if link.original != url || url.contains("/sets/") || !is_public(item) { return .None }
+    let title = name(item, ["title"])?
+    let artist = name(item, ["publisher_metadata", "artist"]) ?? name(item, ["user", "username"]) ?? ""
+    .Some(content.Track {
+        number,
+        title: title.strip_prefix("$artist - ") ?? title,
+        artist: if artist == "" || artist == owner { .None } else { .Some(artist) },
+        url,
+        duration: duration(item),
+    })
+}
+
+priv fn cover(data: std.json.Cursor, item: std.json.Cursor, title: str) -> Option<content.Media> {
+    let found: Vec<(Option<str>, str)> = [
+        (json.text(data, ["thumbnail_url"]), title.clone()),
+        (json.text(item, ["artwork_url"]), title.clone()),
+    ]
+    for entry in json.items(item, ["tracks"], 5) {
+        if is_public(entry) { found.push((json.text(entry, ["artwork_url"]), name(entry, ["title"]) ?? "")) }
+    }
+    for (url, alt) in move found {
+        let image = web.cdn_url(url ?? "", CDNS) ?? continue
+        return .Some(content.Media { image: image.replace("-large.jpg", "-t500x500.jpg"), alt })
+    }
+    .None
+}
+
+priv fn description(raw: str, known: [str]) -> str {
+    let text = markup.plain_text(raw)
+    if has_link(text) {
+        text = markup.plain_text(words.trimmed(raw).split("\n")[0])
+        if text.ends_with(":") || has_link(text) { return "" }
+    }
+    if text == known[0] || text == known[1] { "" } else { words.excerpt(text, 210, 1) }
+}
+
+priv fn has_link(text: str) -> bool { words.links(text).any({ span => !is_name("${text[span.from..span.to]}") }) }
+
+priv fn is_name(token: str) -> bool {
+    let ending = "${token[(token.rfind(".") ?? 0)..]}"
+    let mixed = ending != std.text.ascii_lower_str(ending) && ending != std.text.ascii_upper_str(ending)
+    mixed && !["/", "@", ":", "?", "#"].any({ mark => token.contains(mark) })
+}

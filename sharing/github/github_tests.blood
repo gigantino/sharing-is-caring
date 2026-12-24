@@ -1,0 +1,91 @@
+namespace github
+
+priv const DIFF: str = "@@ -1 +1,2 @@\n-removed\n+kept\n+added\n@@ -13,1 +14,1 @@\n-before\n\\ No newline at end of file\n+after"
+
+priv fn shown(target: str) -> str {
+    let (text, start) = hunk(DIFF.lines(), target) ?? return "none"
+    "$text at ${start.old},${start.new}"
+}
+
+test "a hunk is found by its old or its new line" {
+    assert shown("") == "-removed\n+kept\n+added at 1,1"
+    assert shown("L13") == "-before\n\\ No newline at end of file\n+after at 13,14"
+    assert shown("R14").ends_with("\n+after at 13,14") || shown("R14").ends_with("\n+after at 14,14")
+    assert shown("R13") == "none"
+    assert shown("broken") == "none"
+}
+
+test "an anchor picks its file by the hash of the name" {
+    let diff = "diff --git a/one b/one\n--- a/one\n+++ b/one\n@@ -1 +1 @@\n-1\n+2\ndiff --git a/b/two b/b/two\n@@ -0,0 +1,2 @@\n+3\n+4\n"
+    let selected = "${hash("b/two")}R2-R9"
+    assert change(diff, "") is .Some(first) && first.name == "one" && first.size == .Some(content.Changes { added: 1, removed: 1 })
+    assert change(diff, selected) is .Some(second) && second.name == "b/two" && second.place == "Line 2" && second.text == "+3\n+4"
+    assert change(diff, hash("three")) is .None
+    assert change("diff --git a/x b/x\nBinary files differ", "") is .None
+}
+
+test "damaged numbers are left out" {
+    for line in ["@@", "@@  ", "@@ - + @@", "@@ -a,1 +1 @@", "@@ -1 +99999999999999999999 @@", "@@ -1 +18446744073709551615 @@"] {
+        assert hunk([line.clone(), "+1", "+2"], "") is .None
+    }
+    assert number("8,545") == .Some(8545)
+    assert number("Not available") is .None
+    assert number("") is .None
+    let facts = counts([(number("5,000+"), "commit"), (number("0"), "file")], CAPPED)
+    assert facts == [content.Fact { text: "5K+ commits", unit: "commit" }]
+    assert counted(5_001, "star") == "5K stars"
+}
+
+test "a comparison counts in tabs or in its short list" {
+    let tabs = "Commits\n<span title=\"1,024\" class=\"Counter\">1,024</span>"
+    let list = "<b class=\"text-emphasized\">\n 10\n</b> commits <b class=\"text-emphasized\">67</b> files changed"
+    assert total(tabs, "Commits\n", 1) == .Some(1024)
+    assert total(tabs, "Files changed\n", 2) is .None
+    assert total(list, "Commits\n", 1) == .Some(10)
+    assert total(list, "Files changed\n", 2) == .Some(67)
+}
+
+test "prose starts after an empty heading and keeps single gaps" {
+    assert prose("\nSummary:\n\n  One \n\n\n two\nSummary") == "One\n\ntwo\nSummary"
+    assert visible("<h2>Description</h2>\n<p>a &amp; <b>b</b><br>\nc</p>") == "a & b\nc"
+    assert visible("<blockquote>\n<p>Why?</p>\n</blockquote>\n<p>Because</p>") == "> Why?\n\nBecause"
+    let table = "<table>\n<tr>\n<th>Package</th>\n<th>To</th>\n</tr>\n<tr>\n<td>serde</td>\n<td>1.1</td>\n</tr>\n</table>"
+    assert visible(table) == "Package To\nserde 1.1"
+}
+
+test "a remark takes its writer, date and words from its own part of the page" {
+    let page_part = """
+        <div id="x"><img src="https://avatars.githubusercontent.com/in/1?s=40" alt="@robot"><a class="author" href="/apps/robot">robot</a>
+        requested changes <relative-time datetime="2026-01-02T00:00:00Z"></relative-time>
+        <div class="markdown-body"><p>One <b>two</b></p></div></div>
+        <div class="markdown-body">Other</div>
+        """
+    let tags = markup.div(page_part, "x", 9_000) ?? fail NotFound {}
+    let found = Remark.of(tags)
+    assert found.author.name == "@robot"
+    assert found.author.avatar.contains("/in/1")
+    assert found.published == words.seconds("2026-01-02T00:00:00Z")
+    assert found.body == "One two"
+    assert verdict(tags).1 == "Changes requested"
+    let app = named(markup.Tag { name: "a", source: "class=author href=/apps/robot" })
+    assert app.name == "@robot"
+    assert app.avatar == ""
+}
+
+test "source text says when it is cut, binary or a pointer" {
+    assert source(b"\xef\xbb\xbfone\ntwo\n") == .Some(.Source { text: "one\ntwo\n", total: .Some(2) })
+    assert source(b"a\x00b") is .None
+    assert source(b"\xff\xfe") is .None
+    assert source(b"version https://git-lfs.github.com/spec/v1") is .None
+    let long: Vec<u8> = Vec.filled(CODE_LIMIT, 'a')
+    long[10] = '\n'
+    assert source(long) == .Some(.Source { text: "aaaaaaaaaa", total: .None })
+}
+
+test "a long file name keeps whole folders at its end" {
+    assert filename("a/b.rs") == "a/b.rs"
+    let name = filename("${"folder/".repeat(20)}é.rs")
+    assert name.starts_with("…/folder/")
+    assert name.ends_with("/é.rs")
+    assert name.len() <= 100
+}

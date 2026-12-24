@@ -1,0 +1,34 @@
+namespace json
+
+pub fn at(c: std.json.Cursor, path: [str]) -> Option<std.json.Cursor> {
+    if path.is_empty() { return .Some(c) }
+    at(c.field(path[0]) ?? return .None, path[1..])
+}
+
+pub fn text(c: std.json.Cursor, path: [str]) -> Option<str> { .Some(at(c, path)?.as_str() ?? return .None) }
+
+pub fn count(c: std.json.Cursor, path: [str]) -> Option<u64> {
+    let value = at(c, path)?
+    if (try value.as_u64()) is .Ok(n) { return .Some(n) }
+    .Some(std.num.parse_u64(value.as_str() ?? return .None) ?? return .None)
+}
+
+pub fn size(c: std.json.Cursor, path: [str], width: str = "width", height: str = "height") -> Option<content.Size> {
+    let found = at(c, path)?
+    content.Size.checked(count(found, ["$width"]), count(found, ["$height"]))
+}
+
+pub fn flag(c: std.json.Cursor, path: [str]) -> Option<bool> { .Some(at(c, path)?.as_bool() ?? return .None) }
+
+pub fn time(c: std.json.Cursor, path: [str]) -> Option<i64> { .Some(at(c, path)?.as_i64() ?? return .None) }
+
+pub fn items(c: std.json.Cursor, path: [str], limit: u64) -> Vec<std.json.Cursor> {
+    let found: Vec<std.json.Cursor> = []
+    let bytes = (at(c, path) ?? return found).raw() ?? return found
+    let walk = std.json.Cursor.new(bytes)
+    while found.len() < limit {
+        let size = if (walk.next_elem() ?? break) is .Some(item) { (item.raw() ?? break).len() } else { break }
+        found.push(std.json.Cursor.new(bytes[walk.offset() - size..walk.offset()]))
+    }
+    found
+}

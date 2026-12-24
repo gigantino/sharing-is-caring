@@ -1,0 +1,21 @@
+namespace page.slack
+
+pub fn headline(post: page.social.Post, text: str) -> str {
+    let source = if post.versions.len() > 0 { post.versions[0].1.clone() } else { "$text" }
+    let paragraphs = [words.trimmed(part) for part in source.split("\n\n") if words.trimmed(part) != ""]
+    if paragraphs.is_empty() { return unwritten(post) }
+    let line = paragraphs[0].clone()
+    let introduces = post.extra is .Quoted(_) && line == words.trimmed(post.story.text)
+    if paragraphs.len() > 1 && (introduces || line.ends_with(":")) {
+        line.push(if introduces { " — " } else { " " })
+        line.push(paragraphs[1])
+    }
+    words.on_one_line(line)
+}
+
+priv fn unwritten(post: page.social.Post) -> str {
+    let .Some(first) = post.media.get_view(0) else { return post.story.title.clone() }
+    if words.trimmed(first.alt) != "" { return first.alt.clone() }
+    let author = words.excerpt(page.social.author(post.story), 72, 1)
+    if first.video.is_some() { "Video by $author" } else { "Photo by $author" }
+}

@@ -1,0 +1,87 @@
+namespace web
+
+priv fn read(get: Get, status: u16, headers: Vec<(str, str)>, body: [u8], size: u64) -> Result<Outcome, Refused> {
+    let t = Transfer.new(get)
+    if !t.begin(status, headers.clone()) { return try t.finish() }
+    let at: u64 = 0
+    while at < body.len() {
+        let next = std.num.min(at + size, body.len())
+        let pushed = try t.push(body[at..next])
+        if pushed is .Err(why) { return .Err(why) }
+        if pushed is .Ok(true) { break }
+        at = next
+    }
+    try t.finish()
+}
+
+priv fn shown(outcome: Result<Outcome, Refused>) -> str {
+    match outcome {
+        .Ok(.Done(reply)) => "${reply.status} ${reply.text()}",
+        .Ok(.Moved(get)) => "to ${get.url}",
+        .Err(why) => "$why",
+    }
+}
+
+priv fn between(body: [u8], size: u64) -> str {
+    shown(read(Get { url: "", read: .Between { start: "player = ", end: "</script>", limit: 5 } }, 200, [], body, size))
+}
+
+test "a capture ends at the first closing tag after its start, however the page is cut" {
+    let page = b"\xff</script>playeplayer = hello</ScRiPt>\xff"
+    for size in 1..=page.len() { assert between(page, size) == "200 hello" }
+}
+
+test "a capture may run to the end of the page" {
+    assert between(b"prefixplayer = value", 3) == "200 value"
+    assert between(b"prefixpla", 3) == "Refused.Invalid"
+}
+
+test "both the part before a capture and the capture are bounded" {
+    assert between(b"player = values</script>", 100) == "Refused.TooLarge"
+    let long: Vec<u8> = Vec.filled(BODY_LIMIT + 1, 0)
+    assert between(long, 64 * 1024) == "Refused.TooLarge"
+}
+
+test "an error status ends the transfer before its body" {
+    for status in [204u16, 200, 299] { assert shown(read(Get { url: "" }, status, [], b"ok", 1)) == "$status ok" }
+    for status in [301u16, 404, 429, 500] {
+        let t = Transfer.new(Get { url: "" })
+        assert !t.begin(status, [])
+        assert (try t.finish()) is .Err(.Status(code)) && code == status
+    }
+    assert shown(read(Get { url: "", read: .Headers }, 404, [], b"body", 1)) == "404 "
+    assert shown(read(Get { url: "", read: .All(3) }, 200, [], b"body", 4)) == "Refused.TooLarge"
+    assert shown(read(Get.prefix("", 2), 206, [], b"body", 4)) == "206 bo"
+}
+
+test "one redirect within the same site is followed" {
+    let get = Get { url: "https://a.test/api/x?q=1", header: .Some(("Accept", "a/b")), read: .First(9) }
+    for (to, url) in [("/api/y?q=1", "https://a.test/api/y?q=1"), ("https://a.test/z", "https://a.test/z")] {
+        let .Some(moved) = next(get, 301, to) else { fail std.NotFound {} }
+        assert moved.url == url
+        assert moved.header == get.header
+        assert moved.read == get.read
+        assert next(moved, 301, "/again") is .None
+        assert shown(read(get, 307, [("location", "$to")], b"", 1)) == "to $url"
+    }
+    for to in ["", "https://a.test.evil/", "https://b.test/x", "http://a.test/x", "login"] {
+        assert next(get, 302, to) is .None
+    }
+    assert next(get, 200, "/x") is .None
+    assert next(Get { read: .Headers, ..get }, 301, "/x") is .None
+}
+
+priv layer Upstream.Limits: Upstream needs { std.sys.Clock } {
+    fn send_all(gets: [Get]) -> Vec<Result<Reply, Refused>> {
+        [Result<Reply, Refused>.Ok(Reply { status: get.ms_left(std.sys.Clock.now()).to_u16() }) for get in gets]
+    }
+}
+
+test "a deadline shortens every request made under it" {
+    provide { std.sys.Clock.Fixed, Upstream.Limits } {
+        provide { Upstream.Within(1_000) } {
+            let gets = [Get { url: "" }, Get { url: "", ms: 200 }]
+            assert [(if reply is .Ok(r) { r.status } else { 0 }) for reply in Upstream.send_all(gets)] == [1_000, 200]
+        }
+    }
+}

@@ -1,0 +1,175 @@
+namespace page.research
+
+priv struct Paper {
+    site: links.Research
+    id: str
+    url: str
+    story: content.Story
+    details: content.Paper
+    abstract: page.Captions
+}
+
+@derive(Copy)
+priv struct Limits { names: u64, venue: u64, topics: u64, facts: u64, alt: u64 }
+
+priv const ROOMY: Limits = Limits { names: 10, venue: 200, topics: 175, facts: 300, alt: 170 }
+priv const BRIEF: Limits = Limits { names: 3, venue: 80, topics: 0, facts: 130, alt: 65 }
+
+priv struct Lines { authors: str, source: str, venue: str, topics: str, facts: str }
+
+pub fn render(r: page.Reading, preview: content.Preview, details: content.Paper) -> str {
+    let .Research(site, id) = r.link.post else { return page.social.render(r, preview) }
+    let story = preview.story
+    let abstract = page.Captions.new(story, page.versions(r.link, story, r.translations))
+    let paper = Paper {
+        site, id: id.clone(), url: r.link.original.clone(), story: story.clone(), details: details.clone(), abstract
+    }
+    let lines = paper.lines(ROOMY)
+    let body = paper.abstract.open_graph(std.u64.MAX)
+    let document = page.Document {
+        site: site.site()
+        title: story.title.clone()
+        description: words.joined([lines.authors, lines.source, lines.venue, body, lines.topics, lines.facts], "\n")
+        accent: accent(site)
+        media: story.media.clone()
+        component: if r.crawler.is_discord() { paper.component() } else { .None }
+        extra: if r.crawler is .Preview { .Some(("research", paper.record())) } else { .None }
+    }
+    document.answer(r)
+}
+
+priv fn Paper.lines(p: Paper, limits: Limits) -> Lines {
+    let details = p.details
+    let key = match p.site {
+        .PubMed => "PMID ${p.id}",
+        .AlphaXivSlug | .Archive | .OpenReview => "",
+        _ => words.excerpt(p.id, 96, 1),
+    }
+    let count = std.num.min(details.authors.len(), limits.names)
+    let names = [words.excerpt(name, 110, 1) for name in details.authors.view_of()[..count]]
+    let others = if count < details.authors.len() { " + ${details.authors.len() - count} more" } else { "" }
+    let topics = words.dotted(details.topics)
+    Lines {
+        authors: "${std.text.join(names, ", ")}$others"
+        source: words.dotted([p.site.site(), key, details.date.clone(), details.kind.clone()])
+        venue: words.excerpt(details.venue, limits.venue, 1)
+        topics: if limits.topics == 0 { "" } else { words.excerpt(topics, limits.topics, 1) }
+        facts: squeezed(details.facts, limits.facts)
+    }
+}
+
+priv fn squeezed(facts: Vec<str>, budget: u64) -> str {
+    let line = words.dotted(facts)
+    if line.len() <= budget { return line }
+    let longest: u64 = 0
+    for i in 0..facts.len() { if facts[i].len() > facts[longest].len() { longest = i } }
+    let shown = facts.clone()
+    shown[longest] = words.excerpt(facts[longest], budget.saturating_sub(line.len() - facts[longest].len()), 1)
+    words.excerpt(words.dotted(shown), budget, 1)
+}
+
+priv fn Paper.component(p: Paper) -> Option<str> {
+    let (label, name) = if p.site is .Archive { ("", "description") } else { ("**Abstract**\n", "abstract") }
+    let full = "$label${p.abstract.full()}"
+    let more = " [Full $name](${target(p.home())})"
+    for limits in [ROOMY, BRIEF] {
+        let room = page.MAX_BYTES.saturating_sub(p.card(limits, "").len())
+        if !p.abstract.truncated && words.json_len(full) <= room { return .Some(p.card(limits, full)) }
+    }
+    let used = p.card(BRIEF, "").len() + words.json_len(label) + words.json_len(more)
+    let text = p.abstract.fit(page.MAX_BYTES.saturating_sub(used), "")?
+    .Some(p.card(BRIEF, "$label$text$more"))
+}
+
+priv fn Paper.card(p: Paper, limits: Limits, text: str) -> str {
+    let parts: Vec<str> = [page.display(p.heading(limits))]
+    let body: Vec<str> = if p.story.text == "" { [] } else { [page.display(text)] }
+    for item in p.story.media {
+        if item.video is .Some(video) {
+            parts.push(page.display("**Video overview** · alphaXiv"))
+            parts.push(page.gallery([page.picture(video, "alphaXiv video overview")]))
+        } else {
+            body.push(page.gallery([page.picture(item.image, words.excerpt(item.alt, limits.alt, 1))]))
+        }
+    }
+    parts.append_move(body)
+    let resources = ["[${link.label}](${target(link.url)})" for link in p.details.links]
+    if !resources.is_empty() { parts.push(page.display(words.dotted(resources))) }
+    page.component(parts, accent(p.site))
+}
+
+priv fn Paper.heading(p: Paper, limits: Limits) -> str {
+    let title = page.clipped(p.story.title, 1_250)
+    let lines = p.lines(limits)
+    let site = p.site.site()
+    let source = words.markdown(lines.source)
+    let heading = "## [$title](${target(p.url)})"
+    if title.contains("\\") {
+        heading = "## $title"
+        source = "[$site](${target(p.url)})${source[site.len()..]}"
+    }
+    if lines.authors != "" { heading.push("\n${words.markdown(lines.authors)}") }
+    for line in [source, words.markdown(lines.venue), words.markdown(lines.topics), words.markdown(lines.facts)] {
+        if line != "" { heading.push("\n-# $line") }
+    }
+    heading
+}
+
+priv fn target(url: str) -> str { url.replace("(", "%28").replace(")", "%29") }
+
+priv fn Paper.cited(p: Paper) -> links.Research { if p.site is .AlphaXiv { .Arxiv } else { p.site } }
+
+priv fn Paper.home(p: Paper) -> str { p.cited().url(p.id) }
+
+priv fn Paper.citation(p: Paper) -> str {
+    let details = p.details
+    let has_version = p.site is .Arxiv | .AlphaXiv | .BioRxiv | .MedRxiv
+    let version = if has_version { research.versioned(p.id).1 } else { "" }
+    words.joined([
+        sentence(std.text.join(details.authors, ", ")),
+        sentence(p.story.title),
+        sentence(if details.venue == "" { p.cited().site() } else { details.venue.clone() }),
+        sentence(details.date),
+        if details.is_notice() { "[${details.kind}]" } else { "" },
+        if version == "" { "" } else { "Version $version." },
+        if version == "" && details.doi is .Some(doi) { links.Research.Doi.url(doi) } else { p.home() },
+    ], " ")
+}
+
+priv fn sentence(text: str) -> str {
+    let is_ended = text == "" || text.ends_with(".") || text.ends_with("!") || text.ends_with("?")
+    if is_ended { "$text" } else { "$text." }
+}
+
+priv fn Paper.record(p: Paper) -> str {
+    let details = p.details
+    let resources: Vec<Vec<str>> = [["${link.label}", "${link.url}"] for link in details.links]
+    let fields = [
+        ("abstract", std.json.encode(p.story.text)),
+        ("authors", std.json.encode(details.authors)),
+        ("citation", std.json.encode(p.citation())),
+        ("date", std.json.encode(details.date)),
+        ("facts", std.json.encode(details.facts)),
+        ("kind", std.json.encode(p.site.site())),
+        ("publication_type", std.json.encode(details.kind)),
+        ("resources", std.json.encode(resources)),
+        ("source", std.json.encode(p.url)),
+        ("title", std.json.encode(p.story.title)),
+        ("topics", std.json.encode(details.topics)),
+        ("venue", std.json.encode(details.venue)),
+    ]
+    "{${std.text.join(["\"$key\":$value" for (key, value) in fields], ",")}}"
+}
+
+priv fn accent(site: links.Research) -> u32 {
+    match site {
+        .Arxiv => 0xc53532,
+        .AlphaXiv | .AlphaXivSlug => 0xd54258,
+        .PubMed | .Pmc => 0x318acc,
+        .Doi => 0xf6a621,
+        .BioRxiv => 0xcf4337,
+        .MedRxiv => 0x258096,
+        .Archive => 0x929eab,
+        .OpenReview => 0xaa3e46,
+    }
+}

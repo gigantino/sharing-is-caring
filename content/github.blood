@@ -1,0 +1,112 @@
+namespace content
+
+@derive(bind.Pack, std.Json, Eq, Show)
+pub struct GitHub {
+    pub repo: str
+    pub context: str
+    pub state: Option<State> = .None
+    pub comment: Option<Comment> = .None
+    pub facts: Vec<Fact> = []
+    pub code: Option<Code> = .None
+    pub repository: Option<Repository> = .None
+    pub changes: Option<Changes> = .None
+    pub pull: Option<Pull> = .None
+}
+
+@derive(bind.Pack, std.Json, Copy, Eq, Show)
+pub enum State { Open, Closed, Merged, Draft, Completed }
+
+@derive(bind.Pack, std.Json, Copy, Eq, Show)
+pub enum Comment { Reply, Review, Approval }
+
+@derive(bind.Pack, std.Json, Eq, Show)
+pub struct Fact { pub text: str, pub unit: str = "" }
+
+@derive(bind.Pack, std.Json, Eq, Show)
+pub enum Code {
+    Source { text: str, total: Option<u64> }
+    Patch { path: str, place: str, text: str, start: Option<Start> }
+    Directory { names: str }
+}
+
+@derive(bind.Pack, std.Json, Copy, Eq, Show)
+pub struct Start { pub old: u64, pub new: u64 }
+
+@derive(bind.Pack, std.Json, Copy, Eq, Show)
+pub struct Changes { pub added: u64, pub removed: u64 }
+
+@derive(bind.Pack, std.Json, Eq, Show)
+pub struct Pull { pub number: str, pub base: str, pub head: str }
+
+@derive(bind.Pack, std.Json, Eq, Show)
+pub struct Repository {
+    pub stars: Option<u64> = .None
+    pub forks: Option<u64> = .None
+    pub contributors: Option<u64> = .None
+    pub avatar_ids: Vec<u64> = []
+    pub commits: Option<u64> = .None
+    pub issues: Option<u64> = .None
+    pub pulls: Option<u64> = .None
+    pub releases: Option<u64> = .None
+    pub watchers: Option<u64> = .None
+    pub tags: Option<u64> = .None
+    pub branch: Option<str> = .None
+    pub license: Option<str> = .None
+    pub readme_sections: Vec<Stat> = []
+    pub languages: Vec<Language> = []
+}
+
+@derive(bind.Pack, std.Json, Eq, Show)
+pub struct Language {
+    pub name: str
+    pub tenths: u16
+    pub color: u32
+}
+
+@derive(Copy, Eq, Show)
+pub enum Metric { Stars, Forks, Contributors, Watchers, Tags }
+
+pub fn State.label(state: State) -> str {
+    match state {
+        .Open => "Open",
+        .Closed => "Closed",
+        .Merged => "Merged",
+        .Draft => "Draft",
+        .Completed => "Completed",
+    }
+}
+
+pub fn Metric.label(metric: Metric, n: u64) -> str {
+    let one = match metric {
+        .Stars => "Star",
+        .Forks => "Fork",
+        .Contributors => "Contributor",
+        .Watchers => "Watcher",
+        .Tags => "Tag",
+    }
+    if n == 1 { one } else { "${one}s" }
+}
+
+pub fn Repository.highlights(repo: Repository) -> Vec<(Metric, u64)> {
+    let shown: Vec<(Metric, u64)> = []
+    for (metric, count) in [
+        (Metric.Stars, repo.stars),
+        (Metric.Forks, repo.forks),
+        (Metric.Contributors, repo.contributors),
+        (Metric.Watchers, repo.watchers),
+        (Metric.Tags, repo.tags.filter { n => n > 0 }),
+    ] {
+        if count is .Some(n) && shown.len() < 3 { shown.push((metric, n)) }
+    }
+    shown
+}
+
+pub fn Repository.color(repo: Repository) -> Option<u32> {
+    for language in repo.languages { if language.name != "Other" { return .Some(language.color) } }
+    .None
+}
+
+pub fn Language.percentage(lang: Language) -> str {
+    let n = lang.tenths
+    if n == 0 { "<0.1%" } else if n % 10 == 0 { "${n / 10}%" } else { "${n / 10}.${n % 10}%" }
+}

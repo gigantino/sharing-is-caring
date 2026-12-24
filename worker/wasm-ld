@@ -1,0 +1,2 @@
+#!/bin/sh
+exec wasm-ld "$@" -z stack-size=393216 --export=__stack_pointer

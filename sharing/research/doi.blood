@@ -1,0 +1,57 @@
+namespace research
+
+priv fn from_crossref(body: str, id: str) -> Option<Record> {
+    let work = json.at(std.json.Cursor.new(body), ["message"])?
+    if !text(work, ["DOI"]).eq_ignore_ascii_case(id) { return .None }
+    let venues = strings(work, ["container-title"])
+    venues.push(text(work, ["publisher"]))
+    let issued = json.items(work, ["issued", "date-parts"], 1)
+    let parts = if issued.is_empty() { [] } else { json.items(issued[0], [], 3) }
+    let pages = words.first([text(work, ["page"]), text(work, ["article-number"])])
+    let paper = content.Paper {
+        authors: people(work, ["author"], "given", "family")
+        venue: words.first(venues)
+        date: date(std.text.join(["${json.count(part, []) ?? 0}" for part in parts], "-"))
+        kind: match text(work, ["type"]) {
+            "proceedings-article" => "Conference paper",
+            "posted-content" => "Preprint",
+            kind => words.capitalized(kind.replace("-", " ")),
+        }
+        facts: [
+            place(text(work, ["volume"]), text(work, ["issue"]), pages),
+            counted(json.count(work, ["is-referenced-by-count"]), "citation"),
+            counted(json.count(work, ["reference-count"]), "reference"),
+        ]
+        doi: .Some("$id")
+    }
+    let sections = text(work, ["abstract"]).replace("jats:title>", "h4>").replace("jats:", "")
+    .Some(Record { title: words.first(strings(work, ["title"])), text: abstract_text(sections), paper })
+}
+
+priv fn from_datacite(body: str, id: str) -> Option<Record> {
+    let work = json.at(std.json.Cursor.new(body), ["data", "attributes"])?
+    if !text(work, ["doi"]).eq_ignore_ascii_case(id) { return .None }
+    let version = text(work, ["version"])
+    let paper = content.Paper {
+        authors: people(work, ["creators"], "givenName", "familyName")
+        venue: text(work, ["publisher"])
+        date: if json.count(work, ["publicationYear"]) is .Some(year) { "$year" } else { "" }
+        kind: text(work, ["types", "resourceTypeGeneral"])
+        topics: each(work, "subjects", "subject")
+        facts: [
+            if version == "" { "" } else { "Version $version" },
+            words.first(each(work, "rightsList", "rights")),
+            counted(json.count(work, ["citationCount"]), "citation"),
+            counted(json.count(work, ["downloadCount"]), "download"),
+        ]
+        doi: .Some("$id")
+    }
+    let about = json.items(work, ["descriptions"], std.u64.MAX)
+    about.sort_by_key { item => text(item, ["descriptionType"]) != "Abstract" }
+    let summary = words.first([text(item, ["description"]) for item in about])
+    .Some(Record { title: words.first(each(work, "titles", "title")), text: markup.plain_text(summary), paper })
+}
+
+priv fn each(c: std.json.Cursor, list: str, key: str) -> Vec<str> {
+    filled([text(item, ["$key"]) for item in json.items(c, ["$list"], std.u64.MAX)])
+}

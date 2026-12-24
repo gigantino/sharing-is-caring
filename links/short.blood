@@ -1,0 +1,39 @@
+namespace links
+
+@derive(Eq, Show)
+pub struct Short {
+    pub site: str
+    pub url: str
+    pub languages: Vec<Language>
+    pub start_seconds: Option<u64> = .None
+}
+
+pub fn Short.parse(input: view str) -> Short from {} fails { NotFound } {
+    let (text, languages) = parse_input(input)?
+    let address = without_slash(text)
+    let parts = split(path_of(address), '/')
+    let (host, url) = Url.new(address, parts).host()
+    let name = without_www(host)
+    let (second, last) = (url.at(1), url.at(url.len().saturating_sub(1)))
+    let (site, target): (view str, str) = match (name, url.len(), url.at(0)) {
+        ("on.soundcloud.com", 1, _) if handle(last, 64, "-_") && !secret_token(url.params) => ("SoundCloud", "$name/$last"),
+        ("vm.tiktok.com" | "vt.tiktok.com", 1, _) if handle(last, 32, "") => ("TikTok", "$name/$last"),
+        ("tiktok.com" | "m.tiktok.com", 2, "t") if handle(last, 32, "") => ("TikTok", "www.tiktok.com/t/$last"),
+        (_, 4, "r") if is_reddit(name) && url.at(2) == "s" && handle(second, 24, "_") && handle(last, 32, "-_") => {
+            ("Reddit", "www.reddit.com/r/$second/s/$last")
+        }
+        _ => fail NotFound {},
+    }
+    let start_seconds: Option<u64> = if site == "SoundCloud" { soundcloud_start(url) } else { .None }
+    Short { site: site.to_owned(), url: "https://$target", languages, start_seconds }
+}
+
+pub fn Short.apply(short: Short, mut link: Link) {
+    if short.start_seconds is .Some(seconds) { start_track(mut link, seconds) }
+    translate(mut link, short.languages.clone())
+}
+
+pub fn Short.input(short: Short) -> str {
+    let url = if short.start_seconds is .Some(seconds) { "${short.url}?t=$seconds" } else { short.url.clone() }
+    if short.languages.is_empty() { url } else { "${language_prefix(short.languages)}/$url" }
+}

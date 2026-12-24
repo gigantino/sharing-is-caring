@@ -1,0 +1,73 @@
+namespace soundcloud
+
+priv const TRACK: str = "https://soundcloud.com/ana/song"
+priv const SET: str = "https://soundcloud.com/ana/sets/mix"
+
+priv fn shown(title: str, description: str, item: str = "") -> content.Preview fails { NotFound } {
+    let about = "{\"title\":${std.json.encode(title)},\"author_name\":\" Ana \",\"description\":${std.json.encode(description)}}"
+    let page = "[{\"hydratable\":\"user\",\"data\":{}},{\"data\":{\"sharing\":\"public\",$item}}]"
+    preview(about, page, if item.contains("/sets/") { SET } else { TRACK }) ?? fail NotFound {}
+}
+
+priv fn music(p: content.Preview) -> content.Music { if p.extra is .Music(found) { found.clone() } else { content.Music {} } }
+
+test "a title gives up its credit and its uploader" {
+    for (raw, title, artist) in [
+        ("Song by Ana", "Song", "Ana")
+        ("Ana - Song", "Song", "Ana")
+        ("Ana & Bo - Song by Ana", "Song", "Ana & Bo")
+        ("Anabel - Song", "Anabel - Song", "Ana")
+        ("Set by Guest", "Set by Guest", "Ana")
+    ] {
+        let story = shown(raw, "")?.story
+        assert story.title == title
+        assert story.handle == .Some("$artist")
+    }
+}
+
+test "a description loses its promotion and keeps its credits" {
+    for (raw, text) in [
+        ("<p>From&nbsp;the <a href='url'>album</a></p> Soulhack", "From the album Soulhack")
+        ("Mixed by Mr.Bill\nhttps://example.com", "Mixed by Mr.Bill")
+        ("Mixed by Mr.Bill", "Mixed by Mr.Bill")
+        ("Listen here:\nhttps://example.com", "")
+        ("bit.ly/Shop", "")
+        ("contact@example.com", "")
+        ("song", "song")
+        ("Song", "")
+    ] {
+        assert shown("Song", raw)?.story.text == text
+    }
+}
+
+test "details come from the public item at the same address" {
+    let item = """
+        "permalink_url":"$TRACK","duration":83000,"genre":"Rock","bpm":120,
+        "release_date":"2003-06-02T00:00:00Z","label_name":"Label","playback_count":7
+        """
+    let track = shown("Song", "", item)?
+    let details = music(track)
+    assert details.kind == "Track"
+    assert details.length == .Some("1:23")
+    assert details.facts == ["Rock", "120 BPM"]
+    assert details.credits == ["Released 2 Jun 2003", "Label"]
+    assert track.keep_s == 300
+    assert track.story.counts.views == .Some(7)
+    for bad in [item.replace("/song", "/other"), "$item,\"public\":false", "$item,\"secret_token\":\"s-link\""] {
+        let bare = shown("Song", "", bad)?
+        assert music(bare).length is .None
+        assert bare.is_partial
+    }
+}
+
+test "a set lists its first public tracks under their own numbers" {
+    let art = "\"artwork_url\":\"https://i1.sndcdn.com/one-large.jpg\""
+    let song = "{\"sharing\":\"public\",\"permalink_url\":\"$TRACK\",\"title\":\"Bo - Song\",\"user\":{\"username\":\"Bo\"},$art}"
+    let item = "\"permalink_url\":\"$SET\",\"set_type\":\"ep\",\"track_count\":9,\"tracks\":[{\"id\":5},$song,${song.replace("public", "private")}]"
+    let found = shown("Mix", "", item)?
+    let details = music(found)
+    assert details.kind == "EP"
+    assert details.track_count == .Some(9)
+    assert details.tracks == [content.Track { number: 2, title: "Song", artist: .Some("Bo"), url: "$TRACK" }]
+    assert found.story.media == [content.Media { image: "https://i1.sndcdn.com/one-t500x500.jpg", alt: "Bo - Song" }]
+}

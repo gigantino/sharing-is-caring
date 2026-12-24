@@ -1,0 +1,43 @@
+namespace cards
+
+priv const TITLES: [(f64, u64); 8] =
+    [(78.0, 1), (70.0, 1), (62.0, 1), (62.0, 2), (56.0, 2), (50.0, 2), (44.0, 2), (38.0, 2)]
+
+priv fn illustration(kind: content.HubKind) -> str {
+    match kind {
+        .Model => HF_MODEL,
+        .Dataset => HF_DATASET,
+        .Space => HF_SPACE,
+        .Paper => HF_PAPER,
+        .Collection => REPO,
+        .Profile | .Organization => PROFILE,
+        .Discussion => CONVERSATION,
+        .PullRequest => PULL,
+    }
+}
+
+priv fn shows_hub(story: content.Story, hub: content.Hub) -> bool {
+    let shown = "${story.title}${hub.owner}${std.text.join(hub.facts, "")}"
+    Face.Sans.supports(shown) && hub.stats.all({ s => Face.Sans.supports(s.value) })
+}
+
+priv fn draw_hub(layout: Layout, story: content.Story, hub: content.Hub) -> Canvas {
+    let (label, accent) = hub.kind.look()
+    let room = layout.right(0.0) - PAD - ART - 60.0
+    let title = fitted(story.title, WHITE, room, TITLES)
+    let facts = wrap(["$fact · " for fact in hub.facts], sans(36.0, LIGHT), room, 3)
+    let top = if title.lines.len() > 1 { 174.0 } else { 192.0 }
+    let below = top + title.height() + (if title.lines.len() > 1 { 14.0 } else { 0.0 })
+    let bottom = (below + facts.height() + 10.0).max(362.0)
+    let c = Canvas.new(layout, bottom + (if hub.stats.is_empty() { 0.0 } else { 188.0 }), accent)
+    c.glow(1040.0, bottom)
+    let _ = c.mark(PAD - 3.0, TOP, 52.0, "Hugging Face")
+    let center = c.badge(label, .None)
+    let _ = c.header(PAD + 66.0, TOP, hub.owner, [], center - 160.0)
+    c.illustrate(illustration(hub.kind), center, bottom)
+    c.block(PAD - 2.0, top, title)
+    c.block(PAD, below, facts)
+    let stats = [Stat { value: stat.value.clone(), label: stat.label.clone() } for stat in hub.stats]
+    if !stats.is_empty() { c.columns(bottom, c.right - PAD, stats) }
+    c
+}

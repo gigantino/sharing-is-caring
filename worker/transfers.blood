@@ -1,0 +1,80 @@
+namespace worker
+
+priv const CHUNK: u64 = 64 * 1024
+priv const ENDED: i32 = -1
+priv const TIMED_OUT: i32 = -2
+
+priv struct Call {
+    id: u32 = 0
+    begun: bool = false
+    transfer: web.Transfer
+    done: Option<Result<web.Reply, web.Refused>> = .None
+}
+
+priv fn start(get: web.Get) -> Call needs { Js } {
+    let call = Call { transfer: web.Transfer.new(get) }
+    let ms = get.ms_left(nanoseconds())
+    if ms == 0 {
+        call.done = .Some(.Err(.Timeout))
+        return call
+    }
+    call.id = Js.fetch(get.url, lines(get.headers()), ms.to_u32())
+    call
+}
+
+priv fn receive_one(id: u32, read: web.Read) -> web.Reply needs { Js } fails { web.Refused } {
+    web.only(receive([Call { id, transfer: web.Transfer.new(web.Get { url: "", read: read.clone() }) }]))?
+}
+
+priv fn receive(move calls: Vec<Call>) -> Vec<Result<web.Reply, web.Refused>> needs { Js } {
+    let buffer: Vec<u8> = Vec.filled(CHUNK, 0)
+    while calls.any({ call => call.done.is_none() }) {
+        let id = Js.next()
+        for call in mut calls {
+            if call.id == id && call.done.is_none() { call.step(mut buffer) }
+        }
+    }
+    let replies: Vec<Result<web.Reply, web.Refused>> = []
+    for call in move calls { replies.push(call.done ?? .Err(.Offline)) }
+    replies
+}
+
+priv fn Call.step(mut call: Call, mut buffer: Vec<u8>) needs { Js } {
+    let ended = try call.advance(mut buffer)
+    if ended is .Ok(false) { return }
+    Js.close(call.id)
+    if ended is .Err(why) {
+        call.done = .Some(.Err(why))
+        return
+    }
+    let transfer = std.mem.replace(mut call.transfer, web.Transfer.new(web.Get { url: "" }))
+    match move (try transfer.finish()) {
+        .Ok(.Done(reply)) => { call.done = .Some(.Ok(reply)) }
+        .Ok(.Moved(get)) => { call = start(get) }
+        .Err(why) => { call.done = .Some(.Err(why)) }
+    }
+}
+
+priv fn Call.advance(mut call: Call, mut buffer: Vec<u8>) -> bool needs { Js } fails { web.Refused } {
+    if !call.begun {
+        call.begun = true
+        let n = checked(Js.head(call.id, mut buffer))?
+        let lines = std.text.from_utf8_lossy(buffer[..n]).split("\n")
+        let status = std.num.parse_u64(lines[0]) ?? fail .Offline
+        let headers: Vec<(str, str)> = []
+        for line in lines.view_of()[1..] {
+            let pair = line.split_once(": ") ?? continue
+            headers.push((pair.before, pair.after))
+        }
+        if !call.transfer.begin(status.to_u16(), move headers) { return true }
+    }
+    loop {
+        let n = Js.read(call.id, mut buffer)
+        if n == 0 || n == ENDED { return n == ENDED }
+        if call.transfer.push(buffer[..checked(n)?])? { return true }
+    }
+}
+
+priv fn checked(n: i32) -> u64 fails { web.Refused } {
+    if n >= 0 { n.to_u64() } else if n == TIMED_OUT { fail .Timeout } else { fail .Offline }
+}

@@ -1,27 +1,35 @@
 name = "sharing-is-caring"
 main = "build/index.js"
-no_bundle = true
 compatibility_date = "2026-10-01"
 workers_dev = false
 preview_urls = false
 routes = [{ pattern = "sharing.sh", custom_domain = true }]
+no_bundle = true
+
+[[rules]]
+type = "ESModule"
+globs = ["*.js"]
+
+[[rules]]
+type = "CompiledWasm"
+globs = ["*.wasm"]
+fallthrough = false
 
 [assets]
 directory = "./assets"
 
 [limits]
-cpu_ms = 20
-subrequests = 11
+cpu_ms = 200
+subrequests = 50
 
 [observability]
 enabled = false
 
-[[services]]
-binding = "X_WIDGET"
-service = "sharing-is-caring-x"
-
 [browser]
 binding = "BROWSER"
+
+[version_metadata]
+binding = "VERSION"
 
 [[ratelimits]]
 name = "LAUNCHES"
@@ -32,6 +40,10 @@ simple = { limit = 10, period = 60 }
 name = "STATELESS"
 namespace_id = "2134009076"
 simple = { limit = 10, period = 60 }
+
+[[durable_objects.bindings]]
+name = "POSTS"
+class_name = "PublicPost"
 
 [exports.PublicPost]
 type = "durable-object"
