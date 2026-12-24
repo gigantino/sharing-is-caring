@@ -5,7 +5,7 @@ const { test } = require('node:test')
 const { Miniflare } = require('miniflare')
 
 const origin = 'https://sharing.sh'
-const parserPath = '/pkg/links_bg.wasm?v=4'
+const parserPath = '/pkg/links_bg.wasm?v=5'
 
 async function browserParser(t) {
   const calls = []
@@ -33,6 +33,7 @@ test('the browser parser shortens URLs without sending them to the Worker', asyn
   assert.equal(await shorten('https://instagram.com/p/abc/?igsh=abc&img_index=2'), '/p/abc?i=2')
   assert.equal(await shorten('https://instagram.com/reel/abc/?cnvx=abc'), '/r/abc')
   assert.equal(await shorten('https://bsky.app/profile/a.test/post/xyz?utm_source=abc'), '/b/a.test/xyz')
+  assert.equal(await shorten('https://www.tiktok.com/@scout2015/video/6718335390845095173?_t=abc'), '/tt/scout2015/6718335390845095173')
   assert.equal(await shorten('https://example.org/a'), undefined)
   assert.equal(calls.length, 1)
   assert.ok(calls[0].href.endsWith(parserPath))
@@ -196,12 +197,93 @@ test('Reddit app links follow one redirect to a Reddit post', async t => {
   }
 })
 
+test('TikTok app links follow one redirect to a post without its tracking', async t => {
+  const id = '7495753295512849719'
+  let location = 'https://www.tiktok.com/@/video/' + id + '?_r=1&_d=secret&u_code=user&share_item_id=' + id
+  const request = worker(t, () => new Response(null, { status: 302, headers: { location } }))
+  const post = body => request('/link', { method: 'POST', body })
+  for (const token of ['vm.tiktok.com/ZMBW4hGqy', 'vt.tiktok.com/ZS4YoeRv2', 'www.tiktok.com/t/ZMBW4hGqy']) {
+    request.calls.length = 0
+    assert.equal(await (await post('https://' + token + '/?_t=x')).text(), '/tt/' + id)
+    assert.equal(await (await post('/sv,es/' + token)).text(), '/sv,es/tt/' + id)
+    await visit(request, '/' + token, 'https://www.tiktok.com/@/video/' + id)
+    assert.deepEqual(request.calls.map(url => url.href), ['https://' + token])
+  }
+  location = 'https://www.tiktok.com/@hullcity/photo/' + id + '?_r=1'
+  assert.equal(await (await post('vm.tiktok.com/Photo')).text(), '/tt/hullcity/photo/' + id)
+  for (location of [
+    'https://www.tiktok.com/?_r=1', 'https://www.tiktok.com/@scout2015', 'https://vm.tiktok.com/other',
+    'http://www.tiktok.com/@a/video/1', 'https://evil.test/@a/video/1', 'https://user@www.tiktok.com/@a/video/1',
+    'https://www.tiktok.com:8080/@a/video/1', 'https://x.com/jack/status/20'
+  ]) {
+    request.calls.length = 0
+    assert.equal((await post('vm.tiktok.com/expired')).status, 400, location)
+    assert.equal(request.calls.length, 1)
+  }
+})
+
+function tiktokPage(post, statusCode = 0) {
+  const detail = { statusCode, itemInfo: { itemStruct: post } }
+  const data = { __DEFAULT_SCOPE__: { 'webapp.i18n-translation': {}, 'webapp.video-detail': detail, 'webapp.a-b': {} } }
+  return new Response('<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">' +
+    JSON.stringify(data) + '</script>', { headers: { 'Content-Type': 'text/html' } })
+}
+
+test('a TikTok video shares its caption, counts and cover across link forms', async t => {
+  const id = '6718335390845095173'
+  const cover = 'https://p16-common-sign.tiktokcdn-eu.com/cover.image?x-signature=a'
+  const request = worker(t, () => tiktokPage({
+    id, desc: 'Guess the name', createTime: '1564234358',
+    author: { uniqueId: 'scout2015', nickname: 'Scout' },
+    video: { width: 576, height: 1024, cover, playAddr: 'https://v16-webapp-prime.tiktok.com/video.mp4' },
+    statsV2: { diggCount: '35500', commentCount: '5615', shareCount: '1', collectCount: '669', playCount: '161500' }
+  }))
+  const original = 'https://www.tiktok.com/@scout2015/video/' + id
+  const html = await (await request('/' + original + '?_d=secret')).text()
+  const [header, caption, gallery, stats] = discord(html, 0xfe2c55)
+  assert.equal(header.content, '## [Scout](' + original + ')\n-# @scout2015 · TikTok · <t:1564234358:R>')
+  assert.equal(caption.content, 'Guess the name')
+  assert.deepEqual(gallery.items, [{ media: { url: cover }, description: 'Video by @scout2015' }])
+  assert.equal(stats.content, '-# 35.5K likes · 5.6K comments · 1 share · 669 bookmarks · 161.5K views')
+  assert.doesNotMatch(html, /secret|\.mp4/)
+  assert.equal(await (await request('/tt/scout2015/' + id)).text(), html)
+  const slack = await (await request('/tt/' + id, slackbot)).text()
+  assert.match(slack, /og:site_name" content="@scout2015 · TikTok"/)
+  assert.match(slack, /og:title" content="Guess the name"/)
+  assert.deepEqual(request.calls.map(url => url.href), ['https://www.tiktok.com/@/video/' + id])
+})
+
+test('a TikTok photo post stays within the Discord limit', async t => {
+  const images = Array.from({ length: 35 }, (_, i) => ({
+    imageURL: { urlList: ['https://p16-common-sign.tiktokcdn-eu.com/' + i + '.jpeg?' + 's'.repeat(240)] },
+    imageWidth: 1290, imageHeight: 824
+  }))
+  const request = worker(t, () => tiktokPage({
+    id: '7553302113757990166', desc: '', author: { uniqueId: 'hullcity', nickname: 'hullcity' }, imagePost: { images }
+  }))
+  const path = '/tt/hullcity/photo/7553302113757990166'
+  const parts = discord(await (await request(path)).text())
+  const gallery = parts.find(part => part.type === 12)
+  assert.ok(gallery.items.length >= 5)
+  assert.match(gallery.items[0].media.url, /\/0\.jpeg/)
+  assert.ok(parts.some(part => part.content ===
+    '[View all 35 items](https://www.tiktok.com/@hullcity/photo/7553302113757990166)'))
+})
+
+test('an unavailable TikTok post opens the original', async t => {
+  const request = worker(t, () => tiktokPage(undefined, 10204))
+  const response = await request('/tt/scout2015/123')
+  assert.equal(response.status, 307)
+  assert.equal(response.headers.get('Location'), 'https://www.tiktok.com/@scout2015/video/123')
+  assert.equal(response.headers.get('Cache-Control'), 'no-store')
+})
+
 test('unavailable app redirects are never cached', async t => {
   const request = worker(t, url => {
     const code = url.pathname.split('/').pop()
     return code === 'offline' ? Response.error() : new Response(null, { status: Number(code) })
   })
-  for (const prefix of ['on.soundcloud.com/', 'www.reddit.com/r/comics/s/']) {
+  for (const prefix of ['on.soundcloud.com/', 'www.reddit.com/r/comics/s/', 'vm.tiktok.com/']) {
     for (const code of [200, 302, 403, 404, 408, 429, 500, 'offline']) {
       const body = prefix + code
       const invalid = [200, 302, 404].includes(code)
@@ -1747,7 +1829,7 @@ test('the README and API examples shorten and redirect without provider requests
   for (const [, input, path] of readme.matchAll(/^\| `(https:\/\/[^`]+)` \| \[.*?\]\(https:\/\/sharing\.sh(\/[^)]+)\)/gm)) {
     examples.push([input, path])
   }
-  assert.equal(examples.length, 27)
+  assert.equal(examples.length, 29)
   for (const [body, path] of examples) {
     const response = await request('/link', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body })
     assert.equal(response.status, 200)

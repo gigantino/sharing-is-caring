@@ -12,7 +12,7 @@ YouTube usually redirects phone browsers from `www.youtube.com` to `m.youtube.co
 2. **Browser cache.** Without the service worker, the browser can reuse a previous HTTP 307 for the same URL for up to a day. The response is private and varies by User-Agent. Reloads and separate browser profiles may still hit the server.
 3. **Server.** A first-time visitor usually pays for a connection and a round trip. The Worker or standalone Rust server parses the path and returns an empty 307. It never waits for a post, a translation or a database lookup.
 
-Reddit and SoundCloud app links need one upstream redirect before the destination is known. The server caches only successful public destinations for five minutes and applies language and timestamp choices separately for each visitor.
+Reddit, SoundCloud and TikTok app links need one upstream redirect before the destination is known. The server caches only successful public destinations for five minutes and applies language and timestamp choices separately for each visitor.
 
 The service worker handles GET navigations on the share origin. It leaves the homepage, API requests and media requests alone. If the parser is missing or can't handle a link, the server takes over. Chat crawlers get uncached responses, including when a failed lookup falls back to a redirect.
 

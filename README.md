@@ -15,6 +15,7 @@ The shortener runs in your browser. It strips tracking parameters like `si`, `s`
 | `https://youtu.be/jNQXAC9IVRw?si=abc&t=5s` | [sharing.sh/jNQXAC9IVRw?t=5](https://sharing.sh/jNQXAC9IVRw?t=5) |
 | `https://x.com/jack/status/20?s=19` | [sharing.sh/x/jack/20](https://sharing.sh/x/jack/20) |
 | `https://www.instagram.com/p/CmUv48DLvxd/?igsh=abc&img_index=2` | [sharing.sh/p/CmUv48DLvxd?i=2](https://sharing.sh/p/CmUv48DLvxd?i=2) |
+| `https://www.tiktok.com/@scout2015/video/6718335390845095173?_r=1` | [sharing.sh/tt/scout2015/6718335390845095173](https://sharing.sh/tt/scout2015/6718335390845095173) |
 | `https://bsky.app/profile/bsky.app/post/3n4dna47nzk2g` | [sharing.sh/b/bsky.app/3n4dna47nzk2g](https://sharing.sh/b/bsky.app/3n4dna47nzk2g) |
 | `https://redd.it/173399` | [sharing.sh/rd/173399](https://sharing.sh/rd/173399) |
 | `https://soundcloud.com/forss/flickermood` | [sharing.sh/sc/forss/flickermood](https://sharing.sh/sc/forss/flickermood) |
@@ -24,7 +25,7 @@ The shortener runs in your browser. It strips tracking parameters like `si`, `s`
 
 For [papers and archive items](assets/index.md#papers-and-archive-items), open **Discord preview** and choose **Full record** to read the full abstract or description and see all authors listed by the source. Use **Copy citation** for a plain-text reference. The card fits as much of the abstract as it can alongside publication details and links to the PDF, code or full text. When alphaXiv provides a video overview, Discord can play it inline.
 
-Share public SoundCloud tracks and playlists only. For `on.soundcloud.com` and Reddit `/r/.../s/...` app links, the server follows one redirect to find the original.
+Share public SoundCloud tracks and playlists only. For `on.soundcloud.com`, `vm.tiktok.com`, `vt.tiktok.com`, `tiktok.com/t/...` and Reddit `/r/.../s/...` app links, the server follows one redirect to find the original.
 
 The [GitHub example](docs/previews.md#github) highlights three lines of code. Click the link to open the same selection on GitHub. Share a [repository](https://sharing.sh/gh/notes-supply/sharing-is-caring) for its own artwork and linked stats, a pull request for its status, or **Files changed** for a diff.
 

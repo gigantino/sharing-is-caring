@@ -148,6 +148,7 @@ pub fn page(
             | Post::Instagram(_)
             | Post::Reddit(_)
             | Post::SoundCloud(_)
+            | Post::TikTok(_)
             | Post::Bluesky { .. }
             | Post::HuggingFace(Hub::Post, _)
     );
@@ -162,6 +163,7 @@ pub fn page(
         Post::Bluesky { .. } => 0x1185fe,
         Post::Reddit(_) => 0xff4500,
         Post::SoundCloud(_) => 0xff5500,
+        Post::TikTok(_) => 0xfe2c55,
         Post::Research(..) => 0x3f82de,
     };
     let media = match link.media_index {
@@ -563,7 +565,7 @@ impl crate::providers::soundcloud::Details {
 fn counts_line(post: &Post, counts: &Counts, number: fn(u64) -> String) -> String {
     let (reply, replies) = if matches!(
         post,
-        Post::Instagram(_) | Post::YouTube(_) | Post::SoundCloud(_)
+        Post::Instagram(_) | Post::YouTube(_) | Post::SoundCloud(_) | Post::TikTok(_)
     ) {
         ("comment", "comments")
     } else {
@@ -577,6 +579,9 @@ fn counts_line(post: &Post, counts: &Counts, number: fn(u64) -> String) -> Strin
         (counts.bookmarks, "bookmark", "bookmarks"),
         (counts.views, "view", "views"),
     ];
+    if matches!(post, Post::TikTok(_)) {
+        fields[2] = (counts.reposts, "share", "shares");
+    }
     if matches!(post, Post::SoundCloud(_)) {
         fields[5] = (counts.views, "play", "plays");
         fields.swap(1, 2);

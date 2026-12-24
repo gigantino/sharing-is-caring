@@ -7,6 +7,7 @@ The [link builder](https://sharing.sh/) gives you a complete URL. [`POST /link`]
 | X | `/x/jack/20` | Post text, quotes, photos, videos and link cards |
 | Instagram | `/p/CmUv48DLvxd?i=2` | The caption and the second slide of a carousel |
 | Instagram Reels | `/r/Dg4LBFxBQFx` | A video if Instagram supplies one, otherwise a thumbnail |
+| TikTok | `/tt/scout2015/6718335390845095173` | The caption, public counts and a still from the video, or the photos in a photo post |
 | YouTube | `/jNQXAC9IVRw?t=65` | The YouTube player at 1:05 if the video allows embedding |
 | SoundCloud | `/sc/excision/robokitty?t=83` | Artwork, artist, duration, credits and public counts. The link opens at 1:23. |
 | Reddit | `/rd/1b82ahh/comment/ktqi0g4` | Discussion title, subreddit and comment author when available. Open the link to read the comment. |
@@ -106,7 +107,7 @@ The keyless Google endpoint can rate-limit requests. If one translation fails, t
 
 ## How posts fit in Slack
 
-Slack’s compact preview can hide the description. For X, Instagram and Bluesky, the headline carries the post text and the source line shows the author and platform. If you request two translations, the first available one leads the card.
+Slack’s compact preview can hide the description. For X, Instagram, TikTok and Bluesky, the headline carries the post text and the source line shows the author and platform. If you request two translations, the first available one leads the card.
 
 [Slack’s crawler](https://api.slack.com/robots) also gets a longer description with available counts, quoted text and translations. A selected photo or video takes priority over quoted media. Slack decides how much to show.
 
@@ -114,7 +115,7 @@ Slack’s compact preview can hide the description. For X, Instagram and Bluesky
 
 [Discord limits custom previews](https://docs.discord.com/developers/link-previews/component-embeds) to 3,000 bytes and ten gallery items. For longer posts, the server keeps the media and as many complete links as fit. **Read full post** opens the rest. X and Bluesky cards also link to quoted posts when available.
 
-On X, Instagram and Bluesky, Discord shows public counts below the post as text. For example, `610 likes · 27 replies · 20 reposts · 5 quotes · 195 bookmarks · 41.5K views`. Missing counts stay hidden. [X omits views on some posts](https://help.x.com/en/using-x/view-counts), including older ones.
+On X, Instagram, TikTok and Bluesky, Discord shows public counts below the post as text. For example, `610 likes · 27 replies · 20 reposts · 5 quotes · 195 bookmarks · 41.5K views`. Missing counts stay hidden. [X omits views on some posts](https://help.x.com/en/using-x/view-counts), including older ones.
 
 [Discord hides the description on video players](https://docs.discord.com/developers/link-previews/overview#preview-layouts), so the YouTube title includes available views and likes. A long title may end in an ellipsis to fit Discord's 70-byte limit. With two languages, the titles get priority and counts use any space left over. Other chat apps get counts in the description.
 
@@ -126,6 +127,7 @@ Telegram often fails to play Instagram videos from a preview page, so its crawle
 
 - **X** supplies the post, quoted text, media links and available counts through its [embedded post widget](https://docs.x.com/x-for-websites/embedded-posts/overview). On a cache miss, sharing.sh loads the widget with the post ID. X may provide only an excerpt of a long post or quote. If the widget stalls or fails, sharing.sh can recover the caption, one quote and media from [X’s oEmbed response](https://docs.x.com/x-for-websites/oembed-api) and its public video player. Counts may be missing. The public X page can still supply text or video if those requests fail or return only part of the post. [Standalone servers](self-hosting.md#settings) also read from X directly.
 - **Instagram** supplies captions, media and counts through its public embed. If that fails, the server checks the post's Open Graph tags.
+- **TikTok** supplies captions, photos, the video cover and counts in its public post page. TikTok only serves video files to its own player, so chat apps show a still and the link opens the video. If TikTok withholds a post or blocks the server, sharing.sh redirects to the original.
 - **YouTube** supplies the title and thumbnail through oEmbed. The server also checks the watch page for a description, likes and views. If that takes longer than 1.8 seconds, the player still works without counts.
 - **Reddit** supplies the post title and subreddit through oEmbed. If Reddit blocks or rate-limits a host such as Cloudflare Workers, sharing.sh redirects to the original post.
 - **SoundCloud** supplies artwork, titles and artist credits through oEmbed. A parallel request checks the same public page for the full duration, release date, genre, label, credits, follower count and available plays, likes, reposts and comments. When no release date is available, **Posted** shows SoundCloud’s displayed date or, if missing, the date the item was created. Albums and playlists show up to five linked tracks in their original order on Discord. If the set has no artwork, the card can use a public track’s cover. When only oEmbed is available, sharing.sh retries the full details after a minute.
@@ -137,6 +139,6 @@ Share only public URLs. The path identifies the post and may appear in server lo
 
 ## Missing or stale previews
 
-The `/link` endpoint checks the URL format without fetching the post. The builder starts a separate preview request when you copy, preview or share. It follows one redirect for `on.soundcloud.com` and Reddit `/r/.../s/...` app links and rejects private SoundCloud links with a secret token. The server never signs in, so private posts have no preview. Deleted posts and rate limits can also prevent a preview.
+The `/link` endpoint checks the URL format without fetching the post. The builder starts a separate preview request when you copy, preview or share. It follows one redirect for `on.soundcloud.com`, `vm.tiktok.com`, `vt.tiktok.com`, `tiktok.com/t/...` and Reddit `/r/.../s/...` app links and rejects private SoundCloud links with a secret token. The server never signs in, so private posts have no preview. Deleted posts and rate limits can also prevent a preview.
 
 The server normally caches metadata for five minutes and failed lookups for 15 seconds. On sharing.sh, an oEmbed fallback, an Open Graph-only X fallback or a failed X lookup leaves the usual preview cache empty so the next request can try the widget again. During a failure, sharing.sh can reuse media links for up to 30 minutes if X still shows the same post, author and attachment link. The server caches assembled MP4s for five minutes. The standalone server retries text-only X fallbacks after one minute. Both retry YouTube previews missing both counts after one minute. Chat apps may keep previews longer. To see what the server returns, [request the link as a crawler](self-hosting.md#check-a-deployment) or use the [Discord Embed Debugger](https://discord.com/developers/embeds).

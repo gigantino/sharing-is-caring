@@ -1,6 +1,6 @@
 # Sharing is Caring
 
-[Sharing is Caring](https://sharing.sh/) makes short links for [papers and archive items](#papers-and-archive-items) and public posts on X, Instagram, YouTube, Bluesky, Reddit, SoundCloud, GitHub, Hugging Face, Claude and ChatGPT. A chat app can show a preview. People who open the link go to the original site.
+[Sharing is Caring](https://sharing.sh/) makes short links for [papers and archive items](#papers-and-archive-items) and public posts on X, Instagram, TikTok, YouTube, Bluesky, Reddit, SoundCloud, GitHub, Hugging Face, Claude and ChatGPT. A chat app can show a preview. People who open the link go to the original site.
 
 ## Make a link without an API call
 
@@ -24,6 +24,7 @@ The response body is `/jNQXAC9IVRw?t=65`. Prepend `https://sharing.sh` and share
 | --- | --- |
 | `https://x.com/jack/status/20?s=19` | `/x/jack/20` |
 | `https://www.instagram.com/p/CmUv48DLvxd/?img_index=2` | `/p/CmUv48DLvxd?i=2` |
+| `https://www.tiktok.com/@scout2015/video/6718335390845095173` | `/tt/scout2015/6718335390845095173` |
 | `https://youtu.be/jNQXAC9IVRw?t=1m5s` | `/jNQXAC9IVRw?t=65` |
 | `https://bsky.app/profile/bsky.app/post/3n4dna47nzk2g` | `/b/bsky.app/3n4dna47nzk2g` |
 | `https://www.reddit.com/r/Physics/comments/173399/` | `/rd/173399` |
@@ -31,7 +32,7 @@ The response body is `/jNQXAC9IVRw?t=65`. Prepend `https://sharing.sh` and share
 | `https://github.com/anomalyco/thorn/blob/dev/cli/ui.blood#L21-L23` | `/gh/anomalyco/thorn/b/dev/cli/ui.blood?L21-L23` |
 | `https://huggingface.co/Qwen/Qwen4-35B-A3B` | `/hf/Qwen/Qwen4-35B-A3B` |
 
-Share only public SoundCloud tracks and playlists. For `on.soundcloud.com` and Reddit `/r/.../s/...` app links, the server follows one redirect without reading the post body and returns HTTP 503 if the site is unreachable.
+Share only public SoundCloud tracks and playlists. For `on.soundcloud.com`, `vm.tiktok.com`, `vt.tiktok.com`, `tiktok.com/t/...` and Reddit `/r/.../s/...` app links, the server follows one redirect without reading the post body and returns HTTP 503 if the site is unreachable.
 
 For GitHub, keep line ranges and comment anchors in the input. The API converts `#L21-L23` to `?L21-L23` so chat crawlers see the selection. Share the pull request for a summary or its `/files` URL for a diff. GitHub previews always use the original language. Only share public code.
 
@@ -77,6 +78,6 @@ For a SoundCloud track, open **Discord preview**, choose **SoundCloud player**, 
 
 Shortening a link checks its format. It does not fetch the post or verify access. The path identifies the post, so anyone with the link can see which post you shared. Only send public URLs.
 
-Browsers get an HTTP 307 redirect to the original post. For YouTube, chat crawlers receive the official player URL with the requested start time and a thumbnail. Discord can play eligible videos inline. YouTube serves the video. For X, Instagram and Bluesky, Discord can show a gallery and play direct video files. Private, deleted or rate-limited posts may have no preview.
+Browsers get an HTTP 307 redirect to the original post. For YouTube, chat crawlers receive the official player URL with the requested start time and a thumbnail. Discord can play eligible videos inline. YouTube serves the video. For X, Instagram and Bluesky, Discord can show a gallery and play direct video files. TikTok previews show photos or a still from the video. Private, deleted or rate-limited posts may have no preview.
 
 See the [OpenAPI description](/openapi.json) or [run your own copy](https://github.com/notes-supply/sharing-is-caring).

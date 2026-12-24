@@ -3,7 +3,7 @@
   "info": {
     "title": "Sharing is Caring",
     "version": "1.0.0",
-    "description": "Make short links for public papers, archive items and posts on X, Instagram, YouTube, Bluesky, Reddit, SoundCloud, GitHub, Hugging Face, Claude and ChatGPT. Chat apps can display previews. People who open a link go to the original site.",
+    "description": "Make short links for public papers, archive items and posts on X, Instagram, TikTok, YouTube, Bluesky, Reddit, SoundCloud, GitHub, Hugging Face, Claude and ChatGPT. Chat apps can display previews. People who open a link go to the original site.",
     "license": { "name": "MIT", "identifier": "MIT" }
   },
   "servers": [{ "url": "https://sharing.sh" }],
@@ -78,7 +78,7 @@
       "post": {
         "operationId": "createSharePath",
         "summary": "Make a share path for one public URL",
-        "description": "Send the original URL as plain text. The server checks the URL without fetching the post and follows one redirect for on.soundcloud.com and Reddit /r/.../s/... app links. It drops tracking parameters and preserves start times, media selections, GitHub anchors and Hugging Face viewer rows. Keep #L21-L23 in a GitHub file URL to get ?L21-L23 in the returned path. GitHub and Hugging Face repository previews stay in the original language. For arXiv, alphaXiv, PubMed, PubMed Central, doi.org, bioRxiv, medRxiv, OpenReview and Internet Archive details links, keep the version, page and section in the URL. For example, https://www.alphaxiv.org/abs/2601.22040 returns /alpha/2601.22040. For translated previews, prefix the body with one or two codes from /languages.txt. For example, /sv,es/https://x.com/jack/status/20 returns /sv,es/x/jack/20. Google Translate receives the public caption, abstract, description, answer excerpt or title only for translated previews.",
+        "description": "Send the original URL as plain text. The server checks the URL without fetching the post and follows one redirect for on.soundcloud.com, vm.tiktok.com, vt.tiktok.com, tiktok.com/t/... and Reddit /r/.../s/... app links. It drops tracking parameters and preserves start times, media selections, GitHub anchors and Hugging Face viewer rows. Keep #L21-L23 in a GitHub file URL to get ?L21-L23 in the returned path. GitHub and Hugging Face repository previews stay in the original language. For arXiv, alphaXiv, PubMed, PubMed Central, doi.org, bioRxiv, medRxiv, OpenReview and Internet Archive details links, keep the version, page and section in the URL. For example, https://www.alphaxiv.org/abs/2601.22040 returns /alpha/2601.22040. For translated previews, prefix the body with one or two codes from /languages.txt. For example, /sv,es/https://x.com/jack/status/20 returns /sv,es/x/jack/20. Google Translate receives the public caption, abstract, description, answer excerpt or title only for translated previews.",
         "requestBody": {
           "required": true,
           "content": {

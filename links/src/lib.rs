@@ -39,6 +39,7 @@ pub enum Post {
     SoundCloud(String),
     Reddit(String),
     Research(Research, String),
+    TikTok(String),
 }
 
 impl Post {
@@ -54,6 +55,7 @@ impl Post {
             | Self::Reddit(_)
             | Self::Research(..)
             | Self::SoundCloud(_)
+            | Self::TikTok(_)
             | Self::YouTube(_)
             | Self::Bluesky { .. } => true,
         }
@@ -69,6 +71,7 @@ impl Post {
             Self::YouTube(_) => "YouTube",
             Self::Reddit(_) => "Reddit",
             Self::SoundCloud(_) => "SoundCloud",
+            Self::TikTok(_) => "TikTok",
             Self::Research(site, _) => site.site(),
             Self::Bluesky { .. } => "Bluesky",
         }
@@ -227,6 +230,14 @@ impl Link {
             ["sc", artist, ..] if !collides_with_domain_route(artist) => {
                 Self::soundcloud(&segments[1..], params, fragment)
             }
+            ["tt", id] => Self::tiktok(&["@", "video", id]),
+            ["tt", user, id] if !collides_with_domain_route(user) => {
+                Self::tiktok(&[&format!("@{user}"), "video", id])
+            }
+            ["tt", user, "photo", id] if !collides_with_domain_route(user) => {
+                Self::tiktok(&[&format!("@{user}"), "photo", id])
+            }
+            [user, "video" | "photo", _] if user.starts_with('@') => Self::tiktok(segments),
             ["gh", path @ ..] => github::link(path, params, fragment, true),
             ["gist", path @ ..] => github::gist(path, params, fragment),
             ["x", id] => Self::x(&["status", id]),
@@ -324,6 +335,7 @@ impl Link {
             | "m.youtube.com"
             | "music.youtube.com"
             | "youtube-nocookie.com" => Self::youtube(host, path, params, fragment),
+            "tiktok.com" | "m.tiktok.com" => Self::tiktok(path),
             "bsky.app" | "fxbsky.app" => Self::bluesky(path),
             "claude.ai" => match path {
                 ["artifact", id] => Share::Artifact.link(id),
@@ -416,11 +428,7 @@ impl Link {
             ["i", "web", "status", id, tail @ ..] | ["status", id, tail @ ..] => ("i", *id, tail),
             _ => return None,
         };
-        if id.len() > 20
-            || id.starts_with('0')
-            || !id.bytes().all(|b| b.is_ascii_digit())
-            || id.parse::<u64>().is_err()
-        {
+        if !numeric_id(id) {
             return None;
         }
         let mut original = format!("https://x.com/{user}/status/{id}");
@@ -447,6 +455,30 @@ impl Link {
             media_index,
             ..Self::new(Post::X(id.into()), original, share_path)
         })
+    }
+
+    fn tiktok(path: &[&str]) -> Option<Self> {
+        let (user, kind, id) = match path {
+            ["share", "video", id] => ("", "video", *id),
+            [user, kind @ ("video" | "photo"), id] => (user.strip_prefix('@')?, *kind, *id),
+            ["v", page] => ("", "video", page.strip_suffix(".html")?),
+            _ => return None,
+        };
+        if !numeric_id(id) || (!user.is_empty() && !handle(user, 24, "._")) {
+            return None;
+        }
+        let kind = if user.is_empty() { "video" } else { kind };
+        let original = format!("https://www.tiktok.com/@{user}/{kind}/{id}");
+        let share_path = if user.is_empty() {
+            format!("/tt/{id}")
+        } else if collides_with_domain_route(user) {
+            format!("/tiktok.com/@{user}/{kind}/{id}")
+        } else if kind == "photo" {
+            format!("/tt/{user}/photo/{id}")
+        } else {
+            format!("/tt/{user}/{id}")
+        };
+        Some(Self::new(Post::TikTok(id.into()), original, share_path))
     }
 
     fn instagram(path: &[&str], params: &str) -> Option<Self> {
@@ -587,6 +619,7 @@ fn secret_token(params: &str) -> bool {
 pub enum ShortKind {
     SoundCloud,
     Reddit,
+    TikTok,
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -629,6 +662,22 @@ impl Short {
             return Some(Self {
                 kind: ShortKind::Reddit,
                 url: format!("https://www.reddit.com/r/{sub}/s/{token}"),
+                languages,
+                start_seconds: None,
+            });
+        }
+        let tiktok = match host.to_ascii_lowercase().as_str() {
+            host @ ("vm.tiktok.com" | "vt.tiktok.com") => Some((format!("https://{host}/"), path)),
+            "tiktok.com" | "www.tiktok.com" | "m.tiktok.com" => {
+                let token = path.strip_prefix("t/")?;
+                Some(("https://www.tiktok.com/t/".to_owned(), token))
+            }
+            _ => None,
+        };
+        if let Some((base, token)) = tiktok {
+            return handle(token, 32, "").then(|| Self {
+                kind: ShortKind::TikTok,
+                url: base + token,
                 languages,
                 start_seconds: None,
             });
@@ -731,6 +780,13 @@ fn repository_path(raw: &str) -> Option<String> {
     }
     let encoded = utf8_percent_encode(&decoded, PATH).to_string();
     (encoded.len() <= 1500).then_some(encoded)
+}
+
+fn numeric_id(id: &str) -> bool {
+    id.len() <= 20
+        && !id.starts_with('0')
+        && id.bytes().all(|b| b.is_ascii_digit())
+        && id.parse::<u64>().is_ok()
 }
 
 fn video_id(id: &str) -> bool {
@@ -928,6 +984,101 @@ mod tests {
             "reddit.com/r/bad-sub/s/a",
             "evil.test/r/rust/s/a",
             "https://reddit.com:80/r/rust/s/a",
+        ] {
+            assert!(Short::parse(input).is_none(), "{input}");
+        }
+    }
+
+    #[test]
+    fn tiktok_posts_drop_tracking_and_keep_the_author_when_known() {
+        const ID: &str = "6718335390845095173";
+        for [input, short, target] in [
+            "https://www.tiktok.com/@scout2015/video/ID?is_from_webapp=1&_t=x#a | /tt/scout2015/ID | @scout2015/video/ID",
+            "http://M.TikTok.com:80/@a.b_c/video/ID/ | /tt/a.b_c/ID | @a.b_c/video/ID",
+            "tiktok.com/@hull/photo/ID?_r=1&_d=secret | /tt/hull/photo/ID | @hull/photo/ID",
+            "/@scout2015/video/ID | /tt/scout2015/ID | @scout2015/video/ID",
+            "https://www.tiktok.com/@/video/ID?u_code=x&share_item_id=1 | /tt/ID | @/video/ID",
+            "https://www.tiktok.com/@/photo/ID | /tt/ID | @/video/ID",
+            "www.tiktok.com/share/video/ID | /tt/ID | @/video/ID",
+            "m.tiktok.com/v/ID.html?u_code=x | /tt/ID | @/video/ID",
+            "tiktok.com/@reel/video/ID | /tiktok.com/@reel/video/ID | @reel/video/ID",
+            "/sv,es/tiktok.com/@hull/photo/ID | /sv,es/tt/hull/photo/ID | @hull/photo/ID",
+        ]
+        .map(crate::fixture)
+        {
+            let link = Link::parse(&input.replace("ID", ID)).expect(input);
+            assert_eq!(link.post, Post::TikTok(ID.into()), "{input}");
+            assert_eq!(link.share_path, short.replace("ID", ID));
+            let original = format!("https://www.tiktok.com/{}", target.replace("ID", ID));
+            assert_eq!(link.original, original);
+            let parsed = Link::parse(&link.share_path).unwrap();
+            assert_eq!(parsed.original, original);
+            assert_eq!(parsed.share_path, link.share_path);
+        }
+        assert_eq!(Link::parse("/tt/status/20").unwrap().share_path, "/x/tt/20");
+        assert_eq!(Link::parse("/tt/p/abc").unwrap().share_path, "/p/abc");
+    }
+
+    #[test]
+    fn tiktok_rejects_profiles_live_streams_and_malformed_posts() {
+        for input in [
+            "tiktok.com/@scout2015",
+            "tiktok.com/@scout2015/live",
+            "tiktok.com/scout2015/video/123",
+            "tiktok.com/@scout2015/video/",
+            "tiktok.com/@scout2015/video/0123",
+            "tiktok.com/@scout2015/video/12a",
+            "tiktok.com/@scout2015/video/123/extra",
+            "tiktok.com/@a%2Fb/video/123",
+            "tiktok.com/@1234567890123456789012345/video/123",
+            "tiktok.com/v/123",
+            "tiktok.com/tag/cats",
+            "tiktok.com/music/song-123",
+            "tiktok.com.evil.test/@a/video/123",
+            "/tt/scout2015",
+        ] {
+            assert!(Link::parse(input).is_none(), "{input}");
+            assert!(Short::parse(input).is_none(), "{input}");
+        }
+    }
+
+    #[test]
+    fn tiktok_app_links_need_server_resolution() {
+        for (input, url) in [
+            (
+                "https://vm.tiktok.com/ZMBW4hGqy/?_r=1",
+                "https://vm.tiktok.com/ZMBW4hGqy",
+            ),
+            (
+                "/sv,es/VT.tiktok.com/ZS4YoeRv2",
+                "https://vt.tiktok.com/ZS4YoeRv2",
+            ),
+            (
+                "http://tiktok.com:80/t/ZTabc/",
+                "https://www.tiktok.com/t/ZTabc",
+            ),
+            (
+                "https://www.tiktok.com/t/ZTabc?a=b#c",
+                "https://www.tiktok.com/t/ZTabc",
+            ),
+        ] {
+            let short = Short::parse(input).unwrap();
+            assert_eq!(short.kind, ShortKind::TikTok);
+            assert_eq!(short.url, url);
+            assert_eq!(
+                short.languages.len(),
+                if input.starts_with("/sv") { 2 } else { 0 }
+            );
+            assert!(Link::parse(input).is_none());
+        }
+        for input in [
+            "vm.tiktok.com/",
+            "vm.tiktok.com/a/b",
+            "vm.tiktok.com/a.b",
+            "tiktok.com/t/",
+            "tiktok.com/ZTabc",
+            "evil.vm.tiktok.com/abc",
+            "https://vm.tiktok.com:80/abc",
         ] {
             assert!(Short::parse(input).is_none(), "{input}");
         }

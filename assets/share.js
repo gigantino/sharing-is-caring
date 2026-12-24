@@ -1,4 +1,4 @@
-import { shorten } from './shorten.js?v=4'
+import { shorten } from './shorten.js?v=5'
 
 const prefix = /^\/(?!(?:gh|hf|sc|rd)\/)([a-z]{2}(?:,[a-z]{2})?)\/(?!status(?:es)?\/)/i
 
@@ -70,7 +70,7 @@ export async function registerShareTool(context, origin) {
   if (!context?.registerTool) return
   await context.registerTool({
     name: 'create_share_link',
-    description: 'Make a share link for a public post on Reddit or another supported site, SoundCloud track or playlist, GitHub or Hugging Face URL, research paper on arXiv, alphaXiv, PubMed, PMC, OpenReview, bioRxiv or medRxiv, DOI, Internet Archive item, Claude Artifact or shared ChatGPT page. The server follows one redirect for on.soundcloud.com and Reddit /r/.../s/... app links.',
+    description: 'Make a share link for a public post on Reddit or another supported site, SoundCloud track or playlist, GitHub or Hugging Face URL, research paper on arXiv, alphaXiv, PubMed, PMC, OpenReview, bioRxiv or medRxiv, DOI, Internet Archive item, Claude Artifact or shared ChatGPT page. The server follows one redirect for on.soundcloud.com, vm.tiktok.com, vt.tiktok.com, tiktok.com/t/... and Reddit /r/.../s/... app links.',
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: 'object',

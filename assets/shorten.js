@@ -1,5 +1,5 @@
 const canInstall = typeof window !== 'undefined' && 'serviceWorker' in navigator && 'caches' in window
-const wasm = new URL('./pkg/links_bg.wasm?v=4', import.meta.url)
+const wasm = new URL('./pkg/links_bg.wasm?v=5', import.meta.url)
 let parser
 
 async function load() {

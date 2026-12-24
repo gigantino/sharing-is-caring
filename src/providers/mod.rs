@@ -6,6 +6,7 @@ mod instagram;
 pub mod research;
 mod shared;
 pub mod soundcloud;
+mod tiktok;
 pub mod translation;
 mod x;
 mod youtube;
@@ -224,6 +225,11 @@ pub async fn resolve(client: &Client, short: &Short) -> std::result::Result<Link
             ShortKind::Reddit,
             Some("reddit.com" | "www.reddit.com" | "old.reddit.com"),
             Post::Reddit(_),
+        )
+        | (
+            ShortKind::TikTok,
+            Some("tiktok.com" | "www.tiktok.com" | "m.tiktok.com"),
+            Post::TikTok(_),
         ) => Ok(link),
         _ => Err(Invalid),
     }
@@ -245,6 +251,7 @@ pub async fn fetch(client: &Client, post: &Post, x: &X) -> Result<Preview> {
                 get_json(client, "https://www.reddit.com/oembed", &[("url", &target)]).await?;
             reddit(&data, id)
         }
+        Post::TikTok(id) => return tiktok::fetch(client, id).await,
         Post::SoundCloud(path) => return soundcloud::fetch(client, path).await,
         Post::Bluesky { actor, key } => {
             let uri = format!("at://{actor}/app.bsky.feed.post/{key}");

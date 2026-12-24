@@ -301,6 +301,7 @@ mod runtime {
                 Post::X(id) => format!("{origin}/x/{id}?widget=3"),
                 Post::Reddit(id) => format!("{origin}/rd/{id}"),
                 Post::SoundCloud(path) => format!("{origin}/soundcloud-v3/{path}"),
+                Post::TikTok(id) => format!("{origin}/tt/{id}"),
                 Post::YouTube(id) => format!("{origin}/{id}"),
                 Post::Instagram(code) => format!("{origin}/p/{code}"),
                 Post::Bluesky { actor, key } => format!("{origin}/b/{key}?actor={actor}"),
