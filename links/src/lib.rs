@@ -217,7 +217,7 @@ impl Link {
                     fragment,
                 )
             }
-            [host, tail @ ..] if host.contains('.') => Self::platform(
+            [host, tail @ ..] if host.contains('.') && !host.starts_with('@') => Self::platform(
                 host.strip_suffix(":443").unwrap_or(host),
                 tail,
                 params,
@@ -997,6 +997,8 @@ mod tests {
             "http://M.TikTok.com:80/@a.b_c/video/ID/ | /tt/a.b_c/ID | @a.b_c/video/ID",
             "tiktok.com/@hull/photo/ID?_r=1&_d=secret | /tt/hull/photo/ID | @hull/photo/ID",
             "/@scout2015/video/ID | /tt/scout2015/ID | @scout2015/video/ID",
+            "/@a.b_c/video/ID | /tt/a.b_c/ID | @a.b_c/video/ID",
+            "/sv/@a.b_c/photo/ID | /sv/tt/a.b_c/photo/ID | @a.b_c/photo/ID",
             "https://www.tiktok.com/@/video/ID?u_code=x&share_item_id=1 | /tt/ID | @/video/ID",
             "https://www.tiktok.com/@/photo/ID | /tt/ID | @/video/ID",
             "www.tiktok.com/share/video/ID | /tt/ID | @/video/ID",

@@ -5,7 +5,7 @@ const { test } = require('node:test')
 const { Miniflare } = require('miniflare')
 
 const origin = 'https://sharing.sh'
-const parserPath = '/pkg/links_bg.wasm?v=5'
+const parserPath = '/pkg/links_bg.wasm?v=6'
 
 async function browserParser(t) {
   const calls = []
@@ -3016,6 +3016,16 @@ test('anonymous page fallback matches the exact review or reply only', async t =
   const issue = card(discord(await (await request('/gh/org/test/i/5?issuecomment-6')).text()))
   assert.match(issue.description, /Right one/)
   assert.equal((await request('/gh/org/test/i/5?issuecomment-8')).status, 307)
+})
+
+test('changing languages keeps the TikTok route', async t => {
+  const { shareLink, linkLanguages } = await browserParser(t)
+  for (const path of ['/tt/scout2015/6718335390845095173', '/tt/hull/photo/6718335390845095173', '/tt/6718335390845095173']) {
+    assert.deepEqual(linkLanguages(origin + path, origin), [])
+    assert.equal(await shareLink(origin + path, origin, []), origin + path)
+    assert.equal(await shareLink(origin + path, origin, ['sv', 'es']), origin + '/sv,es' + path)
+    assert.equal(await shareLink(origin + '/sv,es' + path, origin, []), origin + path)
+  }
 })
 
 test('Hugging Face URLs shorten locally and /hf/ is never a translation prefix', async t => {
