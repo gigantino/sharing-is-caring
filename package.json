@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "npm run build && wrangler dev -c wrangler.toml -c widget/wrangler.toml --local",
     "test:dev": "node scripts/test-dev.js",
-    "build": "cargo run --locked --features deploy --bin spelter -- build",
+    "build": "cargo run --locked --features deploy --bin spelter -- build && cat public-post.js >> build/index.js",
     "test": "npm run build && node --test tests/*.cjs",
     "check": "npm run build && wrangler deploy --dry-run -c widget/wrangler.toml && wrangler deploy --dry-run",
     "deploy": "npm run build && wrangler deploy",

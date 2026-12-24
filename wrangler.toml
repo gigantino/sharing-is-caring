@@ -19,3 +19,20 @@ enabled = false
 [[services]]
 binding = "X_WIDGET"
 service = "sharing-is-caring-x"
+
+[browser]
+binding = "BROWSER"
+
+[[ratelimits]]
+name = "LAUNCHES"
+namespace_id = "2134009075"
+simple = { limit = 10, period = 60 }
+
+[[ratelimits]]
+name = "STATELESS"
+namespace_id = "2134009076"
+simple = { limit = 10, period = 60 }
+
+[exports.PublicPost]
+type = "durable-object"
+storage = "sqlite"
