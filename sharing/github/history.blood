@@ -1,0 +1,114 @@
+namespace github.repository
+
+priv const HISTORY_MS: u64 = 1_500
+priv const HISTORY_BYTES: u64 = 1024 * 1024
+priv const MOST_COMMITS: u64 = 500
+priv const LONGEST_COMMIT: u64 = 256 * 1024
+priv const MOST_TEXT: u64 = 6 * 1024 * 1024
+priv const BARS: u64 = 52
+priv const DELTA: u8 = 7
+priv const LATEST: i64 = 4_102_444_800
+
+// https://git-scm.com/docs/pack-protocol
+priv fn history(repo: str, tip: str) -> web.Get {
+    let wanted = "${packet("want $tip filter\n")}${packet("deepen $MOST_COMMITS\n")}${packet("filter tree:0\n")}"
+    web.Get {
+        url: "https://github.com/$repo.git/git-upload-pack"
+        header: .Some(("Content-Type", "application/x-git-upload-pack-request"))
+        body: "${wanted}0000${packet("done\n")}"
+        ms: HISTORY_MS
+        read: .First(HISTORY_BYTES)
+    }
+}
+
+priv fn packet(line: str) -> str { "${std.text.fmt_hex_u64(line.len() + 4, 4)}$line" }
+
+priv fn activity(reply: Result<web.Reply, web.Refused>) -> Option<content.Activity> {
+    let times = if reply is .Ok(found) { commit_times(found.body) } else { [] }
+    if times.is_empty() { return .None }
+    times.sort()
+    .Some(spread(times[times.len().saturating_sub(MOST_COMMITS)..].to_vec()))
+}
+
+// https://git-scm.com/docs/gitformat-pack
+priv fn commit_times(answer: [u8]) -> Vec<i64> {
+    let start = std.bytes.find(answer, 0, answer.len(), "PACK")
+    let pack = answer[start..]
+    let r = std.bytes.Reader.new(pack)
+    let commits: Map<str, Vec<u8>> = Map.new()
+    let times: Vec<i64> = []
+    let room = MOST_TEXT
+    if r.skip(12).is_none() { return times }
+    while next_object(pack, mut r) is .Some((base, found)) {
+        let text = if base == "" { found.clone() } else { patched((commits.get_view(base) ?? continue).view_of(), found) ?? continue }
+        if text.len() > room { break }
+        room -= text.len()
+        if committed(text) is .Some(time) { times.push(time) }
+        commits.insert(name(text), move text)
+    }
+    times
+}
+
+priv fn next_object(pack: [u8], mut r: std.bytes.Reader) -> Option<(str, Vec<u8>)> {
+    let first = r.u8()?
+    let head = first
+    while head > 127 { head = r.u8()? }
+    let base = if first >> 4 & 7 == DELTA { std.enc.hex_str(r.take(20)?) } else { "" }
+    let limits = std.compress.deflate.Options { max_out: LONGEST_COMMIT }
+    let text: Vec<u8> = []
+    let read = std.compress.deflate.inflate_zlib_consumed_into(pack[r.pos()..], limits, mut text) ?? return .None
+    r.skip(read.consumed)?
+    .Some((base, text))
+}
+
+priv fn patched(base: [u8], delta: [u8]) -> Option<Vec<u8>> {
+    let r = std.bytes.Reader.new(delta)
+    for _ in 0..2u64 { while r.u8()? > 127 {} }
+    let out: Vec<u8> = []
+    while !r.is_empty() {
+        let step = r.u8()?
+        if step < 128 {
+            out.push_bytes(r.take(step.to_u64())?)
+            continue
+        }
+        let place: u64 = 0
+        for i in 0..7u64 { if step >> i.to_u8() & 1 == 1 { place |= r.u8()?.to_u64() << i * 8 } }
+        let from = place & 0xffffffff
+        let size = if place >> 32 == 0 { 0x10000 } else { place >> 32 }
+        if from + size > base.len() || out.len() + size > LONGEST_COMMIT { return .None }
+        out.push_bytes(base[from..from + size])
+    }
+    .Some(out)
+}
+
+priv fn name(commit: [u8]) -> str {
+    let named = std.bytes.of_str("commit ${commit.len()}")
+    named.push(0)
+    named.push_bytes(commit)
+    std.enc.hex_str(std.crypto.sha1(named))
+}
+
+priv fn committed(commit: [u8]) -> Option<i64> {
+    let start = std.bytes.find(commit, 0, commit.len(), "\ncommitter ")
+    let end = std.bytes.find_byte(commit, std.num.min(start + 1, commit.len()), commit.len(), '\n')
+    let words = std.text.from_utf8_lossy(commit[start..end]).split(" ")
+    if words.len() < 3 { return .None }
+    let time = std.num.parse_i64(words[words.len() - 2]) ?? return .None
+    if time >= 0 && time < LATEST { .Some(time) } else { .None }
+}
+
+priv fn spread(times: Vec<i64>) -> content.Activity {
+    let (first, last): (i64, i64) = (LATEST, 0)
+    for time in times {
+        first = std.num.min(first, time)
+        last = std.num.max(last, time)
+    }
+    let counts: Vec<u64> = Vec.filled(BARS, 0)
+    let most: u64 = 1
+    for time in times {
+        let i = ((time - first) * BARS.to_i64() / (last - first + 1)).to_u64()
+        counts[i] += 1
+        most = std.num.max(most, counts[i])
+    }
+    content.Activity { bars: [((n * 100 + most - 1) / most).to_u8() for n in counts], span: .Some(content.Span { first, last }) }
+}

@@ -1,6 +1,7 @@
 namespace page.github
 
 priv const MOST_BUTTONS: u64 = 4
+priv const FEW_BUTTONS: u64 = 2
 priv const BESIDE_AVATAR: u64 = 400
 priv const MOST_LANGUAGES: u64 = 3
 priv const SHORT_BYTES: u64 = 480
@@ -201,6 +202,7 @@ priv fn Sheet.links(s: Sheet, speaks: bool) -> Vec<(str, str)> {
             if !url.ends_with("/commits") { found.push((label.replace("open ", ""), url.clone())) }
         }
         for part in repo.readme_sections { found.push((part.label.clone(), "$home#${part.value}")) }
+        if found.len() < FEW_BUTTONS && repo.commits is .Some(n) { found.push((github.counted(n, "commit"), "$home/commits")) }
         return found
     }
     let name = if s.has_name() { words.after_last("${words.without_end(s.story.title, "/")}", "/") } else { s.details.context.clone() }

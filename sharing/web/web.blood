@@ -6,6 +6,7 @@ priv const MILLISECOND: u64 = 1_000_000
 pub struct Get {
     pub url: str
     pub header: Option<(str, str)> = .None
+    pub body: str = ""
     pub ms: u64 = 3_000
     pub until: u64 = std.u64.MAX
     pub read: Read = .All(BODY_LIMIT)

@@ -1,4 +1,5 @@
-import { cases, go, image, meta } from '../cases.mjs'
+import { deflateSync } from 'node:zlib'
+import { cases, embedded, go, image, meta } from '../cases.mjs'
 
 const site = 'https://github.com/'
 const sidebar = 'github.com/o/r/_sidebar/'
@@ -16,6 +17,14 @@ const languages = {
     { name: 'C++', percentage: 19.6, color: '#f34b7d' }
   ]
 }
+const commits = times => Buffer.concat([
+  Buffer.from('00000008NAK\nPACK\0\0\0\x02\0\0\0\x02', 'latin1'),
+  ...times.flatMap(time => {
+    const text = `tree 1\nauthor A <a> 5 +0000\ncommitter A <a> ${time} +0000\n\nHello\n`
+    return [Buffer.from([0x90 | text.length & 15, text.length >> 4]), deflateSync(text)]
+  }),
+  Buffer.alloc(20)
+])
 
 cases('GitHub repositories', {
   'one lookup feeds every app, and the card survives broken portraits': {
@@ -36,6 +45,19 @@ cases('GitHub repositories', {
       [sidebar + 'languages']: 1, [graph]: 1, 'avatars.githubusercontent.com/u/1': 1,
       'avatars.githubusercontent.com/u/4': 0, 'example.org': 0, 'api.github.com': 0
     }
+  },
+  'a young repository shows every commit it has': {
+    web: {
+      [sidebar + 'about']: { ...about, stargazerCount: 0 },
+      [sidebar + 'contributors']: people,
+      [sidebar + 'languages']: languages,
+      [graph]: '<polyline points="0,1.0 3,1.0 6,29.0 ">',
+      'github.com/o/r': embedded({ refInfo: { name: 'main', currentOid: 'ab12' }, commitCount: '2' }),
+      'github.com/o/r.git/git-upload-pack': async (_, request) =>
+        request.method === 'POST' && /want ab12 filter\n/.test(await request.text()) ? commits([1766600000, 1766700000]) : 400
+    },
+    'card /gh/o/r': ['1 fork · 4 contributors', `[2 commits](${site}o/r/commits)`],
+    asks: { 'github.com/o/r.git/git-upload-pack': 1 }
   },
   'Blood counts as a language, although GitHub does not know it yet': {
     web: {

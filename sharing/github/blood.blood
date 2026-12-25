@@ -17,17 +17,22 @@ priv struct Rule { pattern: str, aside: Option<bool> = .None, language: str = ""
 
 priv struct Weights { blood: u64 = 0, others: Vec<u64> = [] }
 
-priv fn with_blood(repo: str, page: str, languages: Vec<content.Language>) -> Vec<content.Language>
-    needs { web.Upstream } fails { web.Refused }
-{
-    let is_named = (try page.find_fold_from("blood", 0)).is_ok()
-    if !is_named || languages.any({ language => language.name == NAME }) { return languages.clone() }
+priv fn lacks_blood(page: str, languages: Vec<content.Language>) -> bool {
+    (try page.find_fold_from("blood", 0)).is_ok() && !languages.any({ language => language.name == NAME })
+}
+
+priv fn blood_files(repo: str) -> Vec<web.Get> {
     let tree = web.Get { url: "https://api.github.com/repos/$repo/git/trees/HEAD?recursive=1", read: .All(TREE_BYTES) }
     let marks = web.Get.prefix("https://raw.githubusercontent.com/$repo/HEAD/.gitattributes", 64 * 1024)
-    let replies = web.Upstream.send_all([tree, marks])
-    let rules = if replies[1] is .Ok(found) { rules(found.text()) } else { [] }
-    let files = if replies[0] is .Ok(found) { std.json.Cursor.new(found.body) } else { fail .Timeout }
-    counted(languages, weigh(files, rules, languages), rules)
+    [tree, marks]
+}
+
+priv fn with_blood(
+    replies: [Result<web.Reply, web.Refused>], languages: Vec<content.Language>,
+) -> Option<Vec<content.Language>> {
+    let rules = if replies[1] is .Ok(marks) { rules(marks.text()) } else { [] }
+    let files = if replies[0] is .Ok(tree) { std.json.Cursor.new(tree.body) } else { return .None }
+    .Some(counted(languages, weigh(files, rules, languages), rules))
 }
 
 priv fn rules(attributes: str) -> Vec<Rule> {

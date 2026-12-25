@@ -2,6 +2,7 @@ namespace github.repository
 
 priv const WEEKS_MS: u64 = 1_200
 priv const TALLEST: f64 = 29.0
+priv const ACTIVE_WEEKS: u64 = 4
 priv const GREY: u32 = 0xededed
 priv const SECTIONS: u64 = 3
 priv const SECTIONS_WIDTH: u64 = 45
@@ -29,7 +30,15 @@ pub fn fetch(repo: str) -> content.Preview needs { web.Upstream } fails { web.Re
     let title = "$owner/$name"
     let files = embedded(shown, "overviewFiles")
     let reported = languages(std.json.Cursor.new(answers.texts[2]))
-    let shares = try with_blood(title, shown.to_owned(), reported)
+    let weekly = heights(answers.texts[4])
+    let tip = json.text(embedded(shown, "refInfo"), ["currentOid"]) ?? ""
+    let is_quiet = tip != "" && !weekly.is_empty() && weekly.filter({ share => share > 0 }).len() < ACTIVE_WEEKS
+    let hides_blood = lacks_blood(shown, reported)
+    let asks = if hides_blood { blood_files(title) } else { [] }
+    if is_quiet { asks.push(history(title, tip)) }
+    let replies = web.Upstream.send_all(asks)
+    let past: Option<content.Activity> = if is_quiet { activity(replies.pop() ?? .Err(.Offline)) } else { .None }
+    let shares: Option<Vec<content.Language>> = if hides_blood { with_blood(replies, reported) } else { .Some(reported.clone()) }
     let is_archived = json.flag(about, ["repo", "isArchived"]) ?? false
     let details = content.GitHub {
         repo: title.clone()
@@ -42,21 +51,21 @@ pub fn fetch(repo: str) -> content.Preview needs { web.Upstream } fails { web.Re
             tags: json.count(about, ["sections", "releases", "tagCount"])
             contributors: json.count(people, ["contributorCount"])
             avatar_ids: portraits(people)
-            languages: if shares is .Ok(found) { found.clone() } else { reported.clone() }
+            languages: shares.clone() ?? reported.clone()
             commits: github.number(json.text(embedded(shown, "commitCount"), []) ?? "")
             branch: json.text(embedded(shown, "refInfo"), ["name"])
             issues: open(shown, "issues")
             pulls: open(shown, "pull-requests")
             license: license(files)
             readme_sections: sections(files, name)
-            weeks: heights(answers.texts[4])
+            activity: past.clone() ?? content.Activity { bars: weekly }
         })
     }
     let id = json.count(about, ["repo", "ownerId"]) ?? 0
     let author = github.Author { avatar: "https://avatars.githubusercontent.com/u/$id?s=192&v=4" }
     let found = github.preview(details, title, json.text(about, ["description"]) ?? "", author, .None)
     if artwork(shown) is .Some(picture) { found.story.media.push(picture) }
-    answers.told(found).partial(shares.is_err())
+    answers.told(found).partial(shares.is_none() || is_quiet && past.is_none())
 }
 
 priv fn portraits(people: std.json.Cursor) -> Vec<u64> {
@@ -144,5 +153,6 @@ priv fn sections(files: std.json.Cursor, repo: str) -> Vec<content.Stat> {
         room -= width
         shown.push(section.clone())
     }
+    if shown.is_empty() && !of_kind(files, "readme").is_empty() { shown.push(content.Stat { label: "README", value: "readme" }) }
     shown
 }

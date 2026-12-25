@@ -8,6 +8,8 @@ priv const FACE_STEP: f64 = 58.0
 priv const GRAPH: f64 = 268.0
 priv const BARS: f64 = 164.0
 priv const BAR_GAP: f64 = 6.0
+priv const SHARES: f64 = 20.0
+priv const NO_BARS: [u8; 52] = [0; 52]
 
 pub struct Cover {
     priv owner: str
@@ -35,6 +37,7 @@ priv fn stat(metric: content.Metric, n: u64) -> Stat {
         .Forks => .Fork,
         .Watchers => .Person,
         .Tags => .Tag,
+        .Commits => .Commit,
         _ => .People,
     }
     let value = if n < 10_000 { words.exact(n) } else { words.compact(n) }
@@ -52,15 +55,25 @@ priv fn Canvas.covered(mut c: Canvas, cover: Cover, repo: content.Repository, ph
     c.block(PAD, 280.0, cover.text)
 }
 
+priv fn period(activity: content.Activity) -> str {
+    if activity.bars.is_empty() { return "No commit graph from GitHub" }
+    let .Some(days) = activity.span else { return "Commits over the past year" }
+    let (first, last) = (words.date(days.first), words.date(days.last))
+    let year = " ${words.after_last(last, " ")}"
+    if first == last { "Commits on $last" } else { "Commits from ${first.strip_suffix(year) ?? first} to $last" }
+}
+
 priv fn Canvas.graph(mut c: Canvas, top: f64, repo: content.Repository) {
-    let _ = c.text(PAD, top + 24.0, sans(36.0, LIGHT), "Commits over the past year")
-    if repo.commits is .Some(n) {
+    let _ = c.text(PAD, top + 24.0, sans(36.0, LIGHT), period(repo.activity))
+    let is_counted = repo.highlights().any { shown => shown.0 == content.Metric.Commits }
+    if repo.commits is .Some(n) && !is_counted {
         let _ = c.text_before(c.right, top + 24.0, sans(36.0, GREY), "${words.compact(n)} in total")
     }
-    let step = (c.right - PAD + BAR_GAP) / repo.weeks.len().to_f64()
+    let bars: [u8] = if repo.activity.bars.is_empty() { NO_BARS } else { repo.activity.bars }
+    let step = (c.right - PAD + BAR_GAP) / bars.len().to_f64()
     let floor = top + GRAPH - 36.0
-    for i in 0..repo.weeks.len() {
-        let share = repo.weeks[i].to_f64() / 100.0
+    for i in 0..bars.len() {
+        let share = bars[i].to_f64() / 100.0
         let height = (share * BARS).max(8.0)
         let ink = if share > 0.0 { c.accent } else { RULE }
         c.round(PAD + i.to_f64() * step, floor - height, step - BAR_GAP, height, 4.0, ink)
@@ -72,10 +85,11 @@ priv fn Canvas.shares(mut c: Canvas, languages: Vec<content.Language>, top: f64)
     for language in languages { total += language.tenths.to_u64() }
     let scale = (c.right - PAD) / std.num.max(total, 1).to_f64()
     let x = PAD
+    if languages.is_empty() { c.rect(PAD, top, c.right - PAD, SHARES, RULE) }
     for language in languages {
         let end = x + language.tenths.to_f64() * scale
         let gap = if end < c.right { ((end - x) / 5.0).min(4.0) } else { 0.0 }
-        c.rect(x, top, end - x - gap, 20.0, language.color)
+        c.rect(x, top, end - x - gap, SHARES, language.color)
         x = end
     }
     c.path("M0 0H10A10 10 0 0 0 10 20H0Z", PAD, top, 1.0, PAPER)
@@ -103,10 +117,9 @@ priv fn Canvas.languages(mut c: Canvas, left: f64, y: f64, languages: Vec<conten
 
 priv fn draw_repository(layout: Layout, cover: Option<Cover>, repo: content.Repository, avatars: Avatars) -> Canvas {
     let top = if cover is .Some(h) { if h.text.lines.is_empty() { 262.0 } else { 278.0 + h.text.height() } } else { 0.0 }
-    let is_active = cover.is_none() && repo.weeks.filter({ share => share > 0 }).len() >= 4
-    let below = top + STATS + (if is_active { GRAPH } else { 0.0 })
-    let shares = if repo.languages.is_empty() { 0.0 } else { 20.0 }
-    let c = Canvas.new(layout, below + shares + layout.footer(), bright(repo.color() ?? MINT))
+    let has_graph = cover.is_none()
+    let below = top + STATS + (if has_graph { GRAPH } else { 0.0 })
+    let c = Canvas.new(layout, below + SHARES + layout.footer(), bright(repo.color() ?? MINT))
     if cover is .Some(h) { c.covered(h, repo, avatars.owner) }
     let people = std.num.min(avatars.contributors.len(), FACES)
     c.columns(top, c.right - PAD - (if people > 0 { 200.0 } else { 0.0 }), [stat(m.0, m.1) for m in repo.highlights()])
@@ -114,9 +127,9 @@ priv fn draw_repository(layout: Layout, cover: Option<Cover>, repo: content.Repo
         let x = c.right - FACE.to_f64() - i.to_f64() * FACE_STEP
         c.portrait(x, top + 58.0, avatars.contributors[people - 1 - i], FACE, 42.0, PAPER)
     }
-    if is_active { c.graph(top + STATS, repo) }
+    if has_graph { c.graph(top + STATS, repo) }
     let left = c.signed()
-    if shares > 0.0 { c.shares(repo.languages, below) }
+    c.shares(repo.languages, below)
     c.languages(left, c.base(), repo.languages)
     c
 }

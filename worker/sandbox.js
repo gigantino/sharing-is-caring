@@ -40,7 +40,8 @@ class Sandbox {
         const url = this.address(key, keyLength)
         return this.open(this.cache(name, nameLength).then(cache => cache.match(url)))
       },
-      js_fetch: (url, urlLength, headers, headersLength, ms, detour) => this.open(fetch(this.text(url, urlLength), {
+      js_fetch: (url, urlLength, headers, headersLength, body, bodyLength, ms, detour) => this.open(fetch(this.text(url, urlLength), {
+        ...bodyLength && { method: 'POST', body: this.text(body, bodyLength) },
         headers: fields(this.text(headers, headersLength)), redirect: 'manual', signal: AbortSignal.timeout(ms), cf: detour ? CACHE_LAYER : undefined
       })),
       js_post: (id, length, ms) => this.open(this.job.post(this.text(id, length), AbortSignal.timeout(ms))),

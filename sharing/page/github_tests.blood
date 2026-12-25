@@ -63,6 +63,15 @@ test "a repository names its owner, describes itself and offers four buttons" {
     assert !shown.contains("Usage")
 }
 
+test "a repository with little to open links to its commits" {
+    let repo = content.Repository { stars: .Some(3), commits: .Some(9) }
+    repo.readme_sections.push(content.Stat { label: "README", value: "readme" })
+    let details = content.GitHub { repo: "a/b", context: "", repository: .Some(repo) }
+    let shown = seen("/gh/a/b", content.Story { title: "a/b" }, details)?
+    let base = "https://github.com/a/b"
+    assert shown.contains(page.buttons([("README", "$base#readme"), ("9 commits", "$base/commits")]))
+}
+
 test "a folder button carries the name of the folder" {
     let details = content.GitHub { repo: "a/b", context: "main", code: .Some(.Directory { names: "x.md" }) }
     let shown = seen("/gh/a/b/tree/main/c/docs", content.Story { title: "c/docs/" }, details)?

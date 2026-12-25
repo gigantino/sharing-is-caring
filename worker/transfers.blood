@@ -21,7 +21,7 @@ priv fn start(get: web.Get, retries: u64) -> Call needs { Js } {
         call.done = .Some(.Err(.Timeout))
         return call
     }
-    call.id = Js.fetch(get.url, lines(get.headers()), ms.to_u32(), if retries > 0 { 1 } else { 0 })
+    call.id = Js.fetch(get.url, lines(get.headers()), get.body, ms.to_u32(), if retries > 0 { 1 } else { 0 })
     call
 }
 

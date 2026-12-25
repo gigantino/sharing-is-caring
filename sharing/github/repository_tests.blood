@@ -17,6 +17,8 @@ test "useful chapters come first and fit one line" {
         ("A chapter that no line has room for at all, sorry", 2), ("Press / 新聞 ✨", 2), ("Short", 2),
     ]
     assert chapters(long) == "Short"
+    let plain: Vec<(str, u64)> = [("🔪 First steps", 2)]
+    assert chapters(plain) == "README"
 }
 
 test "licenses, languages and artwork are read as GitHub writes them" {

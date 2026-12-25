@@ -84,6 +84,29 @@ test "only the logo sits below the alt badge" {
     }
 }
 
+test "a young repository gets a card as large as an old one" {
+    let old = repository([("Rust", 1000)])
+    old.activity.bars = Vec.filled(52, 50)
+    let young = content.Repository { commits: .Some(1) }
+    young.activity = content.Activity { bars: Vec.filled(52, 0), span: .Some(content.Span { first: 0, last: 0 }) }
+    let unknown = repository([("Rust", 1000)])
+    for repo in [old, young, unknown] { assert draw_repository(.Gallery, .None, repo, Avatars {}).height == 612.0 }
+}
+
+test "a graph names the days it shows" {
+    let day: i64 = 86_400
+    let bars: Vec<u8> = [1]
+    assert period(content.Activity {}) == "No commit graph from GitHub"
+    assert period(content.Activity { bars: bars.clone() }) == "Commits over the past year"
+    for (last, shown) in [
+        (day - 1, "Commits on 1 Jan 1970"),
+        (40 * day, "Commits from 1 Jan to 10 Feb 1970"),
+        (366 * day, "Commits from 1 Jan 1970 to 2 Jan 1971"),
+    ] {
+        assert period(content.Activity { bars: bars.clone(), span: .Some(content.Span { first: 0, last }) }) == shown
+    }
+}
+
 test "the strip keeps every language share" {
     let shares: [i64; 5] = [500, 250, 100, 90, 60]
     let languages: Vec<(str, u16)> = [("Rust", 500), ("C", 250), ("Go", 100), ("R", 90), ("D", 60)]
@@ -92,7 +115,7 @@ test "the strip keeps every language share" {
     let total: i64 = 0
     for x in 0..c.paper.width {
         for i in 0..5u64 {
-            if pixel(c, x, 210) != packed(0xdea584 + i.to_u32()) { continue }
+            if pixel(c, x, (STATS + GRAPH).to_u64() + 10) != packed(0xdea584 + i.to_u32()) { continue }
             widths[i] += 1
             total += 1
         }
