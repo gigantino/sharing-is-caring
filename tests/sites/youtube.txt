@@ -1,0 +1,69 @@
+# a click opens the video at its moment, on phones without a second redirect
+click /jNQXAC9IVRw -> https://www.youtube.com/watch?v=jNQXAC9IVRw
+click /youtu.be/jNQXAC9IVRw?t=1m5s&si=discard -> https://www.youtube.com/watch?v=jNQXAC9IVRw&t=65s
+phone /sv/jNQXAC9IVRw?t=5 -> https://m.youtube.com/watch?v=jNQXAC9IVRw&t=5s
+
+# every app gets the player, and Discord the counts in its title
+web www.youtube.com/oembed
+    {
+      "title": "The video", "author_name": "Creator", "width": 200, "height": 150,
+      "thumbnail_url": "https://i.ytimg.com/thumbnail.jpg"
+    }
+web www.youtube.com/watch
+    ytInitialPlayerResponse = {"videoDetails":{"videoId":"jNQXAC9IVRw","viewCount":"321","shortDescription":"Watch https://example.org/next"},"microformat":{"playerMicroformatRenderer":{"likeCount":"14"}}};</script>
+discord /jNQXAC9IVRw?t=5
+    og:title The video · 321 views · 14 likes
+    Creator\n\nWatch https://example.org/next
+    og:type video.other
+    twitter:card player
+    og:image https://i.ytimg.com/thumbnail.jpg
+    og:video:url https://www.youtube.com/embed/jNQXAC9IVRw?start=5
+    og:video:secure_url https://www.youtube.com/embed/jNQXAC9IVRw?start=5
+    twitter:player https://www.youtube.com/embed/jNQXAC9IVRw?start=5
+    twitter:player:height 150
+    !accent
+    !og:video:type
+slack /youtu.be/jNQXAC9IVRw?t=1m5s
+    twitter:player https://www.youtube.com/embed/jNQXAC9IVRw?start=65
+    og:title The video\n
+    321 views · 14 likes
+discord /youtube.com/shorts/jNQXAC9IVRw
+    og:video:url https://www.youtube.com/embed/jNQXAC9IVRw\n
+discord /jNQXAC9IVRw?t=65&list=PLabc&index=3&lc=Ugj.123
+    og:video:url https://www.youtube.com/embed/jNQXAC9IVRw?start=65&listType=playlist&list=PLabc&index=3
+    og:url https://www.youtube.com/watch?v=jNQXAC9IVRw&t=65s&list=PLabc&index=3&lc=Ugj.123
+
+# the counts come from the start of a watch page that never ends
+web www.youtube.com/oembed
+    {
+      "title": "The video", "author_name": "Creator", "width": 200, "height": 150,
+      "thumbnail_url": "https://i.ytimg.com/thumbnail.jpg"
+    }
+web www.youtube.com/watch endless
+    {{900000*x}}<script>var ytInitialPlayerResponse = {"videoDetails":{"videoId":"jNQXAC9IVRw","viewCount":"321","shortDescription":"Watch https://example.org/next"},"microformat":{"playerMicroformatRenderer":{"likeCount":"14"}}};</script>
+discord /jNQXAC9IVRw
+    og:title The video · 321 views · 14 likes
+
+# the page still has the details when YouTube takes us for a bot
+web www.youtube.com/oembed
+    {
+      "title": "The video", "author_name": "Creator", "width": 200, "height": 150,
+      "thumbnail_url": "https://i.ytimg.com/thumbnail.jpg"
+    }
+web www.youtube.com/watch
+    ytInitialPlayerResponse = {"playabilityStatus":{"status":"LOGIN_REQUIRED"}};</script><script>var ytInitialData = {"loggingDirectives":{"visibility":{"types":["compositeVideoPrimaryInfoRenderer","secondaryResults"]}},"results":[{"originalViewCount":"4077705587","likeCountIfIndifferentNumber":"16153646","subscribeButton":{},"attributedDescription":{"content":"Out \"now\"","styleRuns":[]},"headerRuns":[]},{"compositeVideoPrimaryInfoRenderer":{}}],"secondaryResults":{"more":"{{600000*x}}"}};</script>
+telegram /jNQXAC9IVRw
+    Creator\n\nOut "now"\n\n4,077,705,587 views · 16,153,646 likes
+
+# the player works when YouTube withholds the counts
+web www.youtube.com/oembed
+    {
+      "title": "The video", "author_name": "Creator", "width": 200, "height": 150,
+      "thumbnail_url": "https://i.ytimg.com/thumbnail.jpg"
+    }
+web www.youtube.com/watch -> 429
+discord /jNQXAC9IVRw?t=5
+    og:title The video\n
+    og:video:url https://www.youtube.com/embed/jNQXAC9IVRw?start=5
+    !likes
+    !views

@@ -1,0 +1,15 @@
+Package {
+    name: "tests"
+    caps: [.Clock]
+    test_caps: [.Fs, .Stdio]
+    deps: [
+        Dep {
+            name: "sharing"
+            caps: [.Clock]
+        }
+        Dep { name: "content" }
+        Dep { name: "image", source: .Blood }
+        Dep { name: "links" }
+        Dep { name: "words" }
+    ]
+}

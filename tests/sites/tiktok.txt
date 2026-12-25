@@ -1,0 +1,37 @@
+# a video shares its caption, counts and cover across link forms
+web www.tiktok.com/@/video/6718335390845095173
+    <script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">{"__DEFAULT_SCOPE__":{"webapp.i18n-translation":{},"webapp.video-detail":{"statusCode":0,"itemInfo":{"itemStruct":{"id":"6718335390845095173","desc":"Guess the name","createTime":"1564234358","author":{"uniqueId":"scout2015","nickname":"Scout"},"video":{"width":576,"height":1024,"cover":"https://p16-common-sign.tiktokcdn-eu.com/cover.image?x-signature=a","playAddr":"https://v16.tiktok.com/video.mp4"},"statsV2":{"diggCount":"35500","commentCount":"5615","shareCount":"1","collectCount":"669","playCount":"161500"}}}}}}</script>
+click /https://www.tiktok.com/@scout2015/video/6718335390845095173?_d=secret -> https://www.tiktok.com/@scout2015/video/6718335390845095173
+discord /https://www.tiktok.com/@scout2015/video/6718335390845095173?_d=secret
+    accent #fe2c55
+    ## [Scout](https://www.tiktok.com/@scout2015/video/6718335390845095173)\n-# @scout2015 · TikTok · <t:1564234358:R>\nGuess the name
+    [https://p16-common-sign.tiktokcdn-eu.com/cover.image?x-signature=a] Video by @scout2015
+    -# 35.5K likes · 5.6K comments · 1 share · 669 bookmarks · 161.5K views
+    !secret
+    !.mp4
+slack /tt/6718335390845095173
+    og:site_name Scout (@scout2015) · TikTok
+    og:title Guess the name
+asks 1 www.tiktok.com
+
+# a photo post shows what fits and links to the rest
+web www.tiktok.com/@/video/75533
+    <script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">{"__DEFAULT_SCOPE__":{"webapp.i18n-translation":{},"webapp.video-detail":{"statusCode":0,"itemInfo":{"itemStruct":{"id":"75533","desc":"","author":{"uniqueId":"hullcity","nickname":"hullcity"},"imagePost":{"images":[{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/0.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/1.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/2.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/3.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/4.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/5.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/6.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/7.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/8.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/9.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/10.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/11.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/12.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/13.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/14.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/15.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/16.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/17.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/18.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/19.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/20.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/21.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/22.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/23.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/24.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/25.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/26.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/27.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/28.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/29.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/30.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/31.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/32.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/33.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824},{"imageURL":{"urlList":["https://p16-common-sign.tiktokcdn-eu.com/34.jpeg?{{240*s}}"]},"imageWidth":1290,"imageHeight":824}]}}}}}}</script>
+discord /tt/hullcity/photo/75533
+    [https://p16-common-sign.tiktokcdn-eu.com/0.jpeg
+    [https://p16-common-sign.tiktokcdn-eu.com/4.jpeg
+    [View all 35 items](https://www.tiktok.com/@hullcity/photo/75533)
+
+# a removed post sends the crawler to the original
+web www.tiktok.com/@/video/123
+    <script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">{"__DEFAULT_SCOPE__":{"webapp.i18n-translation":{},"webapp.video-detail":{"statusCode":10204,"itemInfo":{}}}}</script>
+discord /tt/scout2015/123 -> https://www.tiktok.com/@scout2015/video/123
+
+# an app link becomes a clean link to the post
+web vm.tiktok.com/Video -> 302 https://www.tiktok.com/@/video/6718335390845095173?_r=1&_d=secret&share_item_id=6718335390845095173
+web www.tiktok.com/t/Video -> 302 https://www.tiktok.com/@/video/6718335390845095173?_r=1
+web vt.tiktok.com/Photo -> 302 https://www.tiktok.com/@hullcity/photo/6718335390845095173?_r=1
+link https://vm.tiktok.com/Video/?_t=x -> /tt/6718335390845095173
+link /sv,es/www.tiktok.com/t/Video -> /sv,es/tt/6718335390845095173
+link vt.tiktok.com/Photo -> /tt/hullcity/photo/6718335390845095173
+click /vm.tiktok.com/Video -> https://www.tiktok.com/@/video/6718335390845095173

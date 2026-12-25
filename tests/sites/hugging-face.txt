@@ -1,0 +1,65 @@
+# one model lookup covers the page, its files, Slack and the card
+web huggingface.co/api/models/Qwen/Qwen3-8B
+    {
+      "private": false, "id": "Qwen/Qwen3-8B", "likes": 1567, "downloads": 5400000, "pipeline_tag": "text-generation",
+      "tags": ["license:apache-2.0", "base_model:Qwen/Qwen3-8B-Base"], "library_name": "transformers",
+      "safetensors": {"total": 8190735360, "parameters": {"BF16": 8190735360}}
+    }
+click /hf/Qwen/Qwen3-8B/resolve/main/model.safetensors?download=true -> https://huggingface.co/Qwen/Qwen3-8B/resolve/main/model.safetensors?download=true
+click /https://huggingface.co/Qwen/Qwen3-8B/resolve/main/model.safetensors?download=true -> https://huggingface.co/Qwen/Qwen3-8B/resolve/main/model.safetensors?download=true
+card /huggingface.co/Qwen/Qwen3-8B
+    ~Qwen3-8B … Qwen
+    Text generation · Transformers · Safetensors · BF16 · Apache 2.0
+    8.2B parameters · 5.4M downloads in 30 days · 1,567 likes
+discord /hf/Qwen/Qwen3-8B
+    [Model card](https://huggingface.co/Qwen/Qwen3-8B)
+    [Community](https://huggingface.co/Qwen/Qwen3-8B/discussions)
+    [Base model](https://huggingface.co/Qwen/Qwen3-8B-Base)
+discord /hf/Qwen/Qwen3-8B/resolve/main/model.safetensors?download=true
+    [Download file](https://huggingface.co/Qwen/Qwen3-8B/resolve/main/model.safetensors?download=true)
+slack /hf/Qwen/Qwen3-8B
+    ~twitter:image https://sharing.sh/card/ … /hf/Qwen/Qwen3-8B.png
+    5.4M downloads
+asks 1 huggingface.co
+
+# a link to a dataset row opens that row
+web huggingface.co/api/datasets/lab/test
+    {"private": false, "id": "lab/test", "description": "Questions on public documents."}
+click /hf/datasets/lab/test/viewer/default/train?row=9 -> https://huggingface.co/datasets/lab/test/viewer/default/train?row=9
+discord /hf/datasets/lab/test/viewer/default/train?row=9
+    Questions on public documents.
+    https://huggingface.co/datasets/lab/test/viewer/default/train?row=9
+
+# an abstract too long for Discord is whole in the page tags
+web huggingface.co/api/papers/2411.12345
+    {"id": "2411.12345", "title": "P", "summary": "{{120*日本語 \"A < B\" *x* </script> }}The end."}
+discord /hf/papers/2411.12345
+    ~og:description  … The end.\n
+    …
+    arxiv.org/pdf/2411.12345
+slack /hf/papers/2411.12345
+    The end.
+
+# text the card cannot draw stays text
+web huggingface.co/api/spaces/lab/test
+    {"private": false, "id": "lab/test", "cardData": {"title": "測試空間"}}
+discord /hf/spaces/lab/test
+    測試空間
+    !/card/
+
+# an old name leads to the new one, on Hugging Face only
+web huggingface.co/api/datasets/old -> 307 /api/datasets/owner/new?expand=siblings
+web huggingface.co/api/datasets/owner/new
+    {"private": false, "id": "owner/new"}
+web huggingface.co/api/datasets/evil -> 307 https://bad.example/api/datasets/owner/new
+card /hf/datasets/old
+    new · owner
+discord /hf/datasets/evil -> https://huggingface.co/datasets/evil
+asks 0 bad.example
+
+# what is private or missing sends the crawler to the original
+web huggingface.co/api/datasets/private
+    {"private": true, "id": "a/b"}
+web huggingface.co/api/datasets/absent -> 429
+discord /hf/datasets/private -> https://huggingface.co/datasets/private
+discord /hf/datasets/absent -> https://huggingface.co/datasets/absent

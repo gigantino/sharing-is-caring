@@ -50,6 +50,8 @@ test "every request gets a plain answer, and a crawler always the link" {
     assert shown("POST", "/link", "nope") == "400 Unsupported post URL."
     assert shown("POST", "/link", std.text.repeat("a", links.LIMIT + 1)) == "413 Invalid request body."
     assert shown("POST", "/receive", "url=https://a.test") == "303 /#share=https%3A%2F%2Fa.test"
+    let long = "https://a.test/${std.text.repeat("a", 4_000)}"
+    assert shown("POST", "/receive", "title=${std.text.repeat("x", 16_000)}&text=$long") == "303 /#share=https%3A%2F%2Fa.test%2F${long[15..]}"
     assert shown("GET", "/link") == "405 Use POST."
     assert shown("POST", "/x/20") == "405 Use GET or HEAD."
     assert shown("GET", "/example.org/p/abc") == "404 Unsupported post URL."

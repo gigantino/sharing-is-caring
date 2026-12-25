@@ -9,12 +9,12 @@ You need [Blood](https://github.com/anomalyco/blood) in the version that the [wo
 ```sh
 npm ci
 npm run build
-blood build pack.main -o build/pack
+blood test
 npm test
 npm run dev
 ```
 
-`npm test` runs the finished Worker against simulated sites, one [table of cases](../tests/sites) per site. `BUILD=/path/to/build npm test` tests another build. `npm run dev` starts it at [localhost:8787](http://127.0.0.1:8787). Cloudflare’s browsers and video tools are not available there, so X posts come from X's public pages and keep their posters.
+`blood test` checks the code in a few seconds. For every site it plays a [plain text file](../tests/sites) of made-up answers and what each app should then show, so a new case is a few lines of text. `npm test` runs the finished Worker and the web page in Chrome. `BUILD=/path/to/build npm test` tests another build. `npm run dev` starts it at [localhost:8787](http://127.0.0.1:8787). Cloudflare’s browsers and video tools are not available there, so X posts come from X's public pages and keep their posters.
 
 ## Deploy on your domain
 

@@ -1,0 +1,71 @@
+# a Reel without a display name keeps the handle and its video
+web www.instagram.com/p/DgtCEc7xXdk/embed/captioned/
+    {
+      "contextJSON": "{\"gql_data\":{\"shortcode_media\":{\"shortcode\":\"DgtCEc7xXdk\",\"owner\":{\"username\":\"la_vie_de\",\"profile_pic_url\":\"https://s.cdninstagram.com/avatar.jpg\"},\"display_url\":\"https://s.cdninstagram.com/poster.jpg\",\"video_url\":\"https://s.cdninstagram.com/reel.mp4\"}}}"
+    }
+click /r/DgtCEc7xXdk -> https://www.instagram.com/reel/DgtCEc7xXdk/
+discord /https://www.instagram.com/reel/DgtCEc7xXdk/?fqnt=discard
+    ## [@la_vie_de](https://www.instagram.com/reel/DgtCEc7xXdk/)\n-# Instagram\n[https://s.cdninstagram.com/avatar.jpg]
+    [https://s.cdninstagram.com/reel.mp4]
+
+# a gallery shows every item or the chosen one, through short addresses
+web www.instagram.com/p/abc/embed/captioned/
+    {
+      "contextJSON": "{\"gql_data\":{\"shortcode_media\":{\"shortcode\":\"abc\",\"owner\":{\"username\":\"test\",\"profile_pic_url\":\"https://other.example/avatar.jpg\"},\"edge_liked_by\":{\"count\":53},\"edge_media_to_comment\":{\"count\":1},\"edge_sidecar_to_children\":{\"edges\":[{\"node\":{\"display_url\":\"https://s.cdninstagram.com/a.jpg\"}},{\"node\":{\"display_url\":\"https://s.cdninstagram.com/b.jpg\"}}]}}}}"
+    }
+discord /p/abc
+    https://sharing.sh/media/instagram/abc/1.jpg
+    -# 53 likes · 1 comment
+    !other.example
+discord /p/abc?i=2
+    b.jpg
+    !a.jpg
+slack /p/abc?i=2
+    og:site_name @test · Instagram
+    og:title Photo by @test
+    og:image https://s.cdninstagram.com/b.jpg
+    !a.jpg
+image /media/instagram/abc/1.jpg -> https://s.cdninstagram.com/b.jpg
+image /media/instagram/abc/0.mp4 -> 404
+image /media/instagram/abc/10.jpg -> 404
+asks 1 www.instagram.com
+
+# a video that Telegram can play is sent as the file
+web www.instagram.com/p/abc/embed/captioned/
+    {
+      "contextJSON": "{\"gql_data\":{\"shortcode_media\":{\"shortcode\":\"abc\",\"owner\":{\"username\":\"test\"},\"display_url\":\"https://s.cdninstagram.com/poster.jpg\",\"video_url\":\"https://s.cdninstagram.com/reel.mp4\",\"edge_media_to_caption\":{\"edges\":[{\"node\":{\"text\":\"A caption\"}}]}}}}"
+    }
+web s.cdninstagram.com/reel.mp4 Range:bytes=0-0 -> 206 0-0/15728640
+    x
+telegram /r/abc -> https://s.cdninstagram.com/reel.mp4
+telegram /sv/r/abc
+    A caption
+slack /r/abc
+    A caption
+
+# a video too large for Telegram keeps its card
+web www.instagram.com/p/abc/embed/captioned/
+    {
+      "contextJSON": "{\"gql_data\":{\"shortcode_media\":{\"shortcode\":\"abc\",\"owner\":{\"username\":\"test\"},\"display_url\":\"https://s.cdninstagram.com/poster.jpg\",\"video_url\":\"https://s.cdninstagram.com/reel.mp4\",\"edge_media_to_caption\":{\"edges\":[{\"node\":{\"text\":\"A caption\"}}]}}}}"
+    }
+web s.cdninstagram.com/reel.mp4 Range:bytes=0-0 -> 206 0-0/15728641
+    x
+telegram /r/abc
+    og:description A caption
+telegram /sv/r/abc
+    A caption
+slack /r/abc
+    A caption
+
+# a video of unknown size keeps its card
+web www.instagram.com/p/abc/embed/captioned/
+    {
+      "contextJSON": "{\"gql_data\":{\"shortcode_media\":{\"shortcode\":\"abc\",\"owner\":{\"username\":\"test\"},\"display_url\":\"https://s.cdninstagram.com/poster.jpg\",\"video_url\":\"https://s.cdninstagram.com/reel.mp4\",\"edge_media_to_caption\":{\"edges\":[{\"node\":{\"text\":\"A caption\"}}]}}}}"
+    }
+web s.cdninstagram.com/reel.mp4 -> 403
+telegram /r/abc
+    og:description A caption
+telegram /sv/r/abc
+    A caption
+slack /r/abc
+    A caption

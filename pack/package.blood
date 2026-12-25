@@ -1,5 +1,0 @@
-Package {
-    name: "pack"
-    entry: "pack.main"
-    deps: [Dep { name: "content" }]
-}

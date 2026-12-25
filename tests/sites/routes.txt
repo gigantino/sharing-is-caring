@@ -1,0 +1,19 @@
+# an unsupported link is refused without asking anyone
+click,discord /example.org/a -> 404
+link,preview https://example.org/a -> 400
+link,preview {{4097*x}} -> 413
+click /link -> 405
+click /preview -> 405
+
+# only addresses we hand out draw a card
+image /card/v6/discord/discord/gh/o/r.png -> 404
+image /card/v6/x/20.png -> 404
+image /card/v6/gh/o/r/b/dev/a.js.png?L2-L1 -> 404
+image /card/v6/https://github.com/o/r.png -> 404
+image /card/v6/gh/o/r.png?unused -> 404
+image /card/v6/gh/o/r.png?r=invalid -> 404
+image /card/v6/gh/o/r/b/dev/a.js -> 404
+image /card/v6/gh/o/r/blob/dev/a.js.png -> 404
+image /card/v6/xx/gh/o/r.png -> 404
+image /card/v6/sv/hf/org/data.png -> 404
+image /card/v6/hf/org/data/tree/main.png -> 404

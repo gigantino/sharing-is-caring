@@ -1,0 +1,44 @@
+namespace play
+
+priv const FOLDER: str = "tests/fixtures/cards"
+priv const DRAWN: str = "build/cards"
+
+@derive(std.Json)
+priv struct Row { name: str, path: str, preview: content.Preview }
+
+priv fn faces() -> Vec<Page> needs { std.sys.Fs } fails { std.sys.IoError } {
+    [
+        Page {
+            address: "avatars.githubusercontent.com/u/${file.name}"
+            reply: web.Reply { status: 200, body: std.sys.Fs.read("tests/fixtures/avatars/${file.name}")? }
+        }
+        for file in std.sys.Fs.list("tests/fixtures/avatars")?
+    ]
+}
+
+test "every kind of card looks like its saved image" {
+    provide { std.sys.SystemFs } {
+        let changed: Vec<str> = []
+        let case = Case { pages: faces()? }
+        for line in std.sys.Fs.read_text("$FOLDER/cards.jsonl")?.lines() {
+            let row = std.json.decode<Row>(line)?
+            let body = provide { Desk.With(case), Fakes } {
+                let request = card_link.Request.parse(row.path) ?? fail std.NotFound {}
+                let entry = content.Entry { until_s: std.u64.MAX, found: .Some(row.preview.clone()) }
+                web.Cache.put("previews", "${request.link.post}", content.pack(entry).view_of(), 60)
+                visit("card", row.path).body
+            }
+            let saved = std.sys.Fs.read("$FOLDER/${row.name}.png")?
+            let (seen, wanted) = (image.decode(body, image.Caps {})?, image.decode(saved, image.Caps {})?)
+            if (seen.w, seen.h) == (wanted.w, wanted.h) && seen.pixels == wanted.pixels { continue }
+            std.sys.Fs.make_dir_all(DRAWN)?
+            std.sys.Fs.write("$DRAWN/${row.name}.png", body)?
+            changed.push(row.name.clone())
+        }
+        if !changed.is_empty() {
+            let names = std.text.join(changed, ", ")
+            provide { std.sys.SystemStdio } { std.sys.Stdio.eprintln("Changed: $names. Look at them in $DRAWN and copy the good ones to $FOLDER.") }
+        }
+        assert changed.is_empty()
+    }
+}

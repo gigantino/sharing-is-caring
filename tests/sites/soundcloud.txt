@@ -1,0 +1,153 @@
+# a track shows its facts, credits and the shared moment
+web soundcloud.com/oembed
+    {
+      "title": "Robo Kitty by Excision", "author_name": "Excision", "thumbnail_url": "https://i1.sndcdn.com/art.jpg",
+      "description": "From the new album.\n\nBuy it https://example.com/buy"
+    }
+web soundcloud.com/excision/robokitty
+    <script>window.__sc_hydration = [{"hydratable":"sound","data":{"sharing":"public","permalink_url":"https://soundcloud.com/excision/robokitty","full_duration":250432,"duration":30000,"genre":"Dubstep","label_name":"Test Recordings","display_date":"2018-03-15T00:00:00Z","release_date":"2015-02-03T00:00:00Z","playback_count":1405540,"likes_count":32875,"comment_count":404,"reposts_count":3756,"user":{"username":"Excision","permalink_url":"https://soundcloud.com/excision","followers_count":618525},"publisher_metadata":{"album_title":"Codename X","explicit":true,"writer_composer":"J. Abel"}}}];</script>
+click /sc/excision/robokitty?t=83 -> https://soundcloud.com/excision/robokitty#t=1:23
+discord /sc/excision/robokitty?t=83
+    accent #ff5500
+    [Robo Kitty](https://soundcloud.com/excision/robokitty#t=1:23)
+    Track · 4:10 · From 1:23
+    Codename X
+    Dubstep
+    Explicit
+    Test Recordings
+    Released 3 Feb 2015
+    J. Abel
+    1.4M plays
+    32.9K likes
+    404 comments
+    3.8K reposts
+    [Excision](https://soundcloud.com/excision)
+    618.5K followers
+    From the new album.
+    [https://i1.sndcdn.com/art.jpg]
+    1,405,540 plays
+    !example.com
+    !Buy it
+    !2018
+    !0:30
+preview /sc/excision/robokitty?t=83
+    discord_message **Excision** · 4:10 · Timestamp 1:23 · From Codename X · Dubstep · Explicit\n-# Released 3 Feb 2015 · Test Recordings · Written by J. Abel\n1.4M plays · 32.9K likes · 404 comments · 3.8K reposts\nhttps://soundcloud.com/excision/robokitty#t=1:23
+slack /sc/excision/robokitty
+    og:title Robo Kitty
+    Codename X
+    1.4M plays
+    !From 1:23
+asks 1 soundcloud.com/oembed
+asks 1 soundcloud.com/excision/robokitty
+
+# an app link still gets a card when only oEmbed answers
+web on.soundcloud.com/Track -> 302 https://soundcloud.com/excision/robokitty?si=x
+web soundcloud.com/oembed
+    {
+      "title": "RoboKitty by Excision", "author_name": "Excision", "thumbnail_url": "https://i1.sndcdn.com/art.jpg",
+      "description": "<p>New&nbsp;<b>release</b></p><script>hidden</script>"
+    }
+link on.soundcloud.com/Track?utm_source=x&t=83 -> /sc/excision/robokitty?t=83
+discord /on.soundcloud.com/Track
+    [RoboKitty](
+    Excision
+    New release
+    [https://i1.sndcdn.com/art.jpg]
+    !hidden
+    !si=x
+slack /sc/excision/robokitty
+    og:title RoboKitty
+    Excision · SoundCloud
+    og:image https://i1.sndcdn.com/art.jpg
+
+# the message for Discord cannot mention people, add markup or play something else
+web soundcloud.com/oembed
+    {"title": "Song", "author_name": "DJ **@everyone** <@1234> discord.gg/example"}
+web soundcloud.com/dj/song
+    <script>window.__sc_hydration = [{"hydratable":"sound","data":{"sharing":"public","permalink_url":"https://soundcloud.com/dj/song","genre":"@here","label_name":"Label [test]","likes_count":1}}];</script>
+message /sc/dj/song
+    1 like\nhttps://soundcloud.com/dj/song\n(end)
+    !@
+    !<
+    !discord.gg
+    !Label [test]
+
+# the message drops credits that are links but keeps names with slashes
+web soundcloud.com/oembed
+    {"title": "Song", "author_name": "AC/DC."}
+web soundcloud.com/dj/song
+    <script>window.__sc_hydration = [{"hydratable":"sound","data":{"sharing":"public","permalink_url":"https://soundcloud.com/dj/song","genre":"House","label_name":"www.example.org","display_date":"2021-08-03T00:00:00Z","publisher_metadata":{"album_title":"example.org/release","writer_composer":"discord.gg/invite"}}}];</script>
+preview /sc/dj/song
+    discord_message **AC/DC.** · House\n-# Posted 3 Aug 2021\nhttps://soundcloud.com/dj/song
+
+# a set lists its public tracks under their own numbers and borrows a cover
+web soundcloud.com/oembed
+    {
+      "title": "Night radio by DJ", "author_name": "DJ",
+      "thumbnail_url": "https://soundcloud.com/images/fb_placeholder.png"
+    }
+web soundcloud.com/dj/sets/night-radio
+    <script>window.__sc_hydration = [{"hydratable":"playlist","data":{"sharing":"public","permalink_url":"https://soundcloud.com/dj/sets/night-radio","genre":"House","track_count":17,"likes_count":1,"reposts_count":0,"display_date":"2021-08-03T00:00:00Z","duration":3247119,"is_album":true,"tracks":[{"title":"Private","permalink_url":"https://soundcloud.com/other/hidden","sharing":"private","full_duration":215253,"duration":30000,"artwork_url":"https://i1.sndcdn.com/hidden.jpg"},{"title":"Night Sky","permalink_url":"https://soundcloud.com/sam/night-sky","sharing":"public","full_duration":215253,"duration":30000,"artwork_url":"https://i1.sndcdn.com/artworks-123-large.jpg","user":{"username":"Sam"}},{"id":789},{"title":"Leak","permalink_url":"https://soundcloud.com/sam/private?secret_token=SHHH","sharing":"public","full_duration":215253,"duration":30000},{"title":"Sunset [VIP]","permalink_url":"https://soundcloud.com/dj/sunset","sharing":"public","full_duration":215253,"duration":30000},{"title":"Wrong","permalink_url":"https://soundcloud.com/dj/sets/mix","sharing":"public","full_duration":215253,"duration":30000}]}}];</script>
+discord /sc/dj/sets/night-radio
+    DJ
+    Album · 17 tracks · 54:07
+    ~02  … Night Sky … https://soundcloud.com/sam/night-sky … Sam … 3:35
+    Sunset \\[VIP\\]
+    All 17 tracks
+    1 like · 0 reposts
+    Posted 3 Aug 2021
+    [https://i1.sndcdn.com/artworks-123-t500x500.jpg]
+    !Private
+    !hidden
+    !SHHH
+    !Leak
+    !Wrong
+    !plays
+preview /sc/dj/sets/night-radio
+    Night Sky
+    !discord_message
+slack /sc/dj/sets/night-radio
+    Night Sky
+
+# a long set loses whole rows before its cover, counts or translation
+web soundcloud.com/oembed
+    {
+      "title": "The Set by Dee", "author_name": "Dee", "description": "My latest set",
+      "thumbnail_url": "https://i1.sndcdn.com/art.jpg"
+    }
+web soundcloud.com/dee/sets/list
+    <script>window.__sc_hydration = [{"hydratable":"playlist","data":{"sharing":"public","permalink_url":"https://soundcloud.com/dee/sets/list","track_count":5,"likes_count":100,"tracks":[{"title":"Song 1{{35* <}}","permalink_url":"https://soundcloud.com/{{232*a}}/{{232*b}}0","sharing":"public","full_duration":215253,"duration":30000},{"title":"Song 2{{35* <}}","permalink_url":"https://soundcloud.com/{{232*a}}/{{232*b}}1","sharing":"public","full_duration":215253,"duration":30000},{"title":"Song 3{{35* <}}","permalink_url":"https://soundcloud.com/{{232*a}}/{{232*b}}2","sharing":"public","full_duration":215253,"duration":30000},{"title":"Song 4{{35* <}}","permalink_url":"https://soundcloud.com/{{232*a}}/{{232*b}}3","sharing":"public","full_duration":215253,"duration":30000},{"title":"Song 5{{35* <}}","permalink_url":"https://soundcloud.com/{{232*a}}/{{232*b}}4","sharing":"public","full_duration":215253,"duration":30000}]}}];</script>
+web translate.googleapis.com/translate_a/single
+    [[["Mitt senaste set"]]]
+discord /sv/sc/dee/sets/list
+    Mitt senaste set
+    Song 1
+    !Song 5
+    All 5 tracks
+    100 likes
+    [https://i1.sndcdn.com/art.jpg]
+
+# a long title in another script keeps its link and artwork
+web soundcloud.com/oembed
+    {"title": "Midnight set"}
+web soundcloud.com/aya/sets/midnight
+    <script>window.__sc_hydration = [{"hydratable":"playlist","data":{"sharing":"public","permalink_url":"https://soundcloud.com/aya/sets/midnight","created_at":"2026-09-12T01:19:32Z","display_date":"2026-09-24T23:39:22Z","tracks":[{"title":"{{43*夜空}}","permalink_url":"https://soundcloud.com/aya/night","sharing":"public","full_duration":215253,"duration":30000,"artwork_url":"https://i1.sndcdn.com/night.jpg"}]}}];</script>
+discord /sc/aya/sets/midnight
+    Posted 24 Sep 2026
+    ~夜空 … …
+    https://soundcloud.com/aya/night
+    [https://i1.sndcdn.com/night.jpg]
+
+# a translation of a track without a caption is its title, under the original
+web soundcloud.com/oembed
+    {"title": "Summer day by Forss", "author_name": "Forss", "description": "Promo https://example.com"}
+web translate.googleapis.com/translate_a/single ?q=Summer+day
+    [[["Sommardag"]]]
+discord /sv/sc/forss/summer-day
+    ~Summer day … Sommardag
+slack /sv/sc/forss/summer-day
+    Sommardag
+
+# a missing track sends the crawler to the original
+web on.soundcloud.com/missing -> 302 https://soundcloud.com/excision/robokitty-missing?si=x
+discord /on.soundcloud.com/missing -> https://soundcloud.com/excision/robokitty-missing

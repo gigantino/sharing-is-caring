@@ -1,0 +1,126 @@
+namespace play
+
+priv const LONG: str = "https://x.com/jack/status/20?s=19"
+priv const SHORT: str = "https://sharing.sh/x/jack/20"
+priv const JSON: str = "application/json"
+
+priv fn ask(path: str, sent: Option<str> = .None, accept: str = "", kind: str = "") -> web.Reply needs { Stage } {
+    let reply = visit("curl", "/api/$path", sent, accept, kind)
+    assert reply.header("Access-Control-Allow-Origin") == .Some("*")
+    reply
+}
+
+priv fn field(reply: web.Reply, path: [str]) -> str { json.text(std.json.Cursor.new(reply.body), path) ?? "" }
+
+priv fn as_text(sent: str, kind: str = "", accept: str = "") -> str needs { Stage } { ask("link", .Some("$sent"), accept, kind).text() }
+
+test "you get back the format you send" {
+    provide { Desk.With(Case {}), Fakes } {
+        assert as_text(LONG) == "$SHORT\n"
+        assert as_text(LONG, "application/x-www-form-urlencoded") == "$SHORT\n"
+        assert as_text("url=https%3A%2F%2Fx.com%2Fjack%2Fstatus%2F20%3Fs%3D19") == "$SHORT\n"
+        assert ask("link?url=$LONG", .None, "text/plain").text() == "$SHORT\n"
+        assert field(ask("link", .Some(LONG), JSON), ["url"]) == SHORT
+        let whole = ask("link", .Some("{\"url\": \"$LONG\", \"languages\": [\"sv\", \"es\"]}"), "", JSON)
+        assert field(whole, ["url"]) == "https://sharing.sh/sv,es/x/jack/20"
+        assert field(whole, ["original"]) == "https://x.com/jack/status/20"
+        assert field(whole, ["site"]) == "X"
+        assert Desk.times("") == 0
+    }
+}
+
+test "a link in the address may stay as it is" {
+    provide { Desk.With(Case {}), Fakes } {
+        for (query, path) in [
+            ("url=https://youtu.be/jNQXAC9IVRw?si=abc&t=5s", "/jNQXAC9IVRw?t=5"),
+            ("url=https%3A%2F%2Fgithub.com%2Fo%2Fr%2Fblob%2Fdev%2Fa.rs%23L2-L4", "/gh/o/r/b/dev/a.rs?L2-L4"),
+            ("languages=sv,es&url=$LONG", "/sv,es/x/jack/20"),
+            ("url=https%3A%2F%2Fx.com%2Fjack%2Fstatus%2F20&languages=sv", "/sv/x/jack/20"),
+            ("languages=sv&url=https://hf.co/o/r", "/hf/o/r"),
+            ("url=$SHORT", "/x/jack/20"),
+            ("url=/x/jack/20", "/x/jack/20"),
+        ] { assert field(ask("link?$query"), ["url"]) == "https://sharing.sh$path" }
+        let found = ask("link?url=$LONG")
+        assert found.max_age() > 0
+        assert field(found, ["preview"]) == "https://sharing.sh/api/preview?url=https%3A%2F%2Fsharing.sh%2Fx%2Fjack%2F20"
+    }
+}
+
+test "a list keeps its order and the links we do not know" {
+    provide { Desk.With(Case {}), Fakes } {
+        assert as_text("$LONG\r\nhttps://example.org/a\r\nhttps://redd.it/173399\n\n") == "$SHORT\nhttps://example.org/a\nhttps://sharing.sh/rd/173399\n"
+        let whole = ask("link", .Some("{\"urls\": [\"$LONG\", \"https://example.org/a\"]}"), "", JSON)
+        let list = json.items(std.json.Cursor.new(whole.body), ["links"], 9)
+        assert json.text(list[0], ["url"]) == .Some(SHORT)
+        assert json.text(list[1], ["error", "code"]) == .Some("unsupported_url")
+        assert ask("link", .Some(std.text.repeat("$LONG\n", 26))).status == 400
+    }
+}
+
+test "every mistake says what went wrong and what to try" {
+    let known = provide { std.sys.SystemFs } { std.sys.Fs.read_text("assets/openapi.json")? }
+    provide { Desk.With(Case {}), Fakes } {
+        for (path, sent, status, code) in [
+            ("link", "", 400u16, "missing_url"),
+            ("link?url=", "", 400, "missing_url"),
+            ("link", "{}", 400, "missing_url"),
+            ("link", "{oops", 400, "bad_json"),
+            ("link?url=https://example.org/a", "", 400, "unsupported_url"),
+            ("link?languages=xx&url=$LONG", "", 400, "languages"),
+            ("link", "{\"url\": \"https://x.com/${std.text.repeat("a", 4_096)}\"}", 413, "too_large"),
+            ("link", "{\"url\": \"${std.text.repeat("a", 65_536)}\"}", 413, "too_large"),
+            ("link?url=https://vm.tiktok.com/abc", "", 503, "unavailable"),
+            ("preview?url=https://example.org/a", "", 400, "unsupported_url"),
+            ("preview?url=https://bsky.app/profile/a.test/post/3n4dna47nzk2g", "", 404, "no_preview"),
+            ("preview", "{\"urls\": [\"$LONG\"]}", 400, "one_at_a_time"),
+            ("nothing", "", 404, "unknown_endpoint"),
+        ] {
+            let reply = ask(path, if sent == "" { .None } else { .Some("$sent") }, "", JSON)
+            assert reply.status == status
+            assert field(reply, ["error", "code"]) == code
+            assert field(reply, ["error", "message"]) != ""
+            assert reply.header("Cache-Control") == .Some("no-store")
+            assert known.contains("\"$code\"")
+        }
+        assert as_text("https://example.org/a").starts_with("We can't share that link yet.\nWe know X, ")
+    }
+}
+
+test "a preview is the post itself, as the API description says" {
+    let (case, spec) = provide { std.sys.SystemFs } {
+        (Case { pages: saved("github.json")? }, std.sys.Fs.read_text("assets/openapi.json")?)
+    }
+    let schemas = json.at(std.json.Cursor.new(spec), ["components", "schemas"]) ?? fail std.NotFound {}
+    provide { Desk.With(case), Fakes } {
+        let found = ask("preview?url=https://github.com/rust-lang/rust")
+        assert field(found, ["url"]) == "https://sharing.sh/gh/rust-lang/rust"
+        assert field(found, ["title"]) == "rust-lang/rust"
+        assert field(found, ["text"]).starts_with("Empowering everyone")
+        assert field(found, ["image"]).starts_with("https://sharing.sh/card/v6/gh/rust-lang/rust.png")
+        let all = std.json.Cursor.new(found.body)
+        assert (json.count(all, ["github", "stars"]) ?? 0) > 100_000
+        assert json.count(all, ["component", "type"]) == .Some(17)
+        let described = json.items(schemas, ["Preview", "allOf"], 9)
+        while all.next_field()? is .Some(one) {
+            let key = std.text.from_utf8_lossy(one.key_raw)
+            let is_there = described.any { part =>
+                let name = (json.text(part, ["$$ref"]) ?? "").replace("#/components/schemas/", "")
+                json.at(part, ["properties", "$key"]).is_some() || json.at(schemas, ["$name", "properties", "$key"]).is_some()
+            }
+            assert is_there
+        }
+        let text = ask("preview", .Some("https://github.com/rust-lang/rust")).text()
+        assert text.starts_with("rust-lang/rust\n\nEmpowering") && text.ends_with("\n\nhttps://sharing.sh/gh/rust-lang/rust\n")
+    }
+}
+
+test "the API explains itself, and browsers may ask from any site" {
+    provide { Desk.With(Case {}), Fakes } {
+        assert ask("").text().contains("curl https://sharing.sh/api/link -d")
+        let page = visit("click", "/api", .None, "text/html,*/*")
+        assert (page.status, page.header("Location") ?? "") == (307, "/developers")
+        let allowed = sharing.answer(sharing.Visit { method: "OPTIONS", origin: "$ORIGIN", path: "/api/link", agent: "" })
+        assert allowed.status == 204
+        assert allowed.headers.contains(("Access-Control-Allow-Headers", "Content-Type, Accept"))
+    }
+}

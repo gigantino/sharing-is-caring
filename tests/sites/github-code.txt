@@ -1,0 +1,62 @@
+# one source fetch feeds each selection, Slack and the whole file
+web raw.githubusercontent.com/o/r/dev/cli/a_b.blood escaped
+    \ufeffnamespace sample;\r\n\r\nfn hello() {\r\n    print("</script>");\r\n}\r\n
+link https://github.com/o/r/blob/dev/cli%2Fa_b.blood#L3-L5 -> /gh/o/r/b/dev/cli/a_b.blood?L3-L5
+click /gh/o/r/b/dev/cli/a_b.blood?L3-L5 -> https://github.com/o/r/blob/dev/cli/a_b.blood#L3-L5
+card /github.com/o/r/blob/dev/cli%2Fa_b.blood?L3-L5
+    Lines 3–5 of 5
+    fn hello() {\n    print("</script>");\n}
+    !namespace sample
+discord /gh/o/r/b/dev/cli/a_b.blood?L3-L5
+    [a_b.blood](https://github.com/o/r/blob/dev/cli/a_b.blood#L3-L5)
+    [Raw](https://raw.githubusercontent.com/o/r/dev/cli/a_b.blood)
+    [Blame](https://github.com/o/r/blame/dev/cli/a_b.blood#L3-L5)
+    [History](https://github.com/o/r/commits/dev/cli/a_b.blood)
+slack /gh/o/r/b/dev/cli/a_b.blood?L1
+    twitter:description namespace sample;
+    !hello
+card /sv/gh/o/r/b/dev/cli/a_b.blood
+    namespace sample;
+asks 1 raw.githubusercontent.com
+
+# images, binary files and lines beyond the limit say what they are
+web raw.githubusercontent.com/o/r/main/image.png image/png escaped
+    \0\0\0\0\0\0\0\0
+web raw.githubusercontent.com/o/r/main/bad.bin escaped
+    private\0bytes
+web raw.githubusercontent.com/o/r/main/big.c escaped
+    {{60000*line\n}}outside
+discord /gh/o/r/b/main/image.png
+    [https://raw.githubusercontent.com/o/r/main/image.png]
+discord /gh/o/r/b/main/bad.bin
+    Binary file
+    !private
+discord /gh/o/r/b/main/big.c?L60001
+    Open line 60001 on GitHub
+    !outside
+
+# text the card cannot draw stays text, other lines are drawn
+web raw.githubusercontent.com/o/r/dev/a.js escaped
+    const key = "你好世界";\nnext();
+discord /gh/o/r/b/dev/a.js
+    你好世界
+    !/card/
+image /card/v6/gh/o/r/b/dev/a.js.png -> 404
+card /gh/o/r/b/dev/a.js?L2
+    next();
+
+# a Gist shows the chosen file, unless it is secret or belongs to someone else
+web gist.github.com/ada/abcde.json
+    {"public": true, "owner": "ada", "files": ["main.rs", "file name.rs"]}
+web gist.githubusercontent.com/ada/abcde/raw/file%20name.rs escaped
+    one\ntwo\nthree
+web gist.github.com/ada/22222.json
+    {"public": false, "owner": "ada", "files": ["main.rs"]}
+web gist.github.com/someone/abcde.json
+    {"public": true, "owner": "ada", "files": ["main.rs"]}
+card /gist/ada/abcde?file-file-name-rs-L2
+    file name.rs · Line 2 of 3
+    \ntwo
+discord /gist/ada/22222 -> https://gist.github.com/ada/22222
+discord /gist/someone/abcde -> https://gist.github.com/someone/abcde
+asks 1 gist.githubusercontent.com

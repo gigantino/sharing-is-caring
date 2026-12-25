@@ -79,7 +79,7 @@ GitHub [does not know Blood yet](https://github.com/github-linguist/linguist/pul
 | [sharing/page](sharing/page), [cards](cards) | Write the page each chat app wants and draw the PNG cards |
 | [worker](worker), [server](server) | The two hosts: Cloudflare and your own machine |
 | [assets](assets), [extension](extension) | The link builder, its service worker and the right-click extension |
-| [tests](tests), [pack](pack), [scripts](scripts) | Checks on the finished site, saved previews for them, deploys and the sources of the pictures |
+| [tests](tests), [scripts](scripts) | What every site answers and what each app should show, checks on the finished site, deploys and the sources of the pictures |
 
 ## API
 

@@ -1,0 +1,152 @@
+# SoundCloud leads only to public tracks and playlists
+web on.soundcloud.com/0 -> 302 https://soundcloud.com/a/b/s-abc
+web on.soundcloud.com/1 -> 302 https://soundcloud.com/a/sets/b/s-abc
+web on.soundcloud.com/2 -> 302 https://soundcloud.com/a/b?secret_token=1
+web on.soundcloud.com/3 -> 302 https://on.soundcloud.com/other
+web on.soundcloud.com/4 -> 302 http://soundcloud.com/a/b
+web on.soundcloud.com/5 -> 302 https://evil.test/a/b
+web on.soundcloud.com/6 -> 302 https://x.com/jack/status/20
+web on.soundcloud.com/7 -> 302 https://user@soundcloud.com/a/b
+web on.soundcloud.com/8 -> 302 https://soundcloud.com:8080/a/b
+web on.soundcloud.com/9 -> 302 /a/b
+link on.soundcloud.com/0 -> 400
+click,discord /on.soundcloud.com/0 -> 404
+link on.soundcloud.com/1 -> 400
+click,discord /on.soundcloud.com/1 -> 404
+link on.soundcloud.com/2 -> 400
+click,discord /on.soundcloud.com/2 -> 404
+link on.soundcloud.com/3 -> 400
+click,discord /on.soundcloud.com/3 -> 404
+link on.soundcloud.com/4 -> 400
+click,discord /on.soundcloud.com/4 -> 404
+link on.soundcloud.com/5 -> 400
+click,discord /on.soundcloud.com/5 -> 404
+link on.soundcloud.com/6 -> 400
+click,discord /on.soundcloud.com/6 -> 404
+link on.soundcloud.com/7 -> 400
+click,discord /on.soundcloud.com/7 -> 404
+link on.soundcloud.com/8 -> 400
+click,discord /on.soundcloud.com/8 -> 404
+link on.soundcloud.com/9 -> 400
+click,discord /on.soundcloud.com/9 -> 404
+
+# Reddit leads only to Reddit posts
+web www.reddit.com/r/comics/s/0 -> 302 //evil.test/r/a/comments/1/
+web www.reddit.com/r/comics/s/1 -> 302 http://www.reddit.com/r/a/comments/1/
+web www.reddit.com/r/comics/s/2 -> 302 https://evil.test/r/a/comments/1/
+web www.reddit.com/r/comics/s/3 -> 302 https://www.reddit.com/login
+web www.reddit.com/r/comics/s/4 -> 302 https://www.reddit.com/r/a/s/other
+web www.reddit.com/r/comics/s/5 -> 302 https://x.com/jack/status/20
+web www.reddit.com/r/comics/s/6 -> 302 https://user@reddit.com/comments/1
+web www.reddit.com/r/comics/s/7 -> 302 https://reddit.com:8080/comments/1
+link www.reddit.com/r/comics/s/0 -> 400
+click,discord /www.reddit.com/r/comics/s/0 -> 404
+link www.reddit.com/r/comics/s/1 -> 400
+click,discord /www.reddit.com/r/comics/s/1 -> 404
+link www.reddit.com/r/comics/s/2 -> 400
+click,discord /www.reddit.com/r/comics/s/2 -> 404
+link www.reddit.com/r/comics/s/3 -> 400
+click,discord /www.reddit.com/r/comics/s/3 -> 404
+link www.reddit.com/r/comics/s/4 -> 400
+click,discord /www.reddit.com/r/comics/s/4 -> 404
+link www.reddit.com/r/comics/s/5 -> 400
+click,discord /www.reddit.com/r/comics/s/5 -> 404
+link www.reddit.com/r/comics/s/6 -> 400
+click,discord /www.reddit.com/r/comics/s/6 -> 404
+link www.reddit.com/r/comics/s/7 -> 400
+click,discord /www.reddit.com/r/comics/s/7 -> 404
+
+# TikTok leads only to TikTok posts
+web vm.tiktok.com/0 -> 302 https://www.tiktok.com/?_r=1
+web vm.tiktok.com/1 -> 302 https://www.tiktok.com/@scout2015
+web vm.tiktok.com/2 -> 302 https://vm.tiktok.com/other
+web vm.tiktok.com/3 -> 302 http://www.tiktok.com/@a/video/1
+web vm.tiktok.com/4 -> 302 https://evil.test/@a/video/1
+web vm.tiktok.com/5 -> 302 https://user@www.tiktok.com/@a/video/1
+web vm.tiktok.com/6 -> 302 https://www.tiktok.com:8080/@a/video/1
+web vm.tiktok.com/7 -> 302 https://x.com/jack/status/20
+link vm.tiktok.com/0 -> 400
+click,discord /vm.tiktok.com/0 -> 404
+link vm.tiktok.com/1 -> 400
+click,discord /vm.tiktok.com/1 -> 404
+link vm.tiktok.com/2 -> 400
+click,discord /vm.tiktok.com/2 -> 404
+link vm.tiktok.com/3 -> 400
+click,discord /vm.tiktok.com/3 -> 404
+link vm.tiktok.com/4 -> 400
+click,discord /vm.tiktok.com/4 -> 404
+link vm.tiktok.com/5 -> 400
+click,discord /vm.tiktok.com/5 -> 404
+link vm.tiktok.com/6 -> 400
+click,discord /vm.tiktok.com/6 -> 404
+link vm.tiktok.com/7 -> 400
+click,discord /vm.tiktok.com/7 -> 404
+
+# reddit being busy is not the same as a wrong link
+web www.reddit.com/r/comics/s/200
+web www.reddit.com/r/comics/s/302 -> 302
+web www.reddit.com/r/comics/s/404 -> 404
+web www.reddit.com/r/comics/s/403 -> 403
+web www.reddit.com/r/comics/s/408 -> 408
+web www.reddit.com/r/comics/s/429 -> 429
+web www.reddit.com/r/comics/s/500 -> 500
+link www.reddit.com/r/comics/s/200 -> 400
+click /www.reddit.com/r/comics/s/200 -> 404
+link www.reddit.com/r/comics/s/302 -> 400
+click /www.reddit.com/r/comics/s/302 -> 404
+link www.reddit.com/r/comics/s/404 -> 400
+click /www.reddit.com/r/comics/s/404 -> 404
+link www.reddit.com/r/comics/s/403 -> 503
+discord /www.reddit.com/r/comics/s/403 -> https://www.reddit.com/r/comics/s/403
+link www.reddit.com/r/comics/s/408 -> 503
+discord /www.reddit.com/r/comics/s/408 -> https://www.reddit.com/r/comics/s/408
+link www.reddit.com/r/comics/s/429 -> 503
+discord /www.reddit.com/r/comics/s/429 -> https://www.reddit.com/r/comics/s/429
+link www.reddit.com/r/comics/s/500 -> 503
+discord /www.reddit.com/r/comics/s/500 -> https://www.reddit.com/r/comics/s/500
+
+# soundcloud being busy is not the same as a wrong link
+web on.soundcloud.com/200
+web on.soundcloud.com/302 -> 302
+web on.soundcloud.com/404 -> 404
+web on.soundcloud.com/403 -> 403
+web on.soundcloud.com/408 -> 408
+web on.soundcloud.com/429 -> 429
+web on.soundcloud.com/500 -> 500
+link on.soundcloud.com/200 -> 400
+click /on.soundcloud.com/200 -> 404
+link on.soundcloud.com/302 -> 400
+click /on.soundcloud.com/302 -> 404
+link on.soundcloud.com/404 -> 400
+click /on.soundcloud.com/404 -> 404
+link on.soundcloud.com/403 -> 503
+discord /on.soundcloud.com/403 -> https://on.soundcloud.com/403
+link on.soundcloud.com/408 -> 503
+discord /on.soundcloud.com/408 -> https://on.soundcloud.com/408
+link on.soundcloud.com/429 -> 503
+discord /on.soundcloud.com/429 -> https://on.soundcloud.com/429
+link on.soundcloud.com/500 -> 503
+discord /on.soundcloud.com/500 -> https://on.soundcloud.com/500
+
+# tiktok being busy is not the same as a wrong link
+web vm.tiktok.com/200
+web vm.tiktok.com/302 -> 302
+web vm.tiktok.com/404 -> 404
+web vm.tiktok.com/403 -> 403
+web vm.tiktok.com/408 -> 408
+web vm.tiktok.com/429 -> 429
+web vm.tiktok.com/500 -> 500
+link vm.tiktok.com/200 -> 400
+click /vm.tiktok.com/200 -> 404
+link vm.tiktok.com/302 -> 400
+click /vm.tiktok.com/302 -> 404
+link vm.tiktok.com/404 -> 400
+click /vm.tiktok.com/404 -> 404
+link vm.tiktok.com/403 -> 503
+discord /vm.tiktok.com/403 -> https://vm.tiktok.com/403
+link vm.tiktok.com/408 -> 503
+discord /vm.tiktok.com/408 -> https://vm.tiktok.com/408
+link vm.tiktok.com/429 -> 503
+discord /vm.tiktok.com/429 -> https://vm.tiktok.com/429
+link vm.tiktok.com/500 -> 503
+discord /vm.tiktok.com/500 -> https://vm.tiktok.com/500

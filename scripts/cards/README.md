@@ -15,4 +15,4 @@ uv run scripts/card-assets.py
 
 The script stops if a downloaded logo no longer matches its saved hash. The marks identify languages and services and belong to their owners. Some use a light variant for contrast. Keep the language names in the script the same as in [language.blood](../../cards/language.blood).
 
-Afterwards, run `UPDATE=1 node --test tests/cards.test.mjs` and look at the images in `tests/fixtures/cards`.
+Afterwards, run `blood test tests`. It leaves every card that changed in `build/cards`. Look at them and copy the good ones to `tests/fixtures/cards`.

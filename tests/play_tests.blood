@@ -1,0 +1,216 @@
+namespace play
+
+priv struct Seen { status: u16, goes: str = "", text: str = "", body: Vec<u8> = [] }
+
+priv fn agent(reader: str) -> str {
+    match reader {
+        "click" => "Mozilla/5.0 (X11; Linux x86_64)",
+        "phone" => "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X)",
+        "slack" => "Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)",
+        "telegram" => "TelegramBot (like TwitterBot)",
+        "twitter" => "Twitterbot/1.0",
+        _ => "Discordbot/2.0",
+    }
+}
+
+priv fn visit(reader: str, path: str, sent: Option<str> = .None, accept: str = "", kind: str = "") -> web.Reply needs { Stage } {
+    let visit = sharing.Visit {
+        method: if sent.is_some() { "POST" } else { "GET" }
+        origin: "$ORIGIN"
+        path: "$path"
+        agent: agent(reader)
+        accept: "$accept"
+        kind: "$kind"
+        body: std.bytes.of_str(sent ?? "")
+    }
+    let found = sharing.redirect(visit) ?? sharing.answer(visit)
+    if found.stale is .Some(post) { sharing.refresh(post) }
+    web.Reply { status: found.status, headers: found.headers, body: found.body }
+}
+
+priv fn look(reader: str, input: str) -> Seen needs { Stage } fails { Wrong } {
+    let is_posted = reader is "link" | "preview" | "message"
+    let is_person = reader is "click" | "phone"
+    let asked = Desk.times("")
+    let path = if is_posted { if reader == "link" { "/link" } else { "/preview" } } else { input }
+    let found = visit(reader, path, if is_posted { .Some("$input") } else { .None })
+    let kept = found.header("Cache-Control") ?? ""
+    if is_person && !is_app_link(input) { expect(Desk.times("") == asked, "a click waited for another site")? }
+    if found.status == 307 && reader != "image" {
+        expect(kept == (if is_person { "private, max-age=86400" } else { "no-store" }), "a redirect is kept as $kept")?
+    }
+    if found.status == 503 { expect(kept == "no-store", "a failure is kept as $kept")? }
+    let seen = Seen { status: found.status, goes: "${found.header("Location") ?? ""}", text: found.text(), body: found.body.clone() }
+    if found.status != 200 || reader is "link" | "image" { return seen }
+    expect(kept == "no-store", "a preview is kept as $kept")?
+    seen.text = match reader {
+        "preview" => submitted(seen.text)?,
+        "message" => "${json.text(std.json.Cursor.new(seen.text), ["discord_message"]) ?? ""}\n(end)",
+        "card" => card(crawled(seen.text, reader)?, mut seen.body)?,
+        _ => crawled(seen.text, reader)?,
+    }
+    seen
+}
+
+priv fn is_app_link(input: str) -> bool {
+    ["on.soundcloud.com", "/s/", "vm.tiktok.com", "vt.tiktok.com", "tiktok.com/t/"].any({ part => input.contains(part) })
+}
+
+priv fn crawled(html: str, reader: str) -> str fails { Wrong } {
+    let shown: Vec<str> = []
+    let parts: Vec<str> = []
+    let at: u64 = 0
+    while markup.next_tag(html, mut at) is .Some(tag) {
+        if tag.is("meta") {
+            let name = tag.attr("property") ?? (tag.attr("name") ?? "")
+            shown.push("$name ${tag.attr("content") ?? ""}")
+        }
+        if tag.is("script") && tag.attr("id") == .Some("discord:component-embed") {
+            expect(reader is "discord" | "card", "only Discord reads components")?
+            expect(tag.text.len() <= 3_000, "Discord ignores a component of ${tag.text.len()} bytes")?
+            parts = lines(json.at(std.json.Cursor.new(tag.text), ["component"]) ?? std.json.Cursor.new("{}"))
+        }
+    }
+    expect(shown.contains("robots noindex"), "search engines may list the preview")?
+    shown.append_move(move parts)
+    std.text.join(shown, "\n")
+}
+
+priv fn lines(component: std.json.Cursor) -> Vec<str> {
+    let color = std.bytes.Bytes.new()
+    color.push_hex(json.count(component, ["accent_color"]) ?? 0, 6, .Lower)
+    let shown = ["accent #${std.text.from_utf8_lossy(color)}"]
+    for part in json.items(component, ["components"], 99) {
+        let inner = json.items(part, ["components"], 99)
+        match json.count(part, ["type"]) ?? 0 {
+            1 => shown.push(std.text.join([
+                "[${json.text(button, ["label"]) ?? ""}](${json.text(button, ["url"]) ?? ""})" for button in inner
+            ], " · ")),
+            9 => {
+                for text in inner { shown.push(json.text(text, ["content"]) ?? "") }
+                if json.at(part, ["accessory"]) is .Some(image) { shown.push(media(image)) }
+            }
+            10 => shown.push(json.text(part, ["content"]) ?? ""),
+            12 => for item in json.items(part, ["items"], 99) { shown.push(media(item)) },
+            other => shown.push("unknown part $other"),
+        }
+    }
+    shown
+}
+
+priv fn media(item: std.json.Cursor) -> str {
+    let alt = json.text(item, ["description"]) ?? ""
+    "[${json.text(item, ["media", "url"]) ?? ""}]${if alt == "" { "" } else { " $alt" }}"
+}
+
+priv fn submitted(text: str) -> str fails { Wrong } {
+    let shown: Vec<str> = []
+    let all = std.json.Cursor.new(text)
+    loop {
+        let field = (all.next_field() ?? fail wrong("the preview is not JSON")) ?? break
+        let key = std.text.from_utf8_lossy(field.key_raw)
+        if key == "component" {
+            shown.append_move(move lines(field.value))
+        } else if (try field.value.as_str()) is .Ok(value) {
+            shown.push("$key $value")
+        } else {
+            let inner = field.value
+            loop {
+                let one = (inner.next_field() ?? break) ?? break
+                shown.push("${std.text.from_utf8_lossy(one.key_raw)} ${one.value.as_str() ?? std.text.from_utf8_lossy(one.value.raw() ?? b"")}")
+            }
+        }
+    }
+    std.text.join(shown, "\n")
+}
+
+priv fn card(page: str, mut picture: Vec<u8>) -> str needs { Stage } fails { Wrong } {
+    let at = page.find("[$ORIGIN/card/") ?? fail wrong("no card in $page")
+    let (address, alt) = words.cut(page[at + 1..], "] ")
+    let found = visit("card", address[ORIGIN.len()..])
+    expect(found.status == 200 && found.header("Content-Type") == .Some("image/png"), "$address is not a picture")?
+    expect((found.header("Cache-Control") ?? "").starts_with("public, max-age="), "$address is not kept")?
+    let size = std.bytes.Reader.new(found.body[16..24])
+    let (width, height) = (size.u32_be() ?? 0, size.u32_be() ?? 0)
+    expect(width == 1280 && height <= 1280 && found.body.len() < 150 * 1024, "$address is $width by $height")?
+    picture = found.body.clone()
+    "$address\n$alt"
+}
+
+priv struct Wrong { why: str }
+
+priv fn wrong(why: str) -> Wrong { Wrong { why: "$why" } }
+
+priv fn expect(is_right: bool, why: str) fails { Wrong } { if !is_right { fail wrong(why) } }
+
+priv fn compare(seen: Seen, wanted: str) fails { Wrong } {
+    let status: Option<u64> = try std.num.parse_u64(wanted)
+    let found = if status.is_some() {
+        "${seen.status}"
+    } else if seen.goes != "" {
+        seen.goes.clone()
+    } else {
+        seen.text.clone()
+    }
+    expect(found == wanted, "went to $found (${seen.status} ${seen.goes})")?
+}
+
+priv fn after(text: str, part: str, from: u64) -> u64 fails { Wrong } {
+    (text.find_from(part, from) ?? fail wrong("lacks $part in\n$text")) + part.len()
+}
+
+priv fn contains(seen: Seen, wanted: Vec<str>) fails { Wrong } {
+    expect(seen.status == 200, "answered ${seen.status} ${seen.goes}")?
+    for line in wanted {
+        let part = plain(line)
+        if (try part.strip_prefix("!")) is .Ok(absent) {
+            expect(!seen.text.contains(absent), "shows $absent in\n${seen.text}")?
+        } else if (try part.strip_prefix("~")) is .Ok(row) {
+            let at: u64 = 0
+            for piece in row.split(" … ") { at = after(seen.text, piece, at)? }
+        } else {
+            let _ = after(seen.text, part, 0)?
+        }
+    }
+}
+
+priv fn step(block: Block, mut last: Vec<u8>) needs { Stage } fails { Wrong } {
+    let (kind, rest) = words.cut(block.head, " ")
+    if kind == "same" {
+        expect(look("card", rest)?.body == last, "drew another card")?
+        return
+    }
+    if kind == "asks" {
+        let (times, address) = words.cut(rest, " ")
+        let found = Desk.times(address)
+        expect("$found" == times, "asked $found times")?
+        return
+    }
+    let (input, wanted) = words.cut(rest, " -> ")
+    for reader in kind.split(",") {
+        let seen = look(reader, plain(input))?
+        last = seen.body.clone()
+        if wanted == "" { contains(seen, block.body)? } else { compare(seen, plain(wanted))? }
+    }
+}
+
+test "every site" {
+    let trouble: Vec<str> = []
+    provide { std.sys.SystemFs } {
+        for file in std.sys.Fs.list("tests/sites")? {
+            for case in cases(std.sys.Fs.read_text("tests/sites/${file.name}")?)? {
+                provide { Desk.With(case), Fakes } {
+                    let last: Vec<u8> = []
+                    for block in case.steps {
+                        try { step(block, mut last)? } catch {
+                            Wrong { why } => trouble.push("${file.name}: ${case.title}\n  ${block.head}\n  $why"),
+                        }
+                    }
+                    for address in Desk.unused() { trouble.push("${file.name}: ${case.title}\n  nobody asked $address") }
+                }
+            }
+        }
+    }
+    provide { std.sys.SystemStdio } { for one in trouble { std.sys.Stdio.eprintln("$one\n") } }
+    assert trouble.len() == 0
+}

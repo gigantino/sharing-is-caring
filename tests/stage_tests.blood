@@ -1,0 +1,98 @@
+namespace play
+
+pub const ORIGIN: str = "https://sharing.sh"
+
+pub bundle Stage = { Desk, web.Upstream, web.Cache, web.Film, x.Posts, std.sys.Clock }
+
+pub layer Fakes = { std.sys.Clock.Fixed, web.Upstream.Script, web.Cache.Shelf, web.Film.Told, x.Posts.Told }
+
+pub shareable service Desk {
+    fn case() -> Case;
+    fn hear(address: str) -> u64;
+    fn times(address: str) -> u64;
+    fn use(page: u64);
+    fn unused() -> Vec<str>;
+}
+
+pub layer Desk.With(case: Case): Desk {
+    let heard: std.sync.Mutex<Vec<str>> = std.sync.Mutex.new([])
+
+    let used: std.sync.Mutex<Vec<u64>> = std.sync.Mutex.new([])
+
+    fn case() -> Case { case.clone() }
+    fn use(page: u64) { used.with { mut all => all.push(page) } }
+    fn unused() -> Vec<str> {
+        let all = used.with { mut all => all.clone() }
+        [case.pages[i].address.clone() for i in 0..case.pages.len() if !case.pages[i].optional && !all.contains(i)]
+    }
+    fn hear(address: str) -> u64 {
+        heard.with { mut all =>
+            all.push("$address")
+            all.count({ one => one == address }) - 1
+        }
+    }
+    fn times(address: str) -> u64 { heard.with { mut all => all.count({ one => one.starts_with(address) }) } }
+}
+
+pub layer web.Cache.Shelf: web.Cache {
+    let kept: std.sync.Mutex<std.Map<str, web.Saved>> = std.sync.Mutex.new(std.Map.new())
+
+    fn get(name: str, key: str) -> Option<web.Saved> { kept.with { mut all => all.get_cloned("$name $key") } }
+    fn put(name: str, key: str, value: [u8], ttl_s: u64) {
+        kept.with { mut all => all.insert("$name $key", web.Saved { body: value.to_vec(), ttl_s }) }
+    }
+}
+
+pub layer web.Film.Told: web.Film needs { web.Upstream } {
+    fn is_ready() -> bool { true }
+    fn shoot(scene: web.Scene) -> Vec<u8> fails { web.Refused } {
+        let _ = web.send(web.Get { url: scene.video.clone() })?
+        std.bytes.of_str("${scene.width} wide at ${scene.from_s}s")
+    }
+}
+
+pub layer x.Posts.Told: x.Posts needs { Desk, web.Upstream, std.sys.Clock } {
+    fn find(id: str) -> Option<content.Preview> fails { web.Refused } {
+        let _ = Desk.hear("tweet")
+        let found = try x.read(id, Desk.case().tweet)
+        if found is .Err(why) && !why.is_gone() { fail .Status(502) }
+        let entry = content.unpack(content.pack(sharing.entry(move found)).view_of()) ?? fail .Invalid
+        .Some(entry.found ?? fail .Status(404))
+    }
+}
+
+pub layer web.Upstream.Script: web.Upstream needs { Desk } {
+    fn send_all(gets: [web.Get]) -> Vec<Result<web.Reply, web.Refused>> { [try send(get) for get in gets] }
+}
+
+priv fn send(get: web.Get) -> web.Reply needs { Desk } fails { web.Refused } {
+    let (address, query) = words.cut(get.url["https://".len()..], "?")
+    let sent = if get.header is .Some(pair) { "${pair.0}:${pair.1}" } else { "" }
+    let before = Desk.hear(address)
+    let pages = Desk.case().pages
+    let page = for i in 0..pages.len() {
+        if !(pages[i].once && before > 0) && answers(pages[i], address, query, sent, get.body) {
+            Desk.use(i)
+            break pages[i].clone()
+        }
+    } else {
+        Page { reply: web.Reply { status: 503 } }
+    }
+    let transfer = web.Transfer.new(get)
+    if transfer.begin(page.reply.status, page.reply.headers.clone()) && !transfer.push(page.reply.body)? && page.endless {
+        fail .Timeout
+    }
+    match move transfer.finish()? {
+        .Done(reply) => reply,
+        .Moved(next) => send(next)?,
+    }
+}
+
+priv fn answers(page: Page, address: str, query: str, header: str, body: str) -> bool {
+    let is_there = if (try page.address.strip_suffix("*")) is .Ok(start) { address.starts_with(start) } else { address == page.address }
+    is_there && (page.header == "" || page.header == header) && body.contains(page.sent)
+        && page.query.split("&").all({ pair =>
+            let key = words.cut(pair, "=").0
+            (links.query(query, key) ?? "") == (links.query(page.query, key) ?? "")
+        })
+}

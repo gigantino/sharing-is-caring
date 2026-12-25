@@ -1,0 +1,174 @@
+# an arXiv paper shows its abstract and the alphaXiv video about it
+web arxiv.org/abs/1706.03762
+    <head><meta name="citation_arxiv_id" content="1706.03762"><meta name="citation_title" content="A complete paper title"><meta name="citation_author" content="Lee, Ana"><meta name="citation_date" content="2026/01/29"><meta name="citation_abstract" content="{{49*Context and observations. }}Final sentence."></head>
+web www.alphaxiv.org/abs/1706.03762
+    <head><meta property="og:url" content="https://www.alphaxiv.org/abs/1706.03762"><meta property="og:image" content="https://api.alphaxiv.org/open-graph/v1/paper/1706.03762.png?v=2"></head><video src="https://explainers.assets.alphaxiv.org/{{64*a}}.mp4" aria-label="Video explainer"></video>
+click /arxiv/pdf/1706.03762v1?page=8 -> https://arxiv.org/pdf/1706.03762v1#page=8
+click /alpha/overview/1706.03762 -> https://www.alphaxiv.org/overview/1706.03762
+discord /alpha/1706.03762
+    A complete paper title
+    ~Ana Lee … 29 Jan 2026
+    {{49*Context and observations. }}Final sentence.
+    [https://explainers.assets.alphaxiv.org/{{64*a}}.mp4]
+    og:video https://explainers.assets.alphaxiv.org/{{64*a}}.mp4
+    og:image https://api.alphaxiv.org/open-graph/v1/paper/
+    ~[PDF] … [arXiv]
+preview /alpha/overview/1706.03762
+    abstract{{49* Context and observations.}} Final sentence.
+    source https://www.alphaxiv.org/overview/1706.03762
+    ~citation  … A complete paper title
+slack /alpha/1706.03762
+    A complete paper title
+    {{49*Context and observations. }}Final sentence.
+asks 1 arxiv.org
+asks 1 www.alphaxiv.org
+
+# a video from another address is replaced by the cover
+web arxiv.org/abs/1706.03762
+    <head><meta name="citation_arxiv_id" content="1706.03762"><meta name="citation_title" content="A complete paper title"><meta name="citation_author" content="Lee, Ana"><meta name="citation_date" content="2026/01/29"><meta name="citation_abstract" content="{{49*Context and observations. }}Final sentence."></head>
+web www.alphaxiv.org/abs/1706.03762
+    <head><meta property="og:url" content="https://www.alphaxiv.org/abs/1706.03762"><meta property="og:image" content="https://api.alphaxiv.org/open-graph/v1/paper/1706.03762.png?v=2"></head><video src="https://explainers.assets.alphaxiv.org.example.com/{{64*a}}.mp4" aria-label="Video explainer"></video>
+discord /arxiv/1706.03762
+    [https://api.alphaxiv.org/open-graph/v1/paper/1706.03762.png
+    !example.com
+    !og:video
+
+# a paper that only alphaXiv has keeps its own record and PDF
+web www.alphaxiv.org/abs/2612.review-v2
+    <head><meta property="og:url" content="https://www.alphaxiv.org/abs/2612.review-v2"><meta name="citation_pdf_url" content="https://www.alphaxiv.org/abs/2612.review-v2.pdf"></head><script type="application/ld+json">{"@type":"ScholarlyArticle","headline":"Video review","author":[{"name":"Sam Lee"}],"datePublished":"2026-12-19T00:00:00.000Z","citation":{"identifier":"2612.review-v2"},"abstract":"Original abstract."}</script>
+web www.alphaxiv.org/abs/2612.other
+    <head><meta property="og:url" content="https://www.alphaxiv.org/abs/2612.review-v2"><meta name="citation_pdf_url" content="https://www.alphaxiv.org/abs/2612.review-v2.pdf"></head><script type="application/ld+json">{"@type":"ScholarlyArticle","headline":"Video review","author":[{"name":"Sam Lee"}],"datePublished":"2026-12-19T00:00:00.000Z","citation":{"identifier":"2612.review-v2"},"abstract":"Original abstract."}</script>
+click /alpha/2612.review-v2.pdf?page=3 -> https://www.alphaxiv.org/abs/2612.review-v2.pdf#page=3
+discord /alpha/2612.review-v2
+    ~Video review … Sam Lee … 19 Dec 2026
+    Original abstract.
+    [PDF](https://www.alphaxiv.org/abs/2612.review-v2.pdf)
+    !arxiv.org/abs/2612
+preview /alpha/2612.review-v2?page=3
+    citation Sam Lee. Video review. alphaXiv. 19 Dec 2026. https://www.alphaxiv.org/abs/2612.review-v2
+discord /alpha/2612.other -> https://www.alphaxiv.org/abs/2612.other
+
+# a preprint shows the chosen version or the latest
+web api.biorxiv.org/details/biorxiv/10.1101/2019.12.19.881896
+    {
+      "collection": [
+        {
+          "server": "bioRxiv", "doi": "10.1101/2019.12.19.881896", "version": "1", "title": "Edition 1",
+          "authors": "Jim; Jane", "abstract": "Results 1", "published": "10.1234/published"
+        },
+        {
+          "server": "bioRxiv", "doi": "10.1101/2019.12.19.881896", "version": "2", "title": "Edition 2",
+          "authors": "Jim; Jane", "abstract": "Results 2", "published": "10.1234/published"
+        }
+      ]
+    }
+discord /biorxiv/10.1101/2019.12.19.881896v1.full.pdf
+    Results 1
+    Published version
+    !Edition 2
+discord /biorxiv/10.1101/2019.12.19.881896
+    Results 2
+
+# a paper is asked for once more when its sources are busy
+web eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi once -> 429
+web eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi escaped
+    PMID- 42\nTI  - Second try\nAB  - It worked.\n
+telegram /pubmed/42
+    Second try
+    It worked.
+
+# a long PubMed abstract fills Discord and is whole in the record
+web www.ebi.ac.uk/europepmc/webservices/rest/search
+    {
+      "resultList": {
+        "result": [
+          {
+            "id": "37063989", "pmid": "37063989", "pmcid": "PMC10090872", "source": "MED", "title": "What did we learn?",
+            "doi": "10.1234/abc", "authorList": {"author": [{"firstName": "Alex", "lastName": "Lee"}]},
+            "citedByCount": 34, "hasPDF": "Y",
+            "journalInfo": {"yearOfPublication": 2021, "journal": {"title": "Example Research"}},
+            "abstractText": "<h4>Aim</h4>Read &lt;carefully&gt;.<h4>Results</h4>{{280*先行研究と結果. }}Final section."
+          }
+        ]
+      }
+    }
+discord /pubmed/37063989
+    ~Alex Lee … Example Research … 34 citations
+    Results: 先行研究
+    … [Full abstract](https://pubmed.ncbi.nlm.nih.gov/37063989/)
+    ~[PDF] … [DOI]
+    Final section.
+preview /pmc/PMC10090872
+    abstract Aim: Read <carefully>.\nResults:{{280* 先行研究と結果.}} Final section.
+    ~citation Alex Lee. What did we learn? Example Research. … https://doi.org/10.1234/abc
+
+# a DOI takes a missing abstract only from its own record
+web api.crossref.org/works/10.1234/notice
+    {"message": {"DOI": "10.1234/notice", "title": ["Test"], "is-referenced-by-count": 2}}
+web www.ebi.ac.uk/europepmc/webservices/rest/search
+    {
+      "resultList": {
+        "result": [
+          {
+            "doi": "10.1234/notice", "title": "Test", "abstractText": "Summary.",
+            "pubTypeList": {"pubType": ["Journal Article", "Retracted Publication"]}
+          }
+        ]
+      }
+    }
+web api.crossref.org/works/10.1234/another
+    {"message": {"DOI": "10.1234/another", "title": ["Test"], "is-referenced-by-count": 2}}
+discord /doi/10.1234/notice
+    Retracted Publication
+    Summary.
+    2 citations
+preview /doi/10.1234/notice
+    ~citation  … [Retracted Publication]
+discord /doi/10.1234/another
+    Test
+    !Summary.
+    !Retracted
+
+# an archive item offers only the files anyone can download
+web archive.org/metadata/book
+    {
+      "metadata": {
+        "identifier": "book", "title": "Book", "creator": ["Alice", "Bob"], "imagecount": "201",
+        "description": ["One", "Two"], "access-restricted-item": "false"
+      },
+      "files": [{"name": "book.pdf", "format": "Text PDF"}, {"name": "private.epub", "format": "EPUB", "private": "true"}]
+    }
+web archive.org/metadata/limited
+    {
+      "metadata": {
+        "identifier": "limited", "title": "Book", "creator": ["Alice", "Bob"], "imagecount": "201",
+        "description": ["One", "Two"], "access-restricted-item": "true"
+      },
+      "files": [{"name": "book.pdf", "format": "Text PDF"}, {"name": "private.epub", "format": "EPUB", "private": "true"}]
+    }
+discord /archive/book
+    ~Alice, Bob … 201 scans
+    One\n\nTwo
+    [PDF](https://archive.org/download/book/book.pdf)
+    !EPUB
+discord /archive/limited
+    Book
+    !download/
+preview /archive/book/page/n3/mode/2up
+    source https://archive.org/details/book/page/n3/mode/2up
+
+# two languages share the card and an abstract already in the language keeps all of it
+web api.crossref.org/works/10.1234/abc
+    {
+      "message": {"DOI": "10.1234/abc", "title": ["Test"], "abstract": "{{49*Context and observations. }}Final sentence."}
+    }
+web translate.googleapis.com/translate_a/single ?tl=sv
+    [[["{{150*Svenska ord. }}"]], null, "en"]
+web translate.googleapis.com/translate_a/single ?tl=es
+    [[["{{150*Otro idioma. }}"]], null, "en"]
+web translate.googleapis.com/translate_a/single ?tl=en
+    [[[null]], null, "en"]
+discord /sv,es/doi/10.1234/abc
+    ~Svenska ord … Otro idioma … Full abstract
+discord /en/doi/10.1234/abc
+    {{49*Context and observations. }}Final sentence.
