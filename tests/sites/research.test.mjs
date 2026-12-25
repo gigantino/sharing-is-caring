@@ -13,6 +13,10 @@ const paper = meta({
 const about = video => meta({ 'og:url': alpha + '1706.03762', 'og:image': overview + '1706.03762.png?v=2' }) +
   `<video src="${video}" aria-label="Video explainer"></video>`
 const crossref = message => ({ message: { DOI: '10.1234/abc', title: ['Test'], ...message } })
+const busyOnce = answer => {
+  let asked = 0
+  return () => asked++ ? answer : 429
+}
 const europe = result => ({ resultList: { result: [result] } })
 
 cases('Research', {
@@ -61,6 +65,13 @@ cases('Research', {
     },
     'discord /biorxiv/10.1101/2019.12.19.881896v1.full.pdf': ['Results 1', 'Published version', '!Edition 2'],
     'discord /biorxiv/10.1101/2019.12.19.881896': ['Results 2']
+  },
+  'a paper is asked for once more when its sources are busy': {
+    web: {
+      'www.ebi.ac.uk/*': 503,
+      'eutils.ncbi.nlm.nih.gov/*': busyOnce('PMID- 42\nTI  - Second try\nAB  - It worked.\n')
+    },
+    'telegram /pubmed/42': ['Second try', 'It worked.']
   },
   'a long PubMed abstract fills Discord and is whole in the record': {
     web: {

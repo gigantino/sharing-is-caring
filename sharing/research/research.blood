@@ -34,17 +34,9 @@ priv fn sources(site: links.Research, id: str) -> Vec<Source> {
 }
 
 pub fn fetch(site: links.Research, id: str) -> content.Preview needs { web.Upstream } fails { web.Refused } {
-    let asked = sources(site, id)
-    let replies = web.Upstream.send_all([web.Get { url: source.url.clone(), ms: source.ms } for source in asked])
-    let found = Record {}
-    let refused: Option<web.Refused> = .None
-    for i in 0..asked.len() {
-        let read = asked[i].read
-        match replies[i] {
-            .Ok(reply) => if read(reply.text(), id) is .Some(record) { found.add(record) },
-            .Err(why) => if !why.is_gone() { refused = .Some(why) },
-        }
-    }
+    let first = ask(site, id, 1)
+    let is_unanswered = first.found.title == "" && first.refused.is_some()
+    let Answers { found, refused } = if is_unanswered { ask(site, id, 2) } else { first }
     let Record { title, text, paper, notes, media } = found
     if title == "" { fail refused ?? .Missing }
     paper.facts.append_cloned(notes)
@@ -56,6 +48,22 @@ pub fn fetch(site: links.Research, id: str) -> content.Preview needs { web.Upstr
     let story = content.Story { title: title.clone(), text }
     if media is .Some(item) { story.media.push(content.Media { alt: title, ..item }) }
     content.Preview { story, extra: .Paper(paper), keep_s: 1_800 }.partial(refused.is_some())
+}
+
+priv struct Answers { found: Record = Record {}, refused: Option<web.Refused> = .None }
+
+priv fn ask(site: links.Research, id: str, patience: u64) -> Answers needs { web.Upstream } {
+    let asked = sources(site, id)
+    let replies = web.Upstream.send_all([web.Get { url: source.url.clone(), ms: source.ms * patience } for source in asked])
+    let answers = Answers {}
+    for i in 0..asked.len() {
+        let read = asked[i].read
+        match replies[i] {
+            .Ok(reply) => if read(reply.text(), id) is .Some(record) { answers.found.add(record) },
+            .Err(why) => if !why.is_gone() { answers.refused = .Some(why) },
+        }
+    }
+    answers
 }
 
 priv fn Record.add(mut r: Record, other: Record) {

@@ -12,7 +12,7 @@ priv const TOPICS: u64 = 8
 priv fn europe_pmc(query: str) -> Source {
     let url = "https://www.ebi.ac.uk/europepmc/webservices/rest/search?resultType=core&format=json&pageSize=1&"
     std.url.push_query(mut url, "query", query)
-    Source { url, read: from_europe_pmc }
+    Source { url, read: from_europe_pmc, ms: 1_600 }
 }
 
 priv fn medline(database: str, id: str) -> Source {

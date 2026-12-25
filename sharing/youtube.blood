@@ -1,34 +1,65 @@
 namespace youtube
 
+pub struct Details {
+    pub description: str = ""
+    pub counts: content.Counts = content.Counts {}
+}
+
+priv fn Details.is_empty(details: Details) -> bool { details.counts == content.Counts {} }
+
 pub fn fetch(id: str) -> content.Preview needs { web.Upstream } fails { web.Refused } {
     let watch = "https://www.youtube.com/watch?v=$id"
     let about = web.Get { url: "https://www.youtube.com/oembed?url=$watch&format=json&maxwidth=960&maxheight=960" }
-    let script: web.Read = .Between { start: "ytInitialPlayerResponse = ", end: "</script>", limit: 512 * 1024 }
-    let (video, player) = web.text_with(about, web.Get { url: watch, ms: 1_800, read: script })?
-    preview(video, player) ?? fail .Invalid
+    let (video, player) = web.text_with(about, block(watch, "ytInitialPlayerResponse = ", "</script>"))?
+    let details = from_player(player)
+    if details.is_empty() {
+        details = from_page(web.text(block(watch, "ytInitialData = ", "\"compositeVideoPrimaryInfoRenderer\"")) ?? "")
+    }
+    preview(video, details) ?? fail .Invalid
 }
 
-pub fn preview(about: str, page: str) -> Option<content.Preview> {
-    let video = std.json.Cursor.new(about)
-    let player = std.json.Cursor.new(page)
-    let author = json.text(video, ["author_name"]) ?? ""
-    let description = json.text(player, ["videoDetails", "shortDescription"]) ?? ""
-    let counts = content.Counts {
-        likes: json.count(player, ["microformat", "playerMicroformatRenderer", "likeCount"]),
-        views: json.count(player, ["videoDetails", "viewCount"]),
+priv fn block(watch: str, start: str, end: str) -> web.Get {
+    let read: web.Read = .Between { start: "$start", end: "$end", limit: 512 * 1024 }
+    web.Get { url: "$watch", header: .Some(("Accept", "text/html")), ms: 1_800, read }
+}
+
+pub fn from_player(block: str) -> Details {
+    let player = std.json.Cursor.new(block)
+    Details {
+        description: json.text(player, ["videoDetails", "shortDescription"]) ?? "",
+        counts: content.Counts {
+            likes: json.count(player, ["microformat", "playerMicroformatRenderer", "likeCount"]),
+            views: json.count(player, ["videoDetails", "viewCount"]),
+        },
     }
-    let is_partial = counts == content.Counts {}
+}
+
+priv fn from_page(block: str) -> Details {
+    let text = std.json.Cursor.new(block[after(block, "\"attributedDescription\":")..])
+    let views = std.json.Cursor.new(block[after(block, "\"originalViewCount\":")..])
+    let likes = std.json.Cursor.new(block[after(block, "\"likeCountIfIndifferentNumber\":")..])
+    Details {
+        description: json.text(text, ["content"]) ?? "",
+        counts: content.Counts { likes: json.count(likes, []), views: json.count(views, []) },
+    }
+}
+
+priv fn after(block: str, key: str) -> u64 { (block.find(key) ?? return block.len()) + key.len() }
+
+pub fn preview(about: str, details: Details) -> Option<content.Preview> {
+    let video = std.json.Cursor.new(about)
+    let author = json.text(video, ["author_name"]) ?? ""
     let image = web.cdn_url(json.text(video, ["thumbnail_url"])?, ["ytimg.com"])?
     let player_size = json.size(video, [])
     let cover_size = json.size(video, [], "thumbnail_width", "thumbnail_height")
     let found = content.Preview {
         story: content.Story {
             title: json.text(video, ["title"])?,
-            text: words.trimmed("$author\n\n$description"),
+            text: words.trimmed("$author\n\n${details.description}"),
             media: [content.Media { image, size: cover_size }],
-            counts,
+            counts: details.counts.clone(),
         }
         extra: if player_size is .Some(size) { .Player(size) } else { .Nothing }
     }
-    .Some(found.partial(is_partial))
+    .Some(found.partial(details.is_empty()))
 }

@@ -9,6 +9,10 @@ const player = 'ytInitialPlayerResponse = ' + JSON.stringify({
   microformat: { playerMicroformatRenderer: { likeCount: '14' } }
 }) + ';</script>'
 
+const suspicious = 'ytInitialPlayerResponse = {"playabilityStatus":{"status":"LOGIN_REQUIRED"}};</script><script>var ytInitialData = '
+  + '{"contents":[{"originalViewCount":"4077705587","likeCountIfIndifferentNumber":"16153646"},'
+  + '{"attributedDescription":{"content":"Out \\"now\\"","styleRuns":[]}},{"compositeVideoPrimaryInfoRenderer":{}}]};</script>'
+
 const endless = () => new Response(new ReadableStream({
   start(controller) {
     controller.enqueue(new TextEncoder().encode('x'.repeat(900_000) + '<script>var ' + player))
@@ -40,6 +44,10 @@ cases('YouTube', {
   'the counts come from the start of a watch page that never ends': {
     web: { 'www.youtube.com/oembed': oembed, 'www.youtube.com/watch': endless },
     [`discord /${id}`]: ['og:title The video · 321 views · 14 likes']
+  },
+  'the page still has the details when YouTube takes us for a bot': {
+    web: { 'www.youtube.com/oembed': oembed, 'www.youtube.com/watch': suspicious },
+    [`telegram /${id}`]: ['Creator\n\nOut "now"\n\n4,077,705,587 views · 16,153,646 likes']
   },
   'the player works when YouTube withholds the counts': {
     web: { 'www.youtube.com/oembed': oembed, 'www.youtube.com/watch': 429 },

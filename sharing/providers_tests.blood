@@ -107,13 +107,13 @@ test "YouTube counts and text come from the player data when it is there" {
         {"videoDetails":{"viewCount":"12000","shortDescription":"Hi"},
         "microformat":{"playerMicroformatRenderer":{"likeCount":"123"}}};
         """
-    let full = youtube.preview(about, player) ?? fail NotFound {}
+    let full = youtube.preview(about, youtube.from_player(player)) ?? fail NotFound {}
     assert full.story.text == "Ana\n\nHi"
     assert full.story.counts == content.Counts { likes: .Some(123), views: .Some(12_000) }
     assert full.keep_s == 300
     assert full.extra is .Player(size) && size.width == 960
     for page in ["", "Consent required", "{\"videoDetails\":{\"viewCount\":\"hidden\"},\"microformat\":[]}"] {
-        let bare = youtube.preview(about, page) ?? fail NotFound {}
+        let bare = youtube.preview(about, youtube.from_player(page)) ?? fail NotFound {}
         assert bare.story.text == "Ana"
         assert bare.story.counts == content.Counts {}
         assert bare.is_partial
