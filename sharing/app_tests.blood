@@ -28,7 +28,7 @@ priv layer web.Cache.Never: web.Cache {
 }
 
 priv fn shown(method: str, path: str, body: str = "") -> str {
-    provide { std.sys.Clock.Fixed, web.Upstream.Never, web.Cache.Never, x.Posts.Never } {
+    provide { std.sys.Clock.Fixed, web.Upstream.Never, web.Cache.Never, web.Film.None, x.Posts.Never } {
         let found = answer(Visit {
             method: "$method"
             origin: "https://s.test"

@@ -18,7 +18,8 @@ priv fn previewed(v: Visit, call: Call, mut stale: Option<links.Post>) -> Answer
         out.text("image", portrait(v, link, preview))
         if !translations.is_empty() { out.list("translations", versions(link, translations)) }
         extras(mut out, preview.extra)
-        let chat = page.render(page.Reading { link, origin: v.origin.clone(), crawler: .Preview, translations }, preview)
+        let dressed = x.dress(link, preview.clone(), .Preview, v.origin)
+        let chat = page.render(page.Reading { link, origin: v.origin.clone(), crawler: .Preview, translations }, dressed)
         out.merge(chat)
         json_answer(200, out)
     }
@@ -47,7 +48,7 @@ priv fn content.Story.write(story: content.Story, mut out: json.Object) {
 
 priv fn piece(media: content.Media) -> str {
     let out = json.Object.new()
-    out.text("type", if media.video.is_some() { "video" } else { "image" })
+    out.text("type", if media.loops { "gif" } else if media.video.is_some() { "video" } else { "image" })
     out.text("image", media.image)
     out.text("video", media.video.clone() ?? "")
     if media.size is .Some(size) {

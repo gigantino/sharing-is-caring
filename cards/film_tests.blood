@@ -1,0 +1,57 @@
+namespace cards
+
+priv fn sheet(frames: u64, width: u64, height: u64) -> Vec<u8> fails { image.Error } {
+    let pixels: Vec<u8> = []
+    for frame in 0..frames {
+        for i in 0..width * height {
+            let is_ball = i % width / 16 == frame && i / width / 16 == 1
+            let sky = (i / width * 2).to_u8()
+            pixels.push_bytes(if is_ball { [230, 40, 40, 255] } else { [sky, 90, 160, 255] })
+        }
+    }
+    image.jpeg_encode(image.Image { w: width.to_u32(), h: (height * frames).to_u32(), pixels }, 95)?
+}
+
+test "a sheet of frames becomes a GIF that loops, moves and keeps its length" {
+    let made = film(sheet(4, 80, 48)?, 4, 35) ?? fail std.NotFound {}
+    let caps = image.Caps {}
+    let r = image.gif_open(made, caps)?
+    let waits: u32 = 0
+    let seen: u64 = 0
+    while image.gif_next(made, mut r)? is .Some(frame) {
+        waits += frame.delay_ms
+        let shown = r.frame()
+        assert (shown.w, shown.h) == (80, 48)
+        for column in 0..5u64 {
+            let at = ((24 * 80) + column * 16 + 8) * 4
+            let is_red = shown.pixels[at] > 180 && shown.pixels[at + 2] < 100
+            assert is_red == (column == seen)
+        }
+        seen += 1
+    }
+    assert seen == 4
+    assert waits == 350
+    assert r.loop_count() == .Some(0)
+}
+
+test "a sheet that is damaged or does not fit its frames makes no GIF" {
+    let good = sheet(3, 32, 20)?
+    assert film(good, 7, 30) is .None
+    assert film(good, 0, 30) is .None
+    assert film(good[..200], 3, 30) is .None
+    assert film([], 1, 1) is .None
+}
+
+test "a GIF of noise keeps its dictionary in order" {
+    let state: u32 = 7
+    let pixels: Vec<u8> = []
+    for _ in 0..2 * 120 * 90u64 {
+        state = (state.to_u64() * 1_103_515_245 + 12_345 & 0x7fff_ffff).to_u32()
+        pixels.push_bytes([(state >> 8 & 255).to_u8(), (state >> 16 & 255).to_u8(), (state >> 22 & 255).to_u8(), 255])
+    }
+    let made = encode(pixels, 120, 90, 2, 20)
+    let r = image.gif_open(made, image.Caps {})?
+    let seen: u64 = 0
+    while image.gif_next(made, mut r)?.is_some() { seen += 1 }
+    assert seen == 2
+}

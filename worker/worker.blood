@@ -7,6 +7,7 @@ pub shareable extern service Js {
     fn cached(name: [u8], key: [u8]) -> u32 = "js_cached";
     fn fetch(url: [u8], headers: [u8], body: [u8], ms: u32, detour: u32) -> u32 = "js_fetch";
     fn post(id: [u8], ms: u32) -> u32 = "js_post";
+    fn film(video: [u8], width: u32, from_s: u32, centiseconds: u32, frames: u32) -> u32 = "js_film";
     fn next() -> u32 = "js_next";
     fn head(id: u32, mut out: [u8]) -> i32 = "js_head";
     fn read(id: u32, mut out: [u8]) -> i32 = "js_read";
@@ -14,6 +15,7 @@ pub shareable extern service Js {
 }
 
 priv const POST_MS: u32 = 5_000
+priv const FILM_LIMIT: u64 = 6 * 1024 * 1024
 
 priv fn nanoseconds() -> u64 needs { Js } { (Js.now() * 1_000_000.0).to_u64() }
 
@@ -34,6 +36,14 @@ priv layer web.Cache.Edge: web.Cache needs { Js } {
         .Some(web.Saved { ttl_s: reply.max_age(), body: reply.body })
     }
     fn put(name: str, key: str, value: [u8], ttl_s: u64) { Js.keep(name, key, value, ttl_s.to_u32()) }
+}
+
+priv layer web.Film.Edge: web.Film needs { Js } {
+    fn is_ready() -> bool { true }
+    fn shoot(scene: web.Scene) -> Vec<u8> fails { web.Refused } {
+        let id = Js.film(scene.video, scene.width.to_u32(), scene.from_s.to_u32(), scene.centiseconds.to_u32(), scene.frames.to_u32())
+        receive_one(id, .All(FILM_LIMIT))?.body
+    }
 }
 
 priv layer x.Posts.Edge: x.Posts needs { Js } {
@@ -71,7 +81,7 @@ pub fn on_trouble(input: [u8]) needs { Js } { reply(sharing.without_preview(visi
 
 @export("edge_answer")
 pub fn on_visit(input: [u8]) needs { Js } {
-    provide { Clock.Edge, web.Upstream.Edge, web.Cache.Edge, x.Posts.Edge } {
+    provide { Clock.Edge, web.Upstream.Edge, web.Cache.Edge, web.Film.Edge, x.Posts.Edge } {
         let found = sharing.answer(visit(input))
         reply(found)
         if found.stale is .Some(post) { sharing.refresh(post) }

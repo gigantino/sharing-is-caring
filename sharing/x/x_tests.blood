@@ -141,3 +141,13 @@ test "short links on a public page become a picture, a quote or their address" {
         assert found.extra is .Quoted(quote) && quote.url == "https://x.com/ana/status/21" && quote.story.text == "Web https://a.test/"
     }
 }
+
+test "the length of a video comes from its header" {
+    let short = b"\x00\x00\x00\x6cmvhd\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x02\x00\x00\x03\xe8\x00\x00\x0c\x30"
+    assert length(short) == .Some(312)
+    let long = b"mvhd\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x02\x00\x00\x00\x0a\x00\x00\x00\x00\x00\x00\x00\x19"
+    assert length(long) == .Some(250)
+    for broken in [short[..20], b"nothing here", b"mvhd\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x05"] {
+        assert length(broken) is .None
+    }
+}

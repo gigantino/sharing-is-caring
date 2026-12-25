@@ -115,6 +115,8 @@ Slack’s compact preview can hide the description. For X, Instagram, TikTok and
 
 [Slack’s crawler](https://api.slack.com/robots) also gets a longer description with available counts, quoted text and translations. A selected photo or video takes priority over quoted media. Slack decides how much to show.
 
+X stores GIFs as silent videos. For Discord and Slack the server turns them into real GIFs, up to 480 pixels wide and ten frames per second, so they play on their own and loop. Telegram loops the silent video by itself. GIFs on Bluesky are real GIFs already. The standalone server cannot convert them and shows the video.
+
 For X videos, the counts start with the length, such as `3:44 video`. A video that fades in has an almost black poster on X. Slack and other apps that show a still then get a frame from up to five seconds in. Discord plays the video itself. [Standalone servers](self-hosting.md) keep the poster.
 
 ## How posts fit in Discord

@@ -1,0 +1,88 @@
+namespace x
+
+priv const STILL_S: u64 = 5
+priv const STILL_WIDTH: u64 = 960
+priv const GIF_WIDTH: u64 = 480
+priv const GIF_PIXELS: u64 = 4_000_000
+priv const FRAME_CS: u64 = 10
+priv const MOST_FRAMES: u64 = 100
+priv const DAY_S: u64 = 86_400
+priv const SHELF: str = "posters"
+priv const QUOTED: str = "quote-"
+
+pub fn dress(link: links.Link, move preview: content.Preview, crawler: page.Crawler, origin: str) -> content.Preview
+    needs { web.Upstream, web.Cache, web.Film }
+{
+    let .X(id) = link.post else { return preview }
+    if origin == "" || !web.Film.is_ready() { return preview }
+    let folder = "$origin/media/x/$id/"
+    if crawler.is_discord() || crawler is .Slack { loop_all(mut preview.story, folder) }
+    if link.media_index is .None && preview.story.media.is_empty() {
+        let quote = if preview.extra is .Quoted(quote) { quote.clone() } else { return preview }
+        if crawler.is_discord() || crawler is .Slack { loop_all(mut quote.story, "$folder$QUOTED") }
+        if !crawler.is_discord() { brighten(mut quote.story, 0, "$folder$QUOTED") }
+        return content.Preview { extra: .Quoted(quote), ..preview }
+    }
+    let place: Option<u64> = match (link.media_index, preview.story.attachments) {
+        (.Some(wanted), .Some(places)) => places.find_index({ i => i == wanted }),
+        (wanted, _) => .Some(wanted ?? 0),
+    }
+    if !crawler.is_discord() && place is .Some(i) { brighten(mut preview.story, i, folder) }
+    preview
+}
+
+priv fn loop_all(mut story: content.Story, folder: str) {
+    for i in 0..story.media.len() {
+        if !story.media[i].loops { continue }
+        story.media[i].image = "$folder$i.gif"
+        story.media[i].video = .None
+        story.media[i].seconds = .None
+    }
+}
+
+priv fn brighten(mut story: content.Story, place: u64, folder: str) needs { web.Upstream, web.Cache } {
+    let item = story.media.get_cloned(place) ?? return
+    if item.video.is_none() || item.seconds.is_none() { return }
+    let base = item.image.strip_suffix(".jpg") ?? return
+    let found = web.Cache.get(SHELF, base) ?? {
+        let poster = web.send(web.Get { url: "$base?format=jpg&name=tiny", ms: 800, read: .All(16 * 1024) }) ?? return
+        let body = std.bytes.of_str(if cards.is_dark(poster.body) { "dark" } else { "light" })
+        web.Cache.put(SHELF, base, body, DAY_S)
+        web.Saved { body, ttl_s: DAY_S }
+    }
+    if found.body == b"dark" { story.media[place].image = "$folder$place.jpg" }
+}
+
+pub fn clip(preview: content.Preview, name: str) -> Option<content.Media> {
+    let is_quoted = name.starts_with(QUOTED)
+    let place = std.num.parse_u64(name[(if is_quoted { QUOTED.len() } else { 0 })..]) ?? return .None
+    let story = if !is_quoted { preview.story.clone() } else if preview.extra is .Quoted(quote) { quote.story.clone() } else { return .None }
+    story.media.get_cloned(place).filter { item => item.video.is_some() }
+}
+
+pub fn still(item: content.Media) -> Vec<u8> needs { web.Film } fails { web.Refused } {
+    let from_s = std.num.min((item.seconds ?? 0) / 2, STILL_S)
+    web.Film.shoot(web.Scene { video: item.video.clone() ?? "", width: STILL_WIDTH, from_s })?
+}
+
+pub fn gif(item: content.Media) -> Vec<u8> needs { web.Upstream, web.Film } fails { web.Refused } {
+    let video = item.video.clone() ?? ""
+    let start = web.send(web.Get { header: .Some(("Range", "bytes=0-1023")), read: .First(1024), url: video.clone() })?
+    let centiseconds = length(start.body) ?? fail .Invalid
+    let frames = std.num.clamp(centiseconds / FRAME_CS, 2, MOST_FRAMES)
+    let size = item.size ?? content.Size { width: GIF_WIDTH, height: GIF_WIDTH }
+    let fitting = (GIF_PIXELS / frames * size.width / std.num.max(size.height, 1)).isqrt()
+    let width = std.num.max(std.num.min(std.num.min(GIF_WIDTH, size.width), fitting) / 2 * 2, 32)
+    cards.film(web.Film.shoot(web.Scene { video, width, frames, centiseconds })?, frames, centiseconds) ?? fail .Invalid
+}
+
+// https://developer.apple.com/documentation/quicktime-file-format/movie_header_atom
+priv fn length(start: [u8]) -> Option<u64> {
+    let r = std.bytes.Reader.new(start[std.bytes.find(start, 0, start.len(), "mvhd")..])
+    r.skip(4)?
+    let is_long = r.u8()? == 1
+    r.skip(if is_long { 19 } else { 11 })?
+    let scale = r.u32_be()?.to_u64()
+    let units = if is_long { r.u64_be()? } else { r.u32_be()?.to_u64() }
+    if scale == 0 || units == 0 || units / scale > 3_600 { .None } else { .Some(units * 100 / scale) }
+}

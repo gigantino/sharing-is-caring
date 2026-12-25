@@ -53,6 +53,24 @@ pub shareable service Cache {
     fn put(name: str, key: str, value: [u8], ttl_s: u64);
 }
 
+pub struct Scene {
+    pub video: str
+    pub width: u64
+    pub from_s: u64 = 0
+    pub frames: u64 = 0
+    pub centiseconds: u64 = 0
+}
+
+pub shareable service Film {
+    fn is_ready() -> bool;
+    fn shoot(scene: Scene) -> Vec<u8> fails { Refused };
+}
+
+pub layer Film.None: Film {
+    fn is_ready() -> bool { false }
+    fn shoot(_scene: Scene) -> Vec<u8> fails { Refused } { fail .Missing }
+}
+
 pub layer Upstream.Within(ms: u64): Upstream needs { Upstream, std.sys.Clock } {
     let deadline: u64 = after(ms)
 

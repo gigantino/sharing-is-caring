@@ -117,7 +117,7 @@ priv fn attend(at: std.sys.SocketAddr, site: Site, stale: std.sync.Channel<links
     defer handle.release()
     scope {
         let lookups = fork {
-            provide { http.SseHub.None, web.Upstream.Http, x.Posts.Unavailable, Visits(site.origin, stale) } { pool.run() }
+            provide { http.SseHub.None, web.Upstream.Http, x.Posts.Unavailable, web.Film.None, Visits(site.origin, stale) } { pool.run() }
         }
         let closing = fork {
             if (try stop.recv()).is_err() { handle.shutdown() }
@@ -157,7 +157,7 @@ priv fn run() needs { std.sys.Host, std.tasks.Tasks, http.HostLookup }
     provide { http.HostLookup.Cached(HOST_TTL), http.Client.Live, http.Client.Decompress(web.BODY_LIMIT), web.Cache.Memory } {
         std.sys.Stdio.eprintln("Sharing is Caring listening on $bind")
         scope {
-            let refreshes = fork { provide { web.Upstream.Http, x.Posts.Unavailable } { refresh(stale) } }
+            let refreshes = fork { provide { web.Upstream.Http, x.Posts.Unavailable, web.Film.None } { refresh(stale) } }
             let doors = fork {
                 std.tasks.par_map([i for i in 0..count]) { _ =>
                     try { attend(at, site, stale, stop, workers)?; true } catch {

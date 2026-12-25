@@ -1,6 +1,6 @@
 namespace sharing
 
-pub bundle Outside = { web.Upstream, web.Cache, x.Posts, std.sys.Clock }
+pub bundle Outside = { web.Upstream, web.Cache, web.Film, x.Posts, std.sys.Clock }
 
 pub struct Visit {
     pub method: str
@@ -20,6 +20,7 @@ pub struct Answer {
 }
 
 priv const CARD_S: u64 = 60
+priv const FILM_S: u64 = 86_400
 priv const FORGET: str = "no-store"
 priv const REMEMBER: str = "private, max-age=86400"
 priv const TELEGRAM_VIDEO_LIMIT: u64 = 15 * 1024 * 1024
@@ -88,8 +89,8 @@ priv fn respond(v: Visit, mut stale: Option<links.Post>) -> Answer needs { Outsi
     let .Some(preview) = lookup(link.post, mut stale) else {
         return if posted { plain(404, "Preview unavailable.") } else { go(link.into_destination(v.agent), FORGET) }
     }
-    if crawler is .Telegram && playable(link, preview.story) is .Some(video) { return go(video, FORGET) }
-    if !crawler.is_discord() { preview = x.brighten(link, preview, v.origin) }
+    if crawler is .Telegram { if playable(link, preview.story) is .Some(video) { return go(video, FORGET) } }
+    preview = x.dress(link, preview, crawler, v.origin)
     let translations = translate.fetch(link, preview)
     let shown = page.render(page.Reading { link, origin: v.origin.clone(), crawler, translations }, preview)
     let kind = if posted { "application/json" } else { "text/html; charset=utf-8" }
@@ -113,12 +114,7 @@ priv fn card(v: Visit, mut stale: Option<links.Post>) -> Answer needs { Outside 
         web.Cache.put("cards", key, body, ttl_s)
         web.Saved { body, ttl_s }
     }
-    let headers: Vec<(str, str)> = [
-        ("Content-Type", "image/png"),
-        ("X-Content-Type-Options", "nosniff"),
-        ("Cache-Control", "public, max-age=${saved.ttl_s}"),
-    ]
-    Answer { status: 200, headers, body: saved.body }
+    drawn("image/png", saved)
 }
 
 priv fn playable(link: links.Link, story: content.Story) -> Option<str> needs { web.Upstream } {
@@ -133,13 +129,24 @@ priv fn playable(link: links.Link, story: content.Story) -> Option<str> needs { 
 
 priv fn frame(file: str, mut stale: Option<links.Post>) -> Option<Answer> needs { Outside } {
     let path = file.split_once("/") ?? return .None
-    let name = path.after.strip_suffix(".jpg") ?? return .None
+    let name = path.after.split_once(".") ?? return .None
+    if !(name.after is "jpg" | "gif") { return .None }
     let link = links.Link.parse("/x/${path.before}") ?? return .None
     if link.post != links.Post.X(path.before) { return .None }
-    let still = x.find_still(lookup(link.post, mut stale)?, "$name")?
-    let found = go(still.poster, FORGET)
-    found.headers.push(("Still", "${still.second} ${still.video}"))
-    .Some(found)
+    let item = x.clip(lookup(link.post, mut stale)?, name.before)?
+    let is_gif = name.after == "gif"
+    let saved = web.Cache.get("films", file) ?? {
+        let made = if is_gif { try x.gif(item) } else { try x.still(item) }
+        let .Ok(body) = made else { return .Some(go(item.image, FORGET)) }
+        web.Cache.put("films", file, body, FILM_S)
+        web.Saved { body, ttl_s: FILM_S }
+    }
+    .Some(drawn(if is_gif { "image/gif" } else { "image/jpeg" }, saved))
+}
+
+priv fn drawn(kind: str, saved: web.Saved) -> Answer {
+    let headers: Vec<(str, str)> = [("Content-Type", "$kind"), ("X-Content-Type-Options", "nosniff"), ("Cache-Control", "public, max-age=${saved.ttl_s}")]
+    Answer { status: 200, headers, body: saved.body.clone() }
 }
 
 priv fn attachment(file: str, mut stale: Option<links.Post>) -> Option<Answer> needs { Outside } {

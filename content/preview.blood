@@ -42,6 +42,7 @@ pub struct Media {
     pub video: Option<str> = .None
     pub size: Option<Size> = .None
     pub seconds: Option<u64> = .None
+    pub loops: bool = false
     pub alt: str = ""
 }
 

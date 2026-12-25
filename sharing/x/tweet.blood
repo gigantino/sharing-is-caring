@@ -88,7 +88,8 @@ priv fn attached(tweet: std.json.Cursor, mut shortened: Shortened) -> (Vec<conte
         let alt = json.text(item, ["ext_alt_text"]) ?? ""
         let ms = json.count(item, ["video_info", "duration_millis"]) ?? 0
         let seconds: Option<u64> = if ms > 0 { .Some((ms + 999) / 1000) } else { .None }
-        media.push(content.Media { image, video, size: json.size(item, ["original_info"]), seconds, alt })
+        let loops = json.text(item, ["type"]) == .Some("animated_gif") && video.is_some()
+        media.push(content.Media { image, video, size: json.size(item, ["original_info"]), seconds, loops, alt })
         places.push(i)
         if json.text(item, ["url"]) is .Some(url) { shortened.attached.push(url) }
     }

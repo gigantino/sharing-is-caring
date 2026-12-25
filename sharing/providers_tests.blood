@@ -153,3 +153,13 @@ test "a shared chat shows its last answer to the first question" {
     assert story.title == "A question"
     assert story.text == "Because."
 }
+
+test "a GIF on Bluesky is the moving picture, without its address in the text" {
+    let post = "{\"thread\":{\"post\":{\"author\":{\"handle\":\"a.test\"},\"record\":{\"text\":\"Yes\"},\"embed\":{\"external\":{\"uri\":\"https://URL\",\"thumb\":\"https://cdn.bsky.app/t\",\"description\":\"Alt: a cat\"}}}}}"
+    let gif = bluesky.story(post.replace("URL", "media.tenor.com/abcAAAAC/cat.gif?hh=280&ww=498")) ?? fail NotFound {}
+    assert gif.text == "Yes"
+    assert gif.media == [content.Media { image: "https://media.tenor.com/abcAAAAC/cat.gif?hh=280&ww=498", loops: true, alt: "a cat" }]
+    let card = bluesky.story(post.replace("URL", "a.test/cat.gif")) ?? fail NotFound {}
+    assert card.text == "Yes\n\nhttps://a.test/cat.gif"
+    assert card.media[0].image == "https://cdn.bsky.app/t"
+}

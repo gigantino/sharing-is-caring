@@ -19,7 +19,7 @@ fallthrough = false
 directory = "./assets"
 
 [limits]
-cpu_ms = 200
+cpu_ms = 500
 subrequests = 50
 
 [observability]

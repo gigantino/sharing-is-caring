@@ -1,0 +1,214 @@
+namespace cards
+
+priv const MOST_FILM: u64 = 6_000_000
+priv const CLEAR: u8 = 255
+priv const PALETTE: u64 = 255
+priv const TOLERANCE: i32 = 10
+priv const SHADES: u64 = 32_768
+
+pub fn film(sheet: [u8], frames: u64, centiseconds: u64) -> Option<Vec<u8>> {
+    let seen = image.jpeg_decode_with(sheet, image.Caps { max_pixels: MOST_FILM }, image.JpegOptions {}) ?? return .None
+    let (width, tall) = (seen.w.to_u64(), seen.h.to_u64())
+    if frames == 0 || width == 0 || tall < frames || tall % frames != 0 { return .None }
+    .Some(encode(seen.pixels, width, tall / frames, frames, centiseconds))
+}
+
+// https://www.w3.org/Graphics/GIF/spec-gif89a.txt
+priv fn encode(pixels: Vec<u8>, width: u64, height: u64, frames: u64, centiseconds: u64) -> Vec<u8> {
+    let ink = Ink.mixed(pixels)
+    let out: Vec<u8> = b"GIF89a"
+    out.push_u16_le(width.to_u16())
+    out.push_u16_le(height.to_u16())
+    out.push_bytes([0xf7, 0, 0])
+    for color in ink.colors { out.push_bytes([color.0, color.1, color.2]) }
+    out.push_bytes(Vec.filled<u8>((256 - ink.colors.len()) * 3, 0).view_of())
+    out.push_bytes(b"\x21\xff\x0bNETSCAPE2.0\x03\x01\x00\x00\x00")
+    let size = width * height
+    let held: Vec<u64> = Vec.filled(size, 0)
+    let shown: Vec<u8> = Vec.filled(size, CLEAR)
+    for frame in 0..frames {
+        let (left, top, right, bottom) = (width, height, 0u64, 0u64)
+        for i in 0..size {
+            let at = (frame * size + i) * 4
+            if frame > 0 && is_near(pixels, at, held[i]) {
+                shown[i] = CLEAR
+                continue
+            }
+            shown[i] = ink.nearest(pixels, at)
+            held[i] = at
+            left = std.num.min(left, i % width)
+            right = std.num.max(right, i % width + 1)
+            top = std.num.min(top, i / width)
+            bottom = std.num.max(bottom, i / width + 1)
+        }
+        if right == 0 {
+            left = 0
+            top = 0
+            right = 1
+            bottom = 1
+        }
+        let wait = centiseconds * (frame + 1) / frames - centiseconds * frame / frames
+        out.push_bytes(b"\x21\xf9\x04\x05")
+        out.push_u16_le(wait.to_u16())
+        out.push_bytes([CLEAR, 0, 0x2c])
+        for side in [left, top, right - left, bottom - top] { out.push_u16_le(side.to_u16()) }
+        out.push_bytes([0, 8])
+        let part: Vec<u8> = Vec.with_capacity_u8((right - left) * (bottom - top))
+        for y in top..bottom { part.push_bytes(shown[y * width + left..y * width + right]) }
+        squeeze(part, mut out)
+    }
+    out.push(0x3b)
+    out
+}
+
+priv fn is_near(pixels: Vec<u8>, a: u64, b: u64) -> bool {
+    for i in 0..3u64 {
+        if (pixels[a + i].to_i32() - pixels[b + i].to_i32()).abs() > TOLERANCE { return false }
+    }
+    true
+}
+
+priv struct Ink { colors: Vec<(u8, u8, u8)>, known: Vec<u16> }
+
+priv struct Heap { shades: Vec<u64>, weight: u64, spread: u64, channel: u64 }
+
+priv fn shade(pixels: Vec<u8>, at: u64) -> u64 {
+    pixels[at].to_u64() >> 3 << 10 | pixels[at + 1].to_u64() >> 3 << 5 | pixels[at + 2].to_u64() >> 3
+}
+
+priv fn level(shade: u64, channel: u64) -> u64 { shade >> (10 - channel * 5) & 31 }
+
+priv fn Heap.of(move shades: Vec<u64>, counts: Vec<u64>) -> Heap {
+    let heap = Heap { shades, weight: 0, spread: 0, channel: 0 }
+    for shade in heap.shades { heap.weight += counts[shade] }
+    for channel in 0..3u64 {
+        let (low, high): (u64, u64) = (31, 0)
+        for shade in heap.shades {
+            low = std.num.min(low, level(shade, channel))
+            high = std.num.max(high, level(shade, channel))
+        }
+        if high - low > heap.spread || channel == 0 {
+            heap.spread = high - low
+            heap.channel = channel
+        }
+    }
+    heap
+}
+
+priv fn Ink.mixed(pixels: Vec<u8>) -> Ink {
+    let counts: Vec<u64> = Vec.filled(SHADES, 0)
+    let sums: Vec<(u64, u64, u64)> = Vec.filled(SHADES, (0, 0, 0))
+    let at: u64 = 0
+    while at < pixels.len() {
+        let i = shade(pixels, at)
+        counts[i] += 1
+        let sum = sums[i]
+        sums[i] = (sum.0 + pixels[at].to_u64(), sum.1 + pixels[at + 1].to_u64(), sum.2 + pixels[at + 2].to_u64())
+        at += 12
+    }
+    let heaps: Vec<Heap> = [Heap.of([i for i in 0..SHADES if counts[i] > 0], counts)]
+    while heaps.len() < PALETTE {
+        let (best, most): (u64, u64) = (0, 0)
+        for i in 0..heaps.len() {
+            let worth = heaps[i].weight.isqrt() * heaps[i].spread
+            if worth > most {
+                best = i
+                most = worth
+            }
+        }
+        if most == 0 { break }
+        let heap = heaps.swap_remove(best) ?? break
+        let channel = heap.channel
+        heap.shades.sort_by { a, b => level(a, channel).cmp(level(b, channel)) }
+        let (half, passed): (u64, u64) = (0, 0)
+        while half < heap.shades.len() - 1 && (half == 0 || passed + counts[heap.shades[half]] <= heap.weight / 2) {
+            passed += counts[heap.shades[half]]
+            half += 1
+        }
+        heaps.push(Heap.of(heap.shades[..half].to_vec(), counts))
+        heaps.push(Heap.of(heap.shades[half..].to_vec(), counts))
+    }
+    let ink = Ink { colors: [], known: Vec.filled(SHADES, 256) }
+    for heap in heaps {
+        let sum: (u64, u64, u64) = (0, 0, 0)
+        for i in heap.shades {
+            sum = (sum.0 + sums[i].0, sum.1 + sums[i].1, sum.2 + sums[i].2)
+            ink.known[i] = ink.colors.len().to_u16()
+        }
+        let n = std.num.max(heap.weight, 1)
+        ink.colors.push(((sum.0 / n).to_u8(), (sum.1 / n).to_u8(), (sum.2 / n).to_u8()))
+    }
+    ink
+}
+
+priv fn Ink.nearest(mut ink: Ink, pixels: Vec<u8>, at: u64) -> u8 {
+    let i = shade(pixels, at)
+    if ink.known[i] < 256 { return ink.known[i].to_u8() }
+    let (best, least): (u64, i32) = (0, std.i32.MAX)
+    for j in 0..ink.colors.len() {
+        let color = ink.colors[j]
+        let red = color.0.to_i32() - pixels[at].to_i32()
+        let green = color.1.to_i32() - pixels[at + 1].to_i32()
+        let blue = color.2.to_i32() - pixels[at + 2].to_i32()
+        let far = red * red + green * green + blue * blue
+        if far < least {
+            best = j
+            least = far
+        }
+    }
+    ink.known[i] = best.to_u16()
+    best.to_u8()
+}
+
+priv struct Bits { out: Vec<u8> = [], held: u32 = 0, count: u32 = 0 }
+
+priv fn Bits.put(mut b: Bits, code: u32, width: u32) {
+    b.held |= code << b.count
+    b.count += width
+    while b.count >= 8 {
+        b.out.push((b.held & 255).to_u8())
+        b.held >>= 8
+        b.count -= 8
+    }
+}
+
+priv fn squeeze(part: Vec<u8>, mut out: Vec<u8>) {
+    let slots: Vec<u32> = Vec.filled(16_384, 0)
+    let bits = Bits {}
+    let (width, next): (u32, u32) = (9, 258)
+    bits.put(256, width)
+    let code = part[0].to_u32()
+    for i in 1..part.len() {
+        let key = code << 8 | part[i].to_u32()
+        let slot = (key.to_u64() * 40_503 >> 7) & 16_383
+        while slots[slot] != 0 && slots[slot] >> 12 != key { slot = (slot + 1) & 16_383 }
+        if slots[slot] != 0 {
+            code = slots[slot] & 4_095
+            continue
+        }
+        bits.put(code, width)
+        code = part[i].to_u32()
+        if next == 4_095 {
+            bits.put(256, width)
+            slots = Vec.filled(16_384, 0)
+            width = 9
+            next = 258
+            continue
+        }
+        slots[slot] = key << 12 | next
+        if next >> width != 0 { width += 1 }
+        next += 1
+    }
+    bits.put(code, width)
+    if next >> width != 0 { width += 1 }
+    bits.put(257, width)
+    bits.put(0, 7)
+    let at: u64 = 0
+    while at < bits.out.len() {
+        let end = std.num.min(at + 255, bits.out.len())
+        out.push((end - at).to_u8())
+        out.push_bytes(bits.out[at..end])
+        at = end
+    }
+    out.push(0)
+}

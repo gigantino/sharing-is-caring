@@ -1,6 +1,7 @@
 namespace bluesky
 
 priv const CDNS: [str; 2] = ["cdn.bsky.app", "video.bsky.app"]
+priv const GIF_SITES: [str; 3] = ["media.tenor.com", "static.klipy.com", "t.gifs.bsky.app"]
 
 pub fn fetch(actor: str, key: str) -> content.Preview needs { web.Upstream } fails { web.Refused } {
     let post = "at://$actor/app.bsky.feed.post/$key"
@@ -14,7 +15,10 @@ pub fn story(thread: str) -> Option<content.Story> {
     let embed = json.at(post, ["embed", "media"]) ?? json.at(post, ["embed"]) ?? std.json.Cursor.new("{}")
     let external = json.at(embed, ["external"]) ?? std.json.Cursor.new("{}")
     let media: Vec<content.Media> = []
+    let gif = moving(external)
+    if gif is .Some(item) { media.push(item.clone()) }
     for (node, key) in [(embed, "thumbnail"), (external, "thumb")] {
+        if gif.is_some() { break }
         if picture(node, key) is .Some(item) { media.push(item) }
     }
     for photo in json.items(embed, ["images"], 4) {
@@ -25,7 +29,7 @@ pub fn story(thread: str) -> Option<content.Story> {
     .Some(content.Story {
         avatar: web.cdn_url(json.text(post, ["author", "avatar"]) ?? "", CDNS),
         published: words.seconds(json.text(post, ["record", "createdAt"]) ?? ""),
-        text: caption(json.at(post, ["record"])?, json.text(external, ["uri"]) ?? "")?,
+        text: caption(json.at(post, ["record"])?, if gif.is_some() { "" } else { json.text(external, ["uri"]) ?? "" })?,
         language: language.filter { code => code.len() == 2 },
         media,
         counts: content.Counts {
@@ -37,6 +41,13 @@ pub fn story(thread: str) -> Option<content.Story> {
         },
         ..content.Story.by(json.text(post, ["author", "displayName"]), json.text(post, ["author", "handle"])?)
     })
+}
+
+priv fn moving(external: std.json.Cursor) -> Option<content.Media> {
+    let image = web.cdn_url(json.text(external, ["uri"])?, GIF_SITES)?
+    if !words.cut(image, "?").0.ends_with(".gif") { return .None }
+    let alt = json.text(external, ["description"]) ?? ""
+    .Some(content.Media { image, loops: true, alt: alt.strip_prefix("Alt: ") ?? (alt.strip_prefix("ALT: ") ?? alt) })
 }
 
 priv fn picture(node: std.json.Cursor, key: str) -> Option<content.Media> {

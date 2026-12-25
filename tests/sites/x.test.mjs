@@ -68,6 +68,15 @@ cases('X', {
     'image /media/x/20/quote-0.jpg': 404,
     asks: { 'pbs.twimg.com/dark': 1, 'pbs.twimg.com/light': 1, 'video.twimg.com/dark.mp4': 1 }
   },
+  'a GIF loops in Discord and Slack and stays a video elsewhere': {
+    web: { 'video.twimg.com/loop.mp4': 'clip' },
+    tweet: { id_str: '20', user: sam, text: 'Look', mediaDetails: [photo('still'), clip('loop', { type: 'animated_gif' })] },
+    'discord /x/20': ['[https://pbs.twimg.com/still.jpg]', '[https://sharing.sh/media/x/20/1.gif]', '!loop.mp4'],
+    'slack /x/sam/20/v2': ['og:image https://sharing.sh/media/x/20/1.gif', '!og:video'],
+    'telegram /x/sam/20/v2': ['og:video https://video.twimg.com/loop.mp4', '!.gif'],
+    'image /media/x/20/1.gif': 'https://pbs.twimg.com/loop.jpg',
+    'image /media/x/20/0.gif': 404
+  },
   'a quoted video with a black poster gets a frame too': {
     web: { 'pbs.twimg.com/dark': dark, 'video.twimg.com/dark.mp4': 'clip' },
     tweet: {
