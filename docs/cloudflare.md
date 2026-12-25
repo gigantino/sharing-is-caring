@@ -34,7 +34,7 @@ The extension always uses sharing.sh.
 ## What a request costs
 
 - **Files and local redirects are free.** Cloudflare serves the [static files](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/), and the [service worker](redirects.md) answers clicks in the browser.
-- **Everything else is one Worker request.** That covers other clicks, `/link`, `/preview`, crawlers and PNG cards. Previews and cards stay in the [cache](https://developers.cloudflare.com/workers/runtime-apis/cache/) of each Cloudflare location, usually for five minutes.
+- **Everything else is one Worker request.** That covers other clicks, the API, crawlers and PNG cards. Previews and cards stay in the [cache](https://developers.cloudflare.com/workers/runtime-apis/cache/) of each Cloudflare location, usually for five minutes.
 - **An X post starts a browser.** X gives posts to its own widget, so [Browser Run](https://developers.cloudflare.com/browser-run/) loads that widget once. A second engine helps when the first is slow, and X's public pages when both are. One [Durable Object](https://developers.cloudflare.com/durable-objects/) per post shares the answer between locations and deletes itself afterwards. Each engine may start ten times a minute per location.
 - **A black video poster costs one frame.** The [media binding](https://developers.cloudflare.com/stream/transform-videos/bindings/) reads the first 4 MB of the video and returns a still, which stays in the cache for a day. The binding is in beta and free for now.
 

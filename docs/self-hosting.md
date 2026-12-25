@@ -49,6 +49,23 @@ Blood's HTTP server refuses an address with a raw `[`, `]`, `|`, `{`, `}` or a s
 
 The server prints which site failed and why, never the link. If it meets a bug it stops, so run it under something that starts it again. The Compose file does.
 
+## How fast it is
+
+Measured on 25 December 2026 on a Ryzen 9 9950X3D that was also doing other work, with [bombardier](https://github.com/codesenberg/bombardier) on the same machine and 64 connections. Each number is the middle one of three runs.
+
+| | |
+| --- | --- |
+| Clicks answered | 574,000 per second, 99% within 0.6 ms |
+| Links shortened | 462,000 per second, 99% within 0.6 ms |
+| Memory when idle | 10 MB |
+| Memory after a million clicks | 18 MB |
+| Memory after drawing three GitHub cards | 33 MB |
+| The program | 3.8 MB, needs only the C library |
+
+```sh
+bombardier -c 64 -d 3s -H 'User-Agent: Mozilla/5.0' http://127.0.0.1:8080/x/jack/20
+```
+
 ## Check a deployment
 
 Set `base` to the address of your server or Worker.
@@ -58,10 +75,10 @@ base=http://127.0.0.1:8080
 curl -fsS "$base/healthz"
 curl -i "$base/x/20"
 curl -fsS -A 'Discordbot/2.0' "$base/x/20"
-curl -fsS --data-raw 'https://youtu.be/jNQXAC9IVRw?si=discard&t=5' "$base/link"
+curl -fsS -d 'https://youtu.be/jNQXAC9IVRw?si=discard&t=5' "$base/api/link"
 ```
 
-Expect `ok`, an HTTP 307 redirect to X, HTML containing `discord:component-embed`, and the path `/jNQXAC9IVRw?t=5`. If X withholds the post, the crawler also gets a redirect. On Cloudflare, `/healthz` checks only static file delivery.
+Expect `ok`, an HTTP 307 redirect to X, HTML containing `discord:component-embed`, and your address followed by `/jNQXAC9IVRw?t=5`. If X withholds the post, the crawler also gets a redirect. On Cloudflare, `/healthz` checks only static file delivery.
 
 ## Test local changes
 

@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#5146de">
+  <title>API | Sharing is Caring</title>
+  <meta name="description" content="Make short links with rich previews and read what is behind a link. No key, one request.">
+  <link rel="canonical" href="https://sharing.sh/developers">
+  <link rel="icon" href="/icon.png" type="image/png">
+  <link rel="service-desc" href="/openapi.json" type="application/json">
+  <meta property="og:site_name" content="Sharing is Caring">
+  <meta property="og:title" content="The sharing.sh API">
+  <meta property="og:description" content="Make short links with rich previews and read what is behind a link. No key, one request.">
+  <meta property="og:image" content="https://sharing.sh/social.png">
+  <style>
+    * { box-sizing: border-box }
+    :root { --ink: #222248; --violet: #5146de; --muted: #56577b; --code: #1c1c33 }
+    body { margin: 0; padding: 40px 20px 72px; color: var(--ink); font: 1rem/1.55 system-ui, sans-serif; background: radial-gradient(circle, #dce0f4 1px, transparent 1.2px) center / 20px 20px #f4f5ff }
+    main { width: min(100%, 760px); margin: auto }
+    a { color: var(--violet); text-underline-offset: 3px }
+    .home { display: inline-flex; gap: 10px; align-items: center; color: var(--ink); font-weight: 700; text-decoration: none }
+    h1 { font-size: clamp(2.1rem, 7vw, 3.3rem); line-height: 1.08; letter-spacing: -.055em; font-weight: 850; margin: 28px 0 10px; text-wrap: balance }
+    h2 { font-size: 1.5rem; letter-spacing: -.035em; margin: 48px 0 8px }
+    p { margin: 0 0 14px; color: var(--muted); text-wrap: pretty }
+    form { margin: 28px 0 12px; display: flex; flex-wrap: wrap; gap: 8px; padding: 7px; border: 2px solid var(--ink); border-radius: 20px; box-shadow: 0 5px var(--ink); background: white }
+    form:focus-within { outline: 4px solid #c3bdff; outline-offset: 5px }
+    input[type=url] { flex: 1 1 240px; min-width: 0; font: inherit; color: inherit; border: 0; padding: 12px; outline: 0; background: none }
+    button { font: inherit; font-weight: 650; cursor: pointer; border: 0; border-radius: 12px; padding: 12px 20px; color: white; background: var(--violet) }
+    button:hover { background: #4034be }
+    button:focus-visible, a:focus-visible, pre:focus-visible, label:has(:focus-visible) { outline: 3px solid var(--violet); outline-offset: 2px }
+    fieldset { display: inline-flex; border: 0; margin: 0 8px 8px 0; padding: 4px; background: #e4e6ff; border-radius: 12px }
+    legend, .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+    fieldset label { padding: 7px 14px; border-radius: 9px; color: var(--muted); font-size: .92rem; font-weight: 650; cursor: pointer }
+    fieldset label:has(:checked) { background: white; color: #4034be; box-shadow: 0 1px 4px #22224824 }
+    fieldset input { position: absolute; opacity: 0 }
+    figure { position: relative; margin: 0 0 14px }
+    pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; padding: 16px 18px; overflow: auto; max-height: 460px; color: #e8e8fb; background: var(--code); border-radius: 14px; font: .86rem/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; tab-size: 2 }
+    pre:has(+ button) { padding-right: 88px }
+    figure button { position: absolute; top: 9px; right: 9px; padding: 5px 11px; font-size: .8rem; color: #e8e8fb; background: #38385c }
+    figure button:hover { background: #4c4c78 }
+    figcaption { display: flex; gap: 10px; align-items: baseline; margin: 0 2px 6px; font-size: .88rem; font-weight: 650; color: var(--muted) }
+    #state.bad { color: #a42c46 }
+    .key { color: #a9b8ff } .text { color: #9be8c4 } .other { color: #ffd58a }
+    table { width: 100%; border-collapse: collapse; font-size: .95rem }
+    th, td { text-align: left; vertical-align: top; padding: 9px 12px 9px 0; border-bottom: 1px solid #dcdef3 }
+    code { font: .9em ui-monospace, "SF Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere }
+    td:first-child code { color: #4034be; font-weight: 650 }
+    ul { padding-left: 1.2em; color: var(--muted) }
+    li + li { margin-top: 6px }
+  </style>
+</head>
+<body>
+  <main>
+    <a class="home" href="/"><img src="/icon.svg" width="58" height="40" alt="">Sharing is Caring</a>
+    <h1>One request. No key.</h1>
+    <p>Turn a public link into a short one with a rich preview, or read what is behind it. It works from a terminal, a server or any website.</p>
+
+    <form>
+      <input type="url" aria-label="Public link" value="https://github.com/anomalyco/blood" required autocomplete="off" spellcheck="false">
+      <button>Try it</button>
+    </form>
+    <fieldset id="endpoint"><legend>What do you want?</legend>
+      <label><input type="radio" name="endpoint" value="preview" checked>Preview</label>
+      <label><input type="radio" name="endpoint" value="link">Link</label>
+    </fieldset>
+    <fieldset id="language"><legend>Code in</legend>
+      <label><input type="radio" name="language" value="curl" checked>curl</label>
+      <label><input type="radio" name="language" value="js">JavaScript</label>
+      <label><input type="radio" name="language" value="python">Python</label>
+    </fieldset>
+    <figure><pre id="code" tabindex="0"></pre><button type="button">Copy</button></figure>
+    <figure>
+      <figcaption>Answer <span id="state" role="status"></span></figcaption>
+      <pre id="answer" tabindex="0"></pre>
+    </figure>
+
+    <h2>Make a link</h2>
+    <p>Send the link as it is. You get the short one back.</p>
+    <figure><pre tabindex="0">curl https://sharing.sh/api/link -d 'https://x.com/jack/status/20?s=19'
+https://sharing.sh/x/jack/20</pre></figure>
+    <p>Send a file with up to 25 links, one per line, and you get them back in the same order. Links we don’t know stay as they are.</p>
+    <figure><pre tabindex="0">curl https://sharing.sh/api/link --data-binary @links.txt</pre></figure>
+    <p>For JSON, send <code>url</code> or a list of <code>urls</code>. Add up to two <a href="/languages.txt">language codes</a> to translate the preview.</p>
+    <figure><pre tabindex="0">curl https://sharing.sh/api/link --json '{"url": "https://x.com/jack/status/20", "languages": ["sv"]}'</pre></figure>
+
+    <h2>See what is behind a link</h2>
+    <p><code>/api/preview</code> answers with the post itself. Text we don’t have is left out.</p>
+    <table>
+      <tr><th scope="col">Field</th><th scope="col">What it is</th></tr>
+      <tr><td><code>url</code>, <code>original</code>, <code>site</code></td><td>The short link, where it leads and the name of the site</td></tr>
+      <tr><td><code>title</code>, <code>byline</code>, <code>avatar</code></td><td>The title, or the author’s name when a post has none, then the handle and picture</td></tr>
+      <tr><td><code>text</code>, <code>language</code>, <code>published</code></td><td>The whole text and when it was posted</td></tr>
+      <tr><td><code>image</code></td><td>One picture to show: the first one in the post, or a card we draw for GitHub and Hugging Face</td></tr>
+      <tr><td><code>media</code></td><td>Every picture and video, with its size, length and description</td></tr>
+      <tr><td><code>counts</code></td><td><code>likes</code>, <code>replies</code>, <code>reposts</code>, <code>quotes</code>, <code>bookmarks</code> and <code>views</code></td></tr>
+      <tr><td><code>quoted</code>, <code>reposted</code></td><td>The other post, with the same fields</td></tr>
+      <tr><td><code>github</code>, <code>hub</code>, <code>music</code>, <code>research</code></td><td>Stars and languages, model facts, track lists, or authors and the abstract</td></tr>
+      <tr><td><code>component</code></td><td>The preview in Discord’s own format</td></tr>
+    </table>
+
+    <h2>Good to know</h2>
+    <ul>
+      <li>Send text and you get text. Send JSON, or use <code>GET</code>, and you get JSON. An <code>Accept</code> header overrides both.</li>
+      <li>With <code>GET</code>, put <code>url=</code> last and you don’t need to encode the link. Encode it if it contains a <code>#</code>.</li>
+      <li>When something is wrong, <code>error</code> has a <code>code</code> for your program, a <code>message</code> for people and a <code>hint</code>.</li>
+      <li>Only send public links. Making a link never fetches the post, except to follow app links such as <code>vm.tiktok.com</code>.</li>
+      <li>There is an <a href="/openapi.json">OpenAPI description</a>, a <a href="/llms.txt">page for AI agents</a>, and the <a href="https://github.com/notes-supply/sharing-is-caring">source code</a>.</li>
+    </ul>
+  </main>
+  <script type="module">
+    const form = document.querySelector('form')
+    const field = form.querySelector('input')
+    const code = document.querySelector('#code')
+    const answer = document.querySelector('#answer')
+    const state = document.querySelector('#state')
+    const chosen = name => document.querySelector(`[name=${name}]:checked`).value
+    const quoted = text => "'" + text.replaceAll("'", "'\\''") + "'"
+    const address = () => location.origin + '/api/' + chosen('endpoint') + '?url=' + encodeURIComponent(field.value.trim())
+    let last
+
+    const samples = {
+      curl: () => `curl ${location.origin}/api/${chosen('endpoint')} -H 'Accept: application/json' -d ${quoted(field.value.trim())}`,
+      js: () => `const link = ${JSON.stringify(field.value.trim())}\nconst response = await fetch('${location.origin}/api/${chosen('endpoint')}?url=' + encodeURIComponent(link))\nconst ${chosen('endpoint')} = await response.json()`,
+      python: () => `import requests\n\nanswer = requests.get("${location.origin}/api/${chosen('endpoint')}", params={"url": ${JSON.stringify(field.value.trim())}})\nprint(answer.json())`
+    }
+
+    function painted(json) {
+      const pieces = document.createDocumentFragment()
+      const parts = /("(?:\\.|[^"\\])*")(\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?/g
+      let at = 0
+      for (const match of json.matchAll(parts)) {
+        const span = document.createElement('span')
+        span.className = match[2] ? 'key' : match[1] ? 'text' : 'other'
+        span.textContent = match[1] ?? match[0]
+        pieces.append(json.slice(at, match.index), span)
+        at = match.index + span.textContent.length
+      }
+      pieces.append(json.slice(at))
+      return pieces
+    }
+
+    async function ask() {
+      last?.abort()
+      const mine = last = new AbortController()
+      const start = performance.now()
+      state.className = ''
+      state.textContent = 'asking…'
+      try {
+        const response = await fetch(address(), { signal: mine.signal })
+        const text = await response.text()
+        answer.replaceChildren(painted(text))
+        answer.scrollTop = 0
+        state.className = response.ok ? '' : 'bad'
+        state.textContent = response.status + ' in ' + Math.round(performance.now() - start) + ' ms'
+      } catch (error) {
+        if (error.name === 'AbortError') return
+        state.className = 'bad'
+        state.textContent = 'no answer. Check your connection and try again.'
+      }
+    }
+
+    const show = () => { code.textContent = samples[chosen('language')]() }
+    field.oninput = show
+    document.querySelector('#language').onchange = show
+    document.querySelector('#endpoint').onchange = () => { show(); if (field.reportValidity()) ask() }
+    form.onsubmit = event => { event.preventDefault(); show(); ask() }
+
+    for (const figure of document.querySelectorAll('figure:has(pre)')) {
+      const button = figure.querySelector('button')
+      if (!button) continue
+      button.onclick = async () => {
+        const text = figure.querySelector('pre').textContent
+        const copied = await navigator.clipboard.writeText(text).then(() => true, () => false)
+        if (!copied) getSelection().selectAllChildren(figure.querySelector('pre'))
+        button.textContent = copied ? 'Copied' : 'Press copy'
+        setTimeout(() => { button.textContent = 'Copy' }, 1600)
+      }
+    }
+    show()
+    ask()
+  </script>
+</body>
+</html>

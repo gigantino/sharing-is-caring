@@ -14,6 +14,7 @@ priv const KINDS: [(str, str); 10] = [
 ]
 priv const DEEPEST: u64 = 16
 priv const FORM_LIMIT: u64 = 256 * 1024
+priv const API_LIMIT: u64 = 64 * 1024
 
 priv struct File { path: str, kind: str, body: Vec<u8>, etag: str }
 
@@ -30,7 +31,8 @@ pub fn Site.load(dir: str, origin: str) -> Site needs { std.sys.Fs } fails { std
         if origin != "" && (kind.starts_with("text/") || kind is "application/json" | "application/xml") {
             body = std.bytes.of_str(moved(std.text.from_utf8_lossy(body), origin))
         }
-        site.files.push(file(if entry.name == "index.html" { "/" } else { "/${entry.name}" }, kind, body))
+        let page = entry.name.strip_suffix(".html") ?? entry.name.clone()
+        site.files.push(file(if page == "index" { "/" } else { "/$page" }, kind, body))
     }
     site
 }
@@ -65,6 +67,12 @@ pub fn Site.routes(site: Site, mut b: http.RouterBuilder) fails { http.RouteConf
     for (path, limit) in [("/receive", FORM_LIMIT), ("/link", links.LIMIT), ("/preview", links.LIMIT)] {
         b.add_with_plan(.Post, path, id, .Worker { max_bytes: .Some(limit) })?
         id += 1
+    }
+    for path in ["/api/link", "/api/preview"] {
+        for method in [http.Method.Get, .Post, .Options] {
+            b.add_with_plan(method, path, id, .Worker { max_bytes: .Some(API_LIMIT) })?
+            id += 1
+        }
     }
     let policy = http.RoutePolicy { encoding: .Encoded, body_plan: .Worker { max_bytes: .Some(links.LIMIT) } }
     for scheme in ["", "/https:/", "/http:/", "/{p0}/https:/", "/{p0}/http:/"] {

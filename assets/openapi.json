@@ -2,24 +2,489 @@
   "openapi": "3.1.1",
   "info": {
     "title": "Sharing is Caring",
-    "version": "1.0.0",
-    "description": "Make short links for public papers, archive items and posts on X, Instagram, TikTok, YouTube, Bluesky, Reddit, SoundCloud, GitHub, Hugging Face, Claude and ChatGPT. Chat apps can display previews. People who open a link go to the original site.",
-    "license": { "name": "MIT", "identifier": "MIT" }
+    "version": "2.0.0",
+    "description": "Make short links with rich chat previews and read what is behind a link. No key. Works from any website. Try it at https://sharing.sh/developers.",
+    "license": {
+      "name": "MIT",
+      "identifier": "MIT"
+    }
   },
-  "servers": [{ "url": "https://sharing.sh" }],
-  "externalDocs": { "url": "https://sharing.sh/index.md" },
+  "servers": [
+    {
+      "url": "https://sharing.sh"
+    }
+  ],
+  "externalDocs": {
+    "url": "https://sharing.sh/developers"
+  },
   "security": [],
   "paths": {
-    "/preview": {
+    "/api/link": {
+      "get": {
+        "operationId": "getLink",
+        "summary": "Make a short link",
+        "description": "Drops tracking parameters and keeps start times, chosen pictures, GitHub lines and paper versions. Never fetches the post, except to follow one redirect for app links such as vm.tiktok.com.",
+        "parameters": [
+          {
+            "name": "url",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 4096
+            },
+            "example": "https://x.com/jack/status/20",
+            "description": "The public link. Percent-encode it, or put it last."
+          },
+          {
+            "name": "languages",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "example": "sv,es",
+            "description": "One or two codes from /languages.txt, for a translated preview."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "You get the format you send. Set Accept to choose.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Link"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Links"
+                    }
+                  ]
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "description": "The short link, or one per line. In a list, links we do not know come back unchanged."
+                },
+                "example": "https://sharing.sh/x/jack/20\n"
+              }
+            }
+          },
+          "400": {
+            "description": "The link is missing or not one we know.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body or the link is too long.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The site behind an app link did not answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
-        "operationId": "previewSharePath",
-        "summary": "Prepare a public link for chat and show its Discord preview",
-        "description": "Use a public share path from /link, such as /alpha/2601.22040. This fetches the public record and may request translations. The YouTube player preview uses a thumbnail. Research previews include the available original abstract and author list even when the Discord card shows an excerpt.",
+        "operationId": "makeLinks",
+        "summary": "Make one or many short links",
+        "description": "Drops tracking parameters and keeps start times, chosen pictures, GitHub lines and paper versions. Never fetches the post, except to follow one redirect for app links such as vm.tiktok.com.",
         "requestBody": {
           "required": true,
           "content": {
             "text/plain": {
-              "schema": { "type": "string", "minLength": 1, "maxLength": 4096 },
+              "schema": {
+                "type": "string",
+                "description": "One link per line, up to 25."
+              },
+              "example": "https://x.com/jack/status/20?s=19"
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Ask"
+              },
+              "example": {
+                "url": "https://x.com/jack/status/20?s=19"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "You get the format you send. Set Accept to choose.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Link"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Links"
+                    }
+                  ]
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "description": "The short link, or one per line. In a list, links we do not know come back unchanged."
+                },
+                "example": "https://sharing.sh/x/jack/20\n"
+              }
+            }
+          },
+          "400": {
+            "description": "The link is missing or not one we know.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body or the link is too long.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The site behind an app link did not answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/preview": {
+      "get": {
+        "operationId": "getPreview",
+        "summary": "See what is behind a link",
+        "description": "Fetches the public post. Answers are kept for a few minutes.",
+        "parameters": [
+          {
+            "name": "url",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 4096
+            },
+            "example": "https://x.com/jack/status/20",
+            "description": "The public link. Percent-encode it, or put it last."
+          },
+          {
+            "name": "languages",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "example": "sv,es",
+            "description": "One or two codes from /languages.txt, for a translated preview."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "You get the format you send. Set Accept to choose.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preview"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "description": "Title, text and short link."
+                },
+                "example": "jack · @jack\n\njust setting up my twttr\n\nhttps://sharing.sh/x/jack/20\n"
+              }
+            }
+          },
+          "400": {
+            "description": "The link is missing or not one we know.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body or the link is too long.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The site behind an app link did not answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no public preview. The link still works.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "readPreview",
+        "summary": "See what is behind a link",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "text/plain": {
+              "schema": {
+                "type": "string",
+                "description": "One link."
+              },
+              "example": "https://x.com/jack/status/20?s=19"
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Ask"
+              },
+              "example": {
+                "url": "https://x.com/jack/status/20?s=19"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "You get the format you send. Set Accept to choose.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preview"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "description": "Title, text and short link."
+                },
+                "example": "jack · @jack\n\njust setting up my twttr\n\nhttps://sharing.sh/x/jack/20\n"
+              }
+            }
+          },
+          "400": {
+            "description": "The link is missing or not one we know.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body or the link is too long.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The site behind an app link did not answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no public preview. The link still works.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/link": {
+      "post": {
+        "operationId": "createSharePath",
+        "summary": "Make a share path for one public URL",
+        "description": "Still works. New programs should use /api/link, which returns the whole link and clear errors.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "text/plain": {
+              "schema": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "description": "One URL, up to 4096 UTF-8 bytes."
+              },
+              "example": "https://youtu.be/jNQXAC9IVRw?t=1m5s"
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Prepend the server origin to the returned path to get the complete share link.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^/[^/]"
+                },
+                "example": "/jNQXAC9IVRw?t=65"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is empty or the URL is unsupported."
+          },
+          "413": {
+            "description": "The body exceeds 4096 bytes."
+          },
+          "503": {
+            "description": "The short link service is temporarily unavailable."
+          }
+        },
+        "deprecated": true
+      }
+    },
+    "/preview": {
+      "post": {
+        "operationId": "previewSharePath",
+        "summary": "Prepare a public link for chat and show its Discord preview",
+        "description": "Still works. New programs should use /api/preview, which returns the whole link and clear errors.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "text/plain": {
+              "schema": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
               "example": "/x/jack/20"
             }
           }
@@ -31,25 +496,72 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": ["component"],
+                  "required": [
+                    "component"
+                  ],
                   "properties": {
-                    "component": { "type": "object" },
-                    "discord_message": { "type": "string", "description": "For SoundCloud tracks, a Discord message with credits, available counts and the original track link for playback." },
+                    "component": {
+                      "type": "object"
+                    },
+                    "discord_message": {
+                      "type": "string",
+                      "description": "For SoundCloud tracks, a Discord message with credits, available counts and the original track link for playback."
+                    },
                     "research": {
                       "type": "object",
                       "description": "Public paper or Internet Archive record. Missing details can be empty strings or arrays.",
                       "properties": {
-                        "kind": { "type": "string", "description": "Source name, such as alphaXiv or PubMed." },
-                        "publication_type": { "type": "string", "description": "Record type or notice from the source, such as Systematic Review or Retracted Publication." },
-                        "title": { "type": "string" },
-                        "authors": { "type": "array", "items": { "type": "string" } },
-                        "abstract": { "type": "string", "description": "Full available original abstract or Internet Archive description." },
-                        "venue": { "type": "string", "description": "Journal, conference or publisher." },
-                        "date": { "type": "string", "description": "Display date from the public record." },
-                        "topics": { "type": "array", "items": { "type": "string" } },
-                        "facts": { "type": "array", "items": { "type": "string" }, "description": "Additional details such as revision dates and citation counts." },
-                        "citation": { "type": "string", "description": "Plain-text citation with a DOI or source link." },
-                        "source": { "type": "string", "format": "uri", "description": "Original destination, including the selected version, page or section." },
+                        "kind": {
+                          "type": "string",
+                          "description": "Source name, such as alphaXiv or PubMed."
+                        },
+                        "publication_type": {
+                          "type": "string",
+                          "description": "Record type or notice from the source, such as Systematic Review or Retracted Publication."
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "authors": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "abstract": {
+                          "type": "string",
+                          "description": "Full available original abstract or Internet Archive description."
+                        },
+                        "venue": {
+                          "type": "string",
+                          "description": "Journal, conference or publisher."
+                        },
+                        "date": {
+                          "type": "string",
+                          "description": "Display date from the public record."
+                        },
+                        "topics": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "facts": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Additional details such as revision dates and citation counts."
+                        },
+                        "citation": {
+                          "type": "string",
+                          "description": "Plain-text citation with a DOI or source link."
+                        },
+                        "source": {
+                          "type": "string",
+                          "format": "uri",
+                          "description": "Original destination, including the selected version, page or section."
+                        },
                         "resources": {
                           "type": "array",
                           "description": "Related links, each given as a label and URL.",
@@ -57,7 +569,15 @@
                             "type": "array",
                             "minItems": 2,
                             "maxItems": 2,
-                            "prefixItems": [{ "type": "string" }, { "type": "string", "format": "uri" }]
+                            "prefixItems": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "string",
+                                "format": "uri"
+                              }
+                            ]
                           }
                         }
                       }
@@ -67,40 +587,467 @@
               }
             }
           },
-          "400": { "description": "Unsupported path." },
-          "404": { "description": "No preview available. The share path still redirects to the original." },
-          "413": { "description": "The body exceeds 4096 bytes." },
-          "503": { "description": "The short link service is temporarily unavailable." }
-        }
-      }
-    },
-    "/link": {
-      "post": {
-        "operationId": "createSharePath",
-        "summary": "Make a share path for one public URL",
-        "description": "Send the original URL as plain text. The server checks the URL without fetching the post and follows one redirect for on.soundcloud.com, vm.tiktok.com, vt.tiktok.com, tiktok.com/t/... and Reddit /r/.../s/... app links. It drops tracking parameters and preserves start times, media selections, GitHub anchors and Hugging Face viewer rows. Keep #L21-L23 in a GitHub file URL to get ?L21-L23 in the returned path. GitHub and Hugging Face repository previews stay in the original language. For arXiv, alphaXiv, PubMed, PubMed Central, doi.org, bioRxiv, medRxiv, OpenReview and Internet Archive details links, keep the version, page and section in the URL. For example, https://www.alphaxiv.org/abs/2601.22040 returns /alpha/2601.22040. For translated previews, prefix the body with one or two codes from /languages.txt. For example, /sv,es/https://x.com/jack/status/20 returns /sv,es/x/jack/20. Google Translate receives the public caption, abstract, description, answer excerpt or title only for translated previews.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "text/plain": {
-              "schema": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "One URL, up to 4096 UTF-8 bytes." },
-              "example": "https://youtu.be/jNQXAC9IVRw?t=1m5s"
-            }
+          "400": {
+            "description": "Unsupported path."
+          },
+          "404": {
+            "description": "No preview available. The share path still redirects to the original."
+          },
+          "413": {
+            "description": "The body exceeds 4096 bytes."
+          },
+          "503": {
+            "description": "The short link service is temporarily unavailable."
           }
         },
-        "responses": {
-          "200": {
-            "description": "Prepend the server origin to the returned path to get the complete share link.",
-            "content": {
-              "text/plain": {
-                "schema": { "type": "string", "pattern": "^/[^/]" },
-                "example": "/jNQXAC9IVRw?t=65"
+        "deprecated": true
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Link": {
+        "type": "object",
+        "required": [
+          "url",
+          "original",
+          "site",
+          "languages"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "The short link to share.",
+            "examples": [
+              "https://sharing.sh/x/jack/20"
+            ]
+          },
+          "original": {
+            "type": "string",
+            "format": "uri",
+            "description": "Where people end up."
+          },
+          "site": {
+            "type": "string",
+            "examples": [
+              "X"
+            ]
+          },
+          "languages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Languages the preview is translated into. Empty for GitHub and Hugging Face repositories, which stay in the original."
+          },
+          "preview": {
+            "type": "string",
+            "format": "uri",
+            "description": "Ask here to see what is behind the link."
+          }
+        }
+      },
+      "Links": {
+        "type": "object",
+        "required": [
+          "links"
+        ],
+        "properties": {
+          "links": {
+            "type": "array",
+            "description": "In the order you sent them.",
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/Link"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "original",
+                    "error"
+                  ],
+                  "properties": {
+                    "original": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "$ref": "#/components/schemas/Problem"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "Post": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "The title, or the author's name when a post has none."
+          },
+          "byline": {
+            "type": "string",
+            "description": "Handle, channel or subreddit."
+          },
+          "avatar": {
+            "type": "string",
+            "format": "uri"
+          },
+          "text": {
+            "type": "string",
+            "description": "The whole text of the post."
+          },
+          "language": {
+            "type": "string"
+          },
+          "published": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "media": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "type",
+                "image"
+              ],
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "image",
+                    "video"
+                  ]
+                },
+                "image": {
+                  "type": "string",
+                  "format": "uri",
+                  "description": "The picture, or a still from the video."
+                },
+                "video": {
+                  "type": "string",
+                  "format": "uri"
+                },
+                "width": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "height": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "seconds": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "alt": {
+                  "type": "string"
+                }
               }
             }
           },
-          "400": { "description": "The body is empty or the URL is unsupported." },
-          "413": { "description": "The body exceeds 4096 bytes." },
-          "503": { "description": "The short link service is temporarily unavailable." }
+          "counts": {
+            "type": "object",
+            "description": "Only what the site makes public.",
+            "properties": {
+              "likes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "replies": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "reposts": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "quotes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "bookmarks": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "views": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      },
+      "Preview": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Link"
+          },
+          {
+            "$ref": "#/components/schemas/Post"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "image": {
+                "type": "string",
+                "format": "uri",
+                "description": "One picture to show: the first in the post, or a card for GitHub and Hugging Face."
+              },
+              "translations": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "language": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "quoted": {
+                "$ref": "#/components/schemas/Post"
+              },
+              "reposted": {
+                "$ref": "#/components/schemas/Post"
+              },
+              "github": {
+                "type": "object",
+                "properties": {
+                  "repository": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string"
+                  },
+                  "added": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "removed": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "stars": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "forks": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "contributors": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "commits": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "issues": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "pull_requests": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "releases": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "license": {
+                    "type": "string"
+                  },
+                  "branch": {
+                    "type": "string"
+                  },
+                  "languages": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "percent": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "hub": {
+                "type": "object",
+                "description": "A Hugging Face model, dataset, Space or page."
+              },
+              "music": {
+                "type": "object",
+                "description": "A SoundCloud track, album or playlist."
+              },
+              "research": {
+                "type": "object",
+                "description": "Public paper or Internet Archive record. Missing details can be empty strings or arrays.",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "description": "Source name, such as alphaXiv or PubMed."
+                  },
+                  "publication_type": {
+                    "type": "string",
+                    "description": "Record type or notice from the source, such as Systematic Review or Retracted Publication."
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "authors": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "abstract": {
+                    "type": "string",
+                    "description": "Full available original abstract or Internet Archive description."
+                  },
+                  "venue": {
+                    "type": "string",
+                    "description": "Journal, conference or publisher."
+                  },
+                  "date": {
+                    "type": "string",
+                    "description": "Display date from the public record."
+                  },
+                  "topics": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "facts": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Additional details such as revision dates and citation counts."
+                  },
+                  "citation": {
+                    "type": "string",
+                    "description": "Plain-text citation with a DOI or source link."
+                  },
+                  "source": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "Original destination, including the selected version, page or section."
+                  },
+                  "resources": {
+                    "type": "array",
+                    "description": "Related links, each given as a label and URL.",
+                    "items": {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "prefixItems": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "string",
+                          "format": "uri"
+                        }
+                      ]
+                    }
+                  }
+                }
+              },
+              "component": {
+                "type": "object",
+                "description": "The preview in Discord's own format."
+              },
+              "discord_message": {
+                "type": "string",
+                "description": "For SoundCloud tracks, a message that lets Discord show its player."
+              }
+            }
+          }
+        ]
+      },
+      "Problem": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "missing_url",
+              "unsupported_url",
+              "languages",
+              "bad_json",
+              "not_text",
+              "too_many",
+              "too_large",
+              "one_at_a_time",
+              "no_preview",
+              "unavailable",
+              "method",
+              "unknown_endpoint"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "hint": {
+            "type": "string"
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/Problem"
+          }
+        }
+      },
+      "Ask": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "urls": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 4096
+            },
+            "maxItems": 25
+          },
+          "languages": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z]{2}$"
+            },
+            "maxItems": 2,
+            "uniqueItems": true
+          }
         }
       }
     }

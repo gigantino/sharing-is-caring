@@ -10,10 +10,12 @@ priv struct Stop { why: str }
 
 priv fn visit(origin: str, req: http.Request) -> sharing.Visit {
     sharing.Visit {
-        method: if req.method() is .Post { "POST" } else { "GET" },
+        method: match req.method() { .Post => "POST", .Options => "OPTIONS", _ => "GET" },
         origin: "$origin",
         path: http.target(req.rx, req.head),
         agent: req.header("user-agent") ?? "",
+        accept: req.header("accept") ?? "",
+        kind: req.header("content-type") ?? "",
         body: req.body_bytes().to_vec(),
     }
 }

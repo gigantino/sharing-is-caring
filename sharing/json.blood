@@ -32,3 +32,32 @@ pub fn items(c: std.json.Cursor, path: [str], limit: u64) -> Vec<std.json.Cursor
     }
     found
 }
+
+pub struct Object { priv out: std.bytes.Bytes }
+
+pub fn Object.new() -> Object { Object { out: std.bytes.Bytes.new() } }
+
+pub fn quoted(text: str) -> str { std.json.encode(text) }
+
+pub fn Object.put(mut o: Object, key: str, value: Option<str>) {
+    let .Some(shown) = value else { return }
+    o.out.push_str(if o.out.is_empty() { "{" } else { "," })
+    std.json.push_str(mut o.out, key)
+    o.out.push_byte(':')
+    o.out.push_str(shown)
+}
+
+pub fn Object.text(mut o: Object, key: str, value: str) { if value != "" { o.put(key, .Some(quoted(value))) } }
+
+pub fn Object.count(mut o: Object, key: str, value: Option<u64>) { if value is .Some(n) { o.put(key, .Some("$n")) } }
+
+pub fn Object.list(mut o: Object, key: str, items: Vec<str>) { o.put(key, .Some("[${std.text.join(items, ",")}]")) }
+
+pub fn Object.merge(mut o: Object, other: str) {
+    let inner = other[1..other.len().saturating_sub(1)]
+    if inner == "" { return }
+    o.out.push_str(if o.out.is_empty() { "{" } else { "," })
+    o.out.push_str(inner)
+}
+
+pub fn Object.done(o: Object) -> str { if o.out.is_empty() { "{}" } else { "${std.text.from_utf8_lossy(o.out)}}" } }

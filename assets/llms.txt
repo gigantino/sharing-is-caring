@@ -4,9 +4,11 @@
 
 In a browser with WebMCP, call `create_share_link` with `{"url":"https://x.com/jack/status/20"}`. The result contains the complete link in `url`. This leaves the clipboard unchanged.
 
-For HTTP clients, send one URL as the raw text body of `POST https://sharing.sh/link` with `Content-Type: text/plain`. No sign-in or API key is required. The request parses the URL without fetching the post.
+For HTTP clients, send the URL as the text body of `POST https://sharing.sh/api/link`, or use `GET https://sharing.sh/api/link?url=...` for JSON. No sign-in or API key is required. The request parses the URL without fetching the post.
 
-On HTTP 200, prepend `https://sharing.sh` to the returned path. For example, `https://x.com/jack/status/20?s=19` returns `/x/jack/20`. Share `https://sharing.sh/x/jack/20` as a plain URL. Following it will redirect you to X.
+The answer is the complete short link. For example, `https://x.com/jack/status/20?s=19` returns `https://sharing.sh/x/jack/20`. Share it as a plain URL. Following it will redirect you to X. Send up to 25 URLs, one per line, to shorten a list.
+
+To read a post, use `GET https://sharing.sh/api/preview?url=...`. The JSON has `title`, `byline`, `text`, `published`, `media` and `counts`, and `github`, `hub`, `music` or `research` where they apply.
 
 For YouTube, keep the timestamp in the returned path. For example, `https://youtu.be/jNQXAC9IVRw?t=5` becomes `https://sharing.sh/jNQXAC9IVRw?t=5`. Share the complete URL as plain text so Discord can show the player.
 
@@ -18,13 +20,13 @@ For Hugging Face, send the public Hub URL, such as `https://huggingface.co/Qwen/
 
 For [papers and archive items](/index.md#papers-and-archive-items), send a public arXiv, alphaXiv, PubMed, PubMed Central, doi.org, bioRxiv, medRxiv, OpenReview or Internet Archive details URL. Keep the version, PDF page or section. For example, `https://www.alphaxiv.org/abs/2601.22040` becomes `https://sharing.sh/alpha/2601.22040`.
 
-To read a record, send the share path as plain text to `POST https://sharing.sh/preview`. Use `research.abstract`, `research.authors` and `research.citation` for the full available text, author list and plain-text citation. The Discord card may show an excerpt. An Internet Archive description appears in `research.abstract`. Some records omit fields. HTTP 404 means no preview is available and the share link still works.
+To read a record, ask `/api/preview`. Use `research.abstract`, `research.authors` and `research.citation` for the full available text, author list and plain-text citation. The Discord card may show an excerpt. An Internet Archive description appears in `research.abstract`. Some records omit fields. HTTP 404 means no preview is available and the share link still works.
 
 For an app, use the public Claude Artifact or the homepage of the published ChatGPT Site on `name.account.chatgpt.site`. Shared ChatGPT conversations and Canvas links open the original, but may show a generic preview when hosted on Cloudflare. If the server can read a public chat, the preview can include the first answer. Do not send private chat or editor links.
 
-Only request a translation when the user asks for one. Choose one or two [language codes](/languages.txt) in display order. In WebMCP pass `"languages":["sv","es"]`. For HTTP, send `/sv,es/https://x.com/jack/status/20` to get `/sv,es/x/jack/20`. Google Translate receives the public caption, abstract, description, answer excerpt or title when a translated preview needs it. Long translations may cover only an excerpt. If translation is unavailable the original appears.
+Only request a translation when the user asks for one. Choose one or two [language codes](/languages.txt) in display order. In WebMCP and in JSON pass `"languages":["sv","es"]`. With `GET`, add `languages=sv,es` before `url`. Google Translate receives the public caption, abstract, description, answer excerpt or title when a translated preview needs it. Long translations may cover only an excerpt. If translation is unavailable the original appears.
 
-HTTP 400 means the link is missing or unsupported. HTTP 413 means the body exceeds 4,096 bytes. A valid path does not guarantee that the post is public or still available.
+When something is wrong, `error` has a `code`, a `message` and a `hint`. HTTP 400 means the link is missing or unsupported, and 404 that it has no public preview. A valid path does not guarantee that the post is public or still available.
 
 ## Documentation
 

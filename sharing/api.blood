@@ -1,0 +1,178 @@
+namespace sharing
+
+priv const MOST_SENT: u64 = 64 * 1024
+priv const MOST_LINKS: u64 = 25
+priv const LINKS_MS: u64 = 8_000
+priv const SITES: str = "X, Instagram, TikTok, YouTube, Bluesky, Reddit, SoundCloud, GitHub, Hugging Face, arXiv and other papers, Internet Archive, Claude and ChatGPT"
+priv const OPEN: [(str, str); 4] = [
+    ("Access-Control-Allow-Origin", "*"),
+    ("Access-Control-Allow-Methods", "GET, POST, OPTIONS"),
+    ("Access-Control-Allow-Headers", "Content-Type, Accept"),
+    ("Access-Control-Max-Age", "86400"),
+]
+
+@derive(std.Json)
+priv struct Ask { url: Option<str> = .None, urls: Option<Vec<str>> = .None, languages: Vec<str> = [] }
+
+priv struct Call { urls: Vec<str> = [], languages: Vec<str> = [], is_list: bool = false, is_text: bool = false }
+
+priv struct Trouble { status: u16, code: str, message: str, hint: str }
+
+priv fn trouble(status: u16, code: str, message: str, hint: str = "") -> Trouble {
+    Trouble { status, code: "$code", message: "$message", hint: "$hint" }
+}
+
+pub fn api(v: Visit, route: str, mut stale: Option<links.Post>) -> Answer needs { Outside } {
+    if v.method == "OPTIONS" { return opened(Answer { status: 204 }) }
+    if route is "/api" | "/api/" {
+        if v.accept.contains("text/html") { return Answer { status: 307, headers: [("Location", "/developers"), ("Vary", "Accept")] } }
+        return opened(plain(200, help(v.origin)))
+    }
+    if !(route is "/api/link" | "/api/preview") {
+        return told(trouble(404, "unknown_endpoint", "There is no $route.", "Use /api/link or /api/preview."), prefers_text(v))
+    }
+    if !(v.method is "GET" | "HEAD" | "POST") { return told(trouble(405, "method", "Use GET or POST."), prefers_text(v)) }
+    let call = heard(v) catch { why => return told(why, prefers_text(v)) }
+    opened(try {
+        if route == "/api/link" { linked(v, call)? } else { previewed(v, call, mut stale)? }
+    } catch { why => return told(why, call.is_text) })
+}
+
+priv fn opened(move answer: Answer) -> Answer {
+    for (name, value) in OPEN { answer.headers.push((name.clone(), value.clone())) }
+    answer.headers.push(("Vary", "Accept"))
+    answer
+}
+
+priv fn told(why: Trouble, is_text: bool) -> Answer {
+    let made = if is_text { plain(why.status, "${words.joined([why.message.clone(), why.hint.clone()], "\n")}\n") } else {
+        let out = json.Object.new()
+        out.put("error", .Some(why.json()))
+        json_answer(why.status, out)
+    }
+    made.headers.push(("Cache-Control", "$FORGET"))
+    opened(move made)
+}
+
+priv fn Trouble.json(why: Trouble) -> str {
+    let out = json.Object.new()
+    out.text("code", why.code)
+    out.text("message", why.message)
+    out.text("hint", why.hint)
+    out.done()
+}
+
+priv fn json_answer(status: u16, out: json.Object) -> Answer {
+    let shown = out.done()
+    let body = std.json.format_pretty(shown) ?? shown
+    Answer { status, headers: [("Content-Type", "application/json; charset=utf-8")], body: std.bytes.of_str("$body\n") }
+}
+
+priv fn prefers_text(v: Visit) -> bool {
+    if v.accept.contains("application/json") { return false }
+    if v.accept.contains("text/plain") { return true }
+    v.method == "POST" && !v.kind.contains("json")
+}
+
+priv fn heard(v: Visit) -> Call fails { Trouble } {
+    let call = Call { is_text: prefers_text(v) }
+    if v.method != "POST" {
+        let query = words.cut(v.path, "?").1
+        call.read_form(query)
+    } else {
+        if v.body.len() > MOST_SENT { fail trouble(413, "too_large", "Send at most 64 KB.", "Split a long list into several requests.") }
+        let sent = std.text.from_utf8_slice(v.body) ?? fail trouble(400, "not_text", "The body is not UTF-8 text.")
+        let text = sent.trim()
+        if v.kind.contains("json") || text.starts_with("{") {
+            call.is_text = call.is_text && v.accept.contains("text/plain")
+            let ask = std.json.decode<Ask>(text) ?? fail trouble(400, "bad_json", "The body is not the JSON we expect.", EXAMPLE)
+            call.is_list = ask.urls.is_some()
+            call.urls = ask.urls.clone() ?? if ask.url is .Some(url) { [url.clone()] } else { [] }
+            call.languages = ask.languages.clone()
+        } else if text.starts_with("url=") || text.starts_with("languages=") {
+            call.read_form(text)
+        } else {
+            call.urls = [line.trim() for line in text.lines() if line.trim() != ""]
+            call.is_list = call.urls.len() > 1
+        }
+    }
+    if call.urls.is_empty() || call.urls[0] == "" { fail trouble(400, "missing_url", "Which link? Add a url.", EXAMPLE) }
+    if call.urls.len() > MOST_LINKS { fail trouble(400, "too_many", "Send at most $MOST_LINKS links at a time.") }
+    call
+}
+
+priv const EXAMPLE: str = "Try /api/link?url=https://x.com/jack/status/20 or {\"url\": \"https://x.com/jack/status/20\"}."
+
+priv fn Call.read_form(mut call: Call, form: str) {
+    let at = if form.starts_with("url=") { 4 } else { (form.find("&url=") ?? return) + 5 }
+    let raw = form[at..]
+    let is_bare = raw.starts_with("http://") || raw.starts_with("https://")
+    call.urls = [if is_bare { raw.clone() } else { links.query(form, "url") ?? "" }]
+    let codes = links.query(form[..if is_bare { at } else { form.len() }], "languages") ?? ""
+    call.languages = [code.trim() for code in codes.split(",") if code.trim() != ""]
+}
+
+priv fn link_of(v: Visit, raw: str, languages: Vec<str>) -> links.Link needs { Outside } fails { Trouble } {
+    let ours = raw.strip_prefix(v.origin) ?? raw.clone()
+    let input = if v.origin != "" && ours.starts_with("/") { ours } else { raw.clone() }
+    if input.len() > links.LIMIT { fail trouble(413, "too_large", "A link can be at most ${links.LIMIT} bytes long.") }
+    let wanted = if languages.is_empty() { input.clone() } else { "/${std.text.join(languages, ",")}/${input.strip_prefix("/") ?? input}" }
+    let found = try find(wanted)
+    if found is .Ok(link) { return link.clone() }
+    if !languages.is_empty() && (try links.Link.parse(input)).is_ok() {
+        fail trouble(400, "languages", "That link can't be translated into ${std.text.join(languages, ", ")}.", "Send one or two codes from /languages.txt.")
+    }
+    if found is .Err(why) && !(why is .Missing) {
+        fail trouble(503, "unavailable", "The site behind that short link did not answer.", "Try again, or send the full link.")
+    }
+    fail trouble(400, "unsupported_url", "We can't share that link yet.", "We know $SITES.")
+}
+
+priv fn describe(v: Visit, link: links.Link) -> json.Object {
+    let url = "${v.origin}${link.share_path}"
+    let out = json.Object.new()
+    out.text("url", url)
+    out.text("original", link.original)
+    out.text("site", link.post.site())
+    out.list("languages", [json.quoted(language.code) for language in link.languages])
+    out
+}
+
+priv fn linked(v: Visit, call: Call) -> Answer needs { Outside } fails { Trouble } {
+    let answer = provide { web.Upstream.Within(LINKS_MS) } { if call.is_list { every(v, call) } else { one(v, call)? } }
+    answer.headers.push(("Cache-Control", if v.method == "POST" { FORGET } else { "public, max-age=3600" }))
+    answer
+}
+
+priv fn one(v: Visit, call: Call) -> Answer needs { Outside } fails { Trouble } {
+    let link = link_of(v, call.urls[0], call.languages)?
+    if call.is_text { return plain(200, "${v.origin}${link.share_path}\n") }
+    let out = describe(v, link)
+    let next = ""
+    std.url.push_with_query(mut next, "${v.origin}/api/preview", "url", "${v.origin}${link.share_path}", .Percent)
+    out.text("preview", next)
+    json_answer(200, out)
+}
+
+priv fn every(v: Visit, call: Call) -> Answer needs { Outside } {
+    let (lines, items): (Vec<str>, Vec<str>) = ([], [])
+    for raw in call.urls {
+        match (try link_of(v, raw, call.languages)) {
+            .Ok(link) => {
+                lines.push("${v.origin}${link.share_path}")
+                items.push(describe(v, link).done())
+            }
+            .Err(why) => {
+                lines.push(raw.clone())
+                let out = json.Object.new()
+                out.text("original", raw)
+                out.put("error", .Some(why.json()))
+                items.push(out.done())
+            }
+        }
+    }
+    if call.is_text { return plain(200, "${std.text.join(lines, "\n")}\n") }
+    let out = json.Object.new()
+    out.list("links", items)
+    json_answer(200, out)
+}

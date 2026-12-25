@@ -10,17 +10,24 @@ For a shorter link, paste the original URL into the [link builder](https://shari
 
 ## Make a short link with the API
 
-Send one public URL as plain text. Keep the query string so the parser can preserve a video start time or photo selection. No API key is required.
+Send the link. You get the short one back. No API key is required. [Try it in your browser](https://sharing.sh/developers).
 
 ```sh
-curl -fsS https://sharing.sh/link \
-  -H 'Content-Type: text/plain' \
-  --data-binary 'https://youtu.be/jNQXAC9IVRw?si=discard&t=1m5s'
+curl https://sharing.sh/api/link -d 'https://youtu.be/jNQXAC9IVRw?si=discard&t=1m5s'
 ```
 
-The response body is `/jNQXAC9IVRw?t=65`. Prepend `https://sharing.sh` and share the complete link as plain text. In this example the result is `https://sharing.sh/jNQXAC9IVRw?t=65`.
+The answer is `https://sharing.sh/jNQXAC9IVRw?t=65`. Send up to 25 links, one per line, to get them all back in the same order. Links we don’t know come back unchanged.
 
-| Original URL | Response path |
+For JSON, send JSON or use `GET`:
+
+```sh
+curl https://sharing.sh/api/link --json '{"urls": ["https://x.com/jack/status/20", "https://redd.it/173399"]}'
+curl 'https://sharing.sh/api/link?url=https://x.com/jack/status/20'
+```
+
+A link has `url`, `original`, `site`, `languages` and `preview`, the address that shows what is behind it. When something is wrong, `error` has a `code`, a `message` and a `hint`.
+
+| Original URL | Path of the short link |
 | --- | --- |
 | `https://x.com/jack/status/20?s=19` | `/x/jack/20` |
 | `https://www.instagram.com/p/CmUv48DLvxd/?img_index=2` | `/p/CmUv48DLvxd?i=2` |
@@ -40,9 +47,7 @@ For Hugging Face, send the public Hub URL, such as `https://huggingface.co/Qwen/
 
 For an app, use the public Claude Artifact or the homepage of the published ChatGPT Site on `name.account.chatgpt.site`. Shared ChatGPT conversations and Canvas links open the original, but may show a generic preview when hosted on Cloudflare. If the server can read a public chat, the preview can include the first answer. Do not send private chat or editor links.
 
-For a translated preview, prefix the request body with one or two [language codes](/languages.txt). Sending `/sv,es/https://x.com/jack/status/20` returns `/sv,es/x/jack/20`. A chat app requesting that link gets Swedish and Spanish in that order. Google Translate receives the public caption, abstract, description, answer excerpt or title only when a translated preview needs it. Long translations may cover only an excerpt. If translation fails, the original is available. Clicks always open the original.
-
-The API accepts a UTF-8 text body up to 4,096 bytes. It returns HTTP 200 with a relative path, HTTP 400 for an empty or unsupported URL, or HTTP 413 for a larger body. Send the URL itself without JSON quotes or a form field name.
+For a translated preview, add `"languages": ["sv", "es"]` with one or two [language codes](/languages.txt), or `languages=sv,es` with `GET`. The link becomes `/sv,es/x/jack/20`. A chat app requesting that link gets Swedish and Spanish in that order. Google Translate receives the public caption, abstract, description, answer excerpt or title only when a translated preview needs it. Long translations may cover only an excerpt. If translation fails, the original is available. Clicks always open the original.
 
 ## Papers and archive items
 
@@ -66,9 +71,13 @@ Depending on the record, the card can include the journal, publication date, sub
 
 Sharing.sh fits each Discord card into 3,000 bytes including formatting and links. If an abstract or description needs more room, the card includes an excerpt and a link to read the rest at the source. Other chat apps may shorten previews further. Some records lack an abstract. If the source metadata is unavailable, the link still opens the original URL.
 
-## Check a preview
+## See what is behind a link
 
-Send a public share path such as `/x/jack/20` as a plain text body to `POST /preview`. It fetches the post and returns JSON with a `component` field. The builder uses the same component as Discord, or an approximation with the thumbnail for YouTube players. The response is HTTP 404 when no preview is available. You can still share the path. Copying, sharing and opening the Discord preview in the builder all request this endpoint.
+```sh
+curl 'https://sharing.sh/api/preview?url=https://x.com/jack/status/20'
+```
+
+The answer has the post itself: `title`, `byline`, `avatar`, `text`, `published`, `media`, `counts` and an `image` to show. GitHub adds `github`, Hugging Face `hub`, SoundCloud `music` and papers `research`. `component` is the preview as Discord shows it, or an approximation with the thumbnail for YouTube players. The answer is HTTP 404 when there is no public preview. The link still works.
 
 For the nine sources above, read `research.abstract`, `research.authors` and `research.citation` for the original record before the card size limit applies. Each entry in `research.resources` is a pair containing a label and a URL. Missing values can be empty strings or arrays.
 

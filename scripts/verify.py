@@ -3,6 +3,7 @@
 import argparse
 import contextlib
 import html
+import json
 import http.client
 import re
 import time
@@ -12,6 +13,7 @@ VISITOR = "Sharing"
 CRAWLERS = "Discordbot/2.0", "Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)"
 FILES = {
     "/": "text/html",
+    "/developers": "text/html",
     "/languages.txt": "text/plain",
     "/parser.wasm.js": "text/javascript",
     "/right-click.zip": "application/zip",
@@ -102,6 +104,11 @@ for path, mime in FILES.items():
 expect("/healthz", ask("/healthz")[1], b"ok\n")
 for link, path in SHORTENED.items():
     expect(link, ask("/link", body=link)[1].decode(), path)
+for link, path in SHORTENED.items():
+    shared = urlsplit(ask("/api/link", body=link)[1].decode().strip())
+    expect("/api/link " + link, (bool(shared.netloc), shared._replace(scheme="", netloc="").geturl()), (True, path))
+response, answer = ask("/api/link?url=https://example.org/a")
+expect("/api/link", (response.status, json.loads(answer)["error"]["code"]), (400, "unsupported_url"))
 for path, target in CLICKS.items():
     response, _ = ask(path)
     expect(path, (response.status, response.headers["Location"]), (307, target))

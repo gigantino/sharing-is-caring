@@ -47,13 +47,15 @@ priv layer x.Posts.Edge: x.Posts needs { Js } {
 }
 
 priv fn visit(input: [u8]) -> sharing.Visit {
-    let parts = std.text.from_utf8_lossy(input).splitn("\n", 5)
+    let parts = std.text.from_utf8_lossy(input).splitn("\n", 7)
     sharing.Visit {
         method: parts[0].clone()
         origin: parts[1].clone()
         path: parts[2].clone()
         agent: parts[3].clone()
-        body: std.bytes.of_str(parts.get_cloned(4) ?? "")
+        accept: parts[4].clone()
+        kind: parts[5].clone()
+        body: std.bytes.of_str(parts.get_cloned(6) ?? "")
     }
 }
 

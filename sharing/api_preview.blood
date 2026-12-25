@@ -1,0 +1,148 @@
+namespace sharing
+
+priv fn previewed(v: Visit, call: Call, mut stale: Option<links.Post>) -> Answer needs { Outside } fails { Trouble } {
+    if call.is_list { fail trouble(400, "one_at_a_time", "Ask for one preview at a time.", "/api/link takes a list.") }
+    let link = link_of(v, call.urls[0], call.languages)?
+    let url = "${v.origin}${link.share_path}"
+    let .Some(preview) = lookup(link.post, mut stale) else {
+        fail trouble(404, "no_preview", "This post has no public preview right now.", "The link still works: $url")
+    }
+    let translations = translate.fetch(link, preview)
+    let story = preview.story
+    let found = if call.is_text {
+        let name = words.joined([story.title.clone(), story.handle.clone() ?? ""], " · ")
+        plain(200, "${words.joined([name, story.text.clone(), url], "\n\n")}\n")
+    } else {
+        let out = describe(v, link)
+        story.write(mut out)
+        out.text("image", portrait(v, link, preview))
+        if !translations.is_empty() { out.list("translations", versions(link, translations)) }
+        extras(mut out, preview.extra)
+        let chat = page.render(page.Reading { link, origin: v.origin.clone(), crawler: .Preview, translations }, preview)
+        out.merge(chat)
+        json_answer(200, out)
+    }
+    let keep = std.num.min(preview.keep_s, 300)
+    found.headers.push(("Cache-Control", if v.method == "POST" || keep == 0 { FORGET } else { "public, max-age=$keep" }))
+    found
+}
+
+priv fn content.Story.write(story: content.Story, mut out: json.Object) {
+    out.text("title", story.title)
+    out.text("byline", story.handle.clone() ?? "")
+    out.text("avatar", story.avatar.clone() ?? "")
+    out.text("text", story.text)
+    out.text("language", story.language.clone() ?? "")
+    if story.published is .Some(seconds) {
+        out.text("published", std.time.format_rfc3339(std.time.Timestamp { ns: seconds * 1_000_000_000 }))
+    }
+    out.list("media", [piece(media) for media in story.media])
+    let counts = json.Object.new()
+    for (key, count) in [
+        ("likes", story.counts.likes), ("replies", story.counts.replies), ("reposts", story.counts.reposts),
+        ("quotes", story.counts.quotes), ("bookmarks", story.counts.bookmarks), ("views", story.counts.views),
+    ] { counts.count(key, count) }
+    out.put("counts", .Some(counts.done()))
+}
+
+priv fn piece(media: content.Media) -> str {
+    let out = json.Object.new()
+    out.text("type", if media.video.is_some() { "video" } else { "image" })
+    out.text("image", media.image)
+    out.text("video", media.video.clone() ?? "")
+    if media.size is .Some(size) {
+        out.count("width", .Some(size.width))
+        out.count("height", .Some(size.height))
+    }
+    out.count("seconds", media.seconds)
+    out.text("alt", media.alt)
+    out.done()
+}
+
+priv fn portrait(v: Visit, link: links.Link, preview: content.Preview) -> str {
+    let media = preview.story.media
+    if !media.is_empty() { return media[0].image.clone() }
+    if !cards.can_draw(link, preview) { return "" }
+    card_link.address(.Full, v.origin, link, preview) ?? ""
+}
+
+priv fn versions(link: links.Link, texts: Vec<Option<str>>) -> Vec<str> {
+    let shown: Vec<str> = []
+    for i in 0..std.num.min(texts.len(), link.languages.len()) {
+        let out = json.Object.new()
+        out.text("language", link.languages[i].code)
+        out.text("text", texts[i].clone() ?? "")
+        shown.push(out.done())
+    }
+    shown
+}
+
+priv fn extras(mut out: json.Object, extra: content.Extra) {
+    match extra {
+        .Quoted(quote) => {
+            let inner = json.Object.new()
+            inner.text("url", quote.url)
+            quote.story.write(mut inner)
+            out.put(if quote.repost { "reposted" } else { "quoted" }, .Some(inner.done()))
+        }
+        .GitHub(details) => github_facts(mut out, details),
+        .Hub(hub) => out.put("hub", .Some(std.json.encode(hub))),
+        .Music(music) => out.put("music", .Some(std.json.encode(music))),
+        _ => {}
+    }
+}
+
+priv fn github_facts(mut out: json.Object, details: content.GitHub) {
+    let facts = json.Object.new()
+    facts.text("repository", details.repo)
+    if details.state is .Some(state) { facts.text("state", state.label()) }
+    if details.changes is .Some(lines) {
+        facts.count("added", .Some(lines.added))
+        facts.count("removed", .Some(lines.removed))
+    }
+    if details.repository is .Some(repo) {
+        for (key, count) in [
+            ("stars", repo.stars), ("forks", repo.forks), ("contributors", repo.contributors), ("commits", repo.commits),
+            ("issues", repo.issues), ("pull_requests", repo.pulls), ("releases", repo.releases),
+        ] { facts.count(key, count) }
+        facts.text("license", repo.license.clone() ?? "")
+        facts.text("branch", repo.branch.clone() ?? "")
+        let shares: Vec<str> = []
+        for language in repo.languages {
+            let share = json.Object.new()
+            share.text("name", language.name)
+            share.put("percent", .Some("${language.tenths / 10}.${language.tenths % 10}"))
+            shares.push(share.done())
+        }
+        facts.list("languages", shares)
+    }
+    out.put("github", .Some(facts.done()))
+}
+
+priv fn help(origin: str) -> str {
+    let api = "$origin/api"
+    """
+    sharing.sh turns a public link into a short one that shows a rich preview in chat.
+    No key, no sign-up. It works from any website too.
+
+    Make a link
+      curl $api/link -d 'https://x.com/jack/status/20?s=19'
+      $origin/x/jack/20
+
+    Make many at once (links we don't know stay as they are)
+      curl $api/link --data-binary @links.txt
+
+    See what is behind a link, as JSON
+      curl '$api/preview?url=https://x.com/jack/status/20'
+
+    Good to know
+      - Send text and you get text. Send JSON, or use GET, and you get JSON.
+      - JSON takes "url", or "urls" for a list, and "languages" such as ["sv", "es"].
+      - Add -H 'Accept: application/json' or 'text/plain' to choose yourself.
+      - Errors say what went wrong and what to try.
+
+    Try it in your browser: $origin/developers
+    OpenAPI: $origin/openapi.json
+
+    """
+}

@@ -131,7 +131,7 @@ priv fn percent_encode(text: view str) -> str {
     encoded.to_str() ?? ""
 }
 
-priv fn query(params: view str, key: view str) -> str fails { NotFound } {
+pub fn query(params: view str, key: view str) -> str fails { NotFound } {
     let rest = params
     while !rest.is_empty() {
         let (pair, tail) = cut(rest, '&')

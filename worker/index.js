@@ -39,7 +39,8 @@ async function drawn(answer, env, request, ctx) {
 export default {
   async fetch(request, env, ctx) {
     const { origin, pathname, search } = new URL(request.url)
-    const visit = [request.method, origin, pathname + search, request.headers.get('User-Agent') ?? '']
+    const header = name => request.headers.get(name) ?? ''
+    const visit = [request.method, origin, pathname + search, header('User-Agent'), header('Accept'), header('Content-Type')]
     const job = {
       request,
       version: env.VERSION?.id,
