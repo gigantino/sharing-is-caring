@@ -16,7 +16,9 @@ import { inspect } from './sandbox.js'
 
 const send = (path, body) => fetch('https://test.invalid' + path, { method: 'POST', body: JSON.stringify(body) })
 const limiter = name => ({ limit: async () => ({ success: (await send('/limit', { name })).ok }) })
+const frame = async (body, width, { time }) => send('/frame', { width, time, bytes: (await new Response(body).arrayBuffer()).byteLength })
 const fakes = {
+  MEDIA: { input: body => ({ transform: ({ width }) => ({ output: options => ({ response: () => frame(body, width, options) }) }) }) },
   BROWSER: { script: (code, options) => send('/script', { engine: options.browser ?? 'chromium' }), closeSession: id => send('/close', { id }) },
   LAUNCHES: limiter('LAUNCHES'), STATELESS: limiter('STATELESS'), VERSION: { id: 'test' }
 }
@@ -98,6 +100,7 @@ export async function site(t, { browser, web = () => new Response(null, { status
         }
         const body = await request.json()
         if (url.pathname === '/limit') return new Response()
+        if (url.pathname === '/frame') return new Response(`${body.width} wide at ${body.time} of ${body.bytes} bytes`)
         calls.push(url.pathname === '/close' ? 'close' : body.engine)
         return url.pathname === '/close' ? new Response() : browser(body)
       } } }

@@ -7,6 +7,12 @@ const clip = (name, more) => ({
 })
 const photo = (name, more) => ({ media_url_https: `https://pbs.twimg.com/${name}.jpg`, ...more })
 const sam = { name: 'Sam', screen_name: 'sam' }
+const jpeg = data => Buffer.from(data, 'base64')
+const dark = jpeg('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDACgcHiMeGSgjISMtKygwPGRBPDc3PHtYXUlkkYCZlo+AjIqgtObDoKrarYqMyP/L2u71////m8H////6/+b9//j/2wBDASstLTw1PHZBQXb4pYyl+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj/wAARCAAIAAgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AIwAP//Z')
+const light = jpeg('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDACgcHiMeGSgjISMtKygwPGRBPDc3PHtYXUlkkYCZlo+AjIqgtObDoKrarYqMyP/L2u71////m8H////6/+b9//j/2wBDASstLTw1PHZBQXb4pYyl+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj/wAARCAAIAAgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAP/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAwT/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCIA1b/2Q==')
+const film = (name, seconds) => clip(name, {
+  video_info: { duration_millis: seconds * 1000 - 317, variants: [mp4(`https://video.twimg.com/${name}.mp4`)] }
+})
 const byline = '## [Sam](https://x.com/sam/status/20)\n-# @sam · X'
 
 cases('X', {
@@ -35,13 +41,41 @@ cases('X', {
       text: 'EU countries have voted 🇪🇺', favorite_count: 42516, reply_count: 1878, retweet_count: 5694
     },
     'slack /x/20': [
-      'og:title EU countries have voted 🇪🇺', 'twitter:title EU countries have voted 🇪🇺', 'og:site_name @teslaeurope · X',
+      'og:title EU countries have voted 🇪🇺', 'twitter:title EU countries have voted 🇪🇺', 'og:site_name Tesla Europe & Africa (@teslaeurope) · X',
       'og:description 42.5K likes · 1.9K replies · 5.7K reposts',
       'og:image https://pbs.twimg.com/profile_images/tesla_200x200.jpg',
       'twitter:card summary'
     ],
     'telegram /x/20': ['og:title Tesla Europe & Africa (@teslaeurope)', 'og:description EU countries have voted 🇪🇺',
       '!og:image']
+  },
+  'a black poster gives way to a later frame, except in Discord, which plays the video': {
+    web: { 'pbs.twimg.com/dark': dark, 'pbs.twimg.com/light': light, 'video.twimg.com/dark.mp4': 'clip' },
+    tweet: {
+      id_str: '20', user: { name: 'Kit', screen_name: 'kit' }, text: 'BLOOD', favorite_count: 2103,
+      mediaDetails: [film('dark', 224), film('light', 7)]
+    },
+    'slack /x/20': [
+      'og:title BLOOD', 'og:site_name Kit (@kit) · X', 'og:description 3:44 video · 2.1K likes',
+      'og:image https://sharing.sh/media/x/20/0.jpg', 'og:video https://video.twimg.com/dark.mp4'
+    ],
+    'slack /x/kit/20/v2': ['og:description 0:07 video · 2.1K likes', 'og:image https://pbs.twimg.com/light.jpg'],
+    'telegram /x/20': ['og:image https://sharing.sh/media/x/20/0.jpg', '!3:44'],
+    'discord /x/20': ['og:image https://pbs.twimg.com/dark.jpg', '!/media/', '!3:44'],
+    'image /media/x/20/0.jpg': '960 wide at 5s of 4 bytes',
+    'image /media/x/20/1.jpg': 'https://pbs.twimg.com/light.jpg',
+    'image /media/x/20/2.jpg': 404,
+    'image /media/x/20/quote-0.jpg': 404,
+    asks: { 'pbs.twimg.com/dark': 1, 'pbs.twimg.com/light': 1, 'video.twimg.com/dark.mp4': 1 }
+  },
+  'a quoted video with a black poster gets a frame too': {
+    web: { 'pbs.twimg.com/dark': dark, 'video.twimg.com/dark.mp4': 'clip' },
+    tweet: {
+      id_str: '20', user: sam, text: 'Look',
+      quoted_tweet: { id_str: '21', user: { name: 'Kit', screen_name: 'kit' }, text: 'BLOOD', mediaDetails: [film('dark', 3)] }
+    },
+    'slack /x/20': ['og:image https://sharing.sh/media/x/20/quote-0.jpg', '0:03 video'],
+    'image /media/x/20/quote-0.jpg': '960 wide at 1s of 4 bytes'
   },
   'only media from X is shown, in order, and one item can be selected': {
     tweet: {

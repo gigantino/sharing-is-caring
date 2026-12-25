@@ -24,7 +24,7 @@ test('crawlers of one post share one browser and its answer', async t => {
   assert.deepEqual(first.body, second.body)
   assert.match(first.body.toString(), /og:video" content="https:\/\/video\.twimg\.com/)
   await read('/x/' + openai)
-  assert.deepEqual(calls, ['chromium', 'close', 'x.com/OpenAI/status/' + openai, 't.co/yxeFEKZcGW'])
+  assert.deepEqual(calls.filter(call => !call.startsWith('pbs.')), ['chromium', 'close', 'x.com/OpenAI/status/' + openai, 't.co/yxeFEKZcGW'])
 })
 
 test('without a browser the post comes from public pages and is completed right after', async t => {
@@ -37,7 +37,7 @@ test('without a browser the post comes from public pages and is completed right 
   calls.length = 0
   const whole = await read('/x/' + thso)
   assert.match(whole.body.toString(), / likes/)
-  assert.deepEqual(calls, [])
+  assert.deepEqual(calls.filter(call => !call.startsWith('pbs.')), [])
 })
 
 test('an update of the X object does not lose the post', async t => {

@@ -65,6 +65,9 @@ priv fn respond(v: Visit, mut stale: Option<links.Post>) -> Answer needs { Outsi
         return Answer { status: 303, headers: [("Location", builder), ("Cache-Control", "$FORGET")] }
     }
     if v.path.starts_with("/card/") { return card(v, mut stale) }
+    if (try route.strip_prefix("/media/x/")) is .Ok(file) {
+        return frame(file, mut stale) ?? plain(404, "Media unavailable.")
+    }
     if (try route.strip_prefix("/media/instagram/")) is .Ok(file) {
         return attachment(file, mut stale) ?? plain(404, "Media unavailable.")
     }
@@ -83,6 +86,7 @@ priv fn respond(v: Visit, mut stale: Option<links.Post>) -> Answer needs { Outsi
         return if posted { plain(404, "Preview unavailable.") } else { go(link.into_destination(v.agent), FORGET) }
     }
     if crawler is .Telegram && playable(link, preview.story) is .Some(video) { return go(video, FORGET) }
+    if !crawler.is_discord() { preview = x.brighten(link, preview, v.origin) }
     let translations = translate.fetch(link, preview)
     let shown = page.render(page.Reading { link, origin: v.origin.clone(), crawler, translations }, preview)
     let kind = if posted { "application/json" } else { "text/html; charset=utf-8" }
@@ -122,6 +126,17 @@ priv fn playable(link: links.Link, story: content.Story) -> Option<str> needs { 
     let range = reply.header("Content-Range")?
     let size = std.num.parse_u64(range[(range.rfind("/") ?? return .None) + 1..]) ?? return .None
     if reply.status == 206 && size <= TELEGRAM_VIDEO_LIMIT { .Some(video) } else { .None }
+}
+
+priv fn frame(file: str, mut stale: Option<links.Post>) -> Option<Answer> needs { Outside } {
+    let path = file.split_once("/") ?? return .None
+    let name = path.after.strip_suffix(".jpg") ?? return .None
+    let link = links.Link.parse("/x/${path.before}") ?? return .None
+    if link.post != links.Post.X(path.before) { return .None }
+    let still = x.find_still(lookup(link.post, mut stale)?, "$name")?
+    let found = go(still.poster, FORGET)
+    found.headers.push(("Still", "${still.second} ${still.video}"))
+    .Some(found)
 }
 
 priv fn attachment(file: str, mut stale: Option<links.Post>) -> Option<Answer> needs { Outside } {

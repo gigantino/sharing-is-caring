@@ -1,0 +1,10 @@
+namespace cards
+
+priv const NEARLY_BLACK: u64 = 10
+
+pub fn is_dark(photo: [u8]) -> bool {
+    let seen = image.jpeg_decode_with(photo, image.Caps { max_pixels: 64 * 64 }, image.JpegOptions {}) ?? return false
+    let light: u64 = 0
+    for i in 0..seen.pixels.len() { if i % 4 != 3 { light += seen.pixels[i].to_u64() } }
+    light < NEARLY_BLACK * 3 * (seen.pixels.len() / 4)
+}

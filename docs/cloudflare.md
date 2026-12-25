@@ -14,7 +14,7 @@ npm test
 npm run dev
 ```
 
-`npm test` runs the finished Worker against simulated sites, one [table of cases](../tests/sites) per site. `BUILD=/path/to/build npm test` tests another build. `npm run dev` starts it at [localhost:8787](http://127.0.0.1:8787). Browsers on Cloudflare are not available there, so X posts come from X's public pages.
+`npm test` runs the finished Worker against simulated sites, one [table of cases](../tests/sites) per site. `BUILD=/path/to/build npm test` tests another build. `npm run dev` starts it at [localhost:8787](http://127.0.0.1:8787). Cloudflare’s browsers and video tools are not available there, so X posts come from X's public pages and keep their posters.
 
 ## Deploy on your domain
 
@@ -36,6 +36,7 @@ The extension always uses sharing.sh.
 - **Files and local redirects are free.** Cloudflare serves the [static files](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/), and the [service worker](redirects.md) answers clicks in the browser.
 - **Everything else is one Worker request.** That covers other clicks, `/link`, `/preview`, crawlers and PNG cards. Previews and cards stay in the [cache](https://developers.cloudflare.com/workers/runtime-apis/cache/) of each Cloudflare location, usually for five minutes.
 - **An X post starts a browser.** X gives posts to its own widget, so [Browser Run](https://developers.cloudflare.com/browser-run/) loads that widget once. A second engine helps when the first is slow, and X's public pages when both are. One [Durable Object](https://developers.cloudflare.com/durable-objects/) per post shares the answer between locations and deletes itself afterwards. Each engine may start ten times a minute per location.
+- **A black video poster costs one frame.** The [media binding](https://developers.cloudflare.com/stream/transform-videos/bindings/) reads the first 4 MB of the video and returns a still, which stays in the cache for a day. The binding is in beta and free for now.
 
 One running copy of the Worker can wait for about 57 previews at the same time. Further chat apps get the original link without a preview until one is done, and clicks are never held back. The limit is `MOST_BUSY_BYTES` in [sandbox.js](../worker/sandbox.js), which keeps a copy within its 128 MB of memory.
 

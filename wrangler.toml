@@ -28,6 +28,9 @@ enabled = false
 [browser]
 binding = "BROWSER"
 
+[media]
+binding = "MEDIA"
+
 [version_metadata]
 binding = "VERSION"
 

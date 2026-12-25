@@ -1,5 +1,17 @@
 namespace page.slack
 
+pub const LINE_CHARS: u64 = 80
+
+pub fn byline(story: content.Story) -> str {
+    let name = words.excerpt(story.title, 72, 1)
+    if story.handle is .Some(handle) { "$name (${words.excerpt(handle, 72, 1)})" } else { name }
+}
+
+pub fn video_length(media: Vec<content.Media>) -> str {
+    let seconds = (media.get_view(0) ?? return "").seconds ?? return ""
+    "${links.playback_time(seconds)} video"
+}
+
 pub fn headline(post: page.social.Post, text: str) -> str {
     let source = if post.versions.len() > 0 { post.versions[0].1.clone() } else { "$text" }
     let paragraphs = [words.trimmed(part) for part in source.split("\n\n") if words.trimmed(part) != ""]

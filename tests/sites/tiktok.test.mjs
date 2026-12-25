@@ -23,7 +23,7 @@ cases('TikTok', {
       `[${cdn}cover.image?x-signature=a] Video by @scout2015`,
       '-# 35.5K likes · 5.6K comments · 1 share · 669 bookmarks · 161.5K views', '!secret', '!.mp4'
     ],
-    [`slack /tt/${id}`]: ['og:site_name @scout2015 · TikTok', 'og:title Guess the name'],
+    [`slack /tt/${id}`]: ['og:site_name Scout (@scout2015) · TikTok', 'og:title Guess the name'],
     asks: { 'www.tiktok.com': 1 }
   },
   'a photo post shows what fits and links to the rest': {

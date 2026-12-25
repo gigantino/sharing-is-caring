@@ -31,17 +31,19 @@ pub fn render(r: page.Reading, preview: content.Preview) -> str {
         versions
         link
     }
-    let stats = page.counts_line(post.link.post, story.counts, is_slack)
-    let budget = if is_slack { SLACK_DESCRIPTION_BYTES } else { DESCRIPTION_BYTES }
-    let text = post.text(budget.saturating_sub(stats.len() + 2))
-    let (title, site) = post.headline(r.crawler, text)
     let media = post.media.clone()
     if post.extra is .Quoted(quote) && media.is_empty() && post.link.media_index.is_none() {
         media = quote.story.media.clone()
     }
+    let length = if is_slack { page.slack.video_length(media) } else { "" }
+    let stats = words.dotted([length, page.counts_line(post.link.post, story.counts, is_slack)])
+    let budget = if is_slack { SLACK_DESCRIPTION_BYTES } else { DESCRIPTION_BYTES }
+    let text = post.text(budget.saturating_sub(stats.len() + 2))
+    let (title, site) = post.headline(r.crawler, text)
+    let is_cut = is_slack && title.char_count() > page.slack.LINE_CHARS
     let document = page.Document {
         site
-        description: words.joined([after_title(text, title), stats], "\n\n")
+        description: words.joined([if is_cut { text } else { after_title(text, title) }, stats], "\n\n")
         title
         accent: post.accent
         player: page.player.tags(post.link, preview.extra)
@@ -103,7 +105,8 @@ priv fn Post.headline(post: Post, crawler: page.Crawler, text: str) -> (str, str
     if crawler is .Slack {
         let is_repost = post.extra is .Quoted(quote) && quote.repost
         let title = words.excerpt(page.slack.headline(post, text), limit, 1)
-        return (title, if is_repost { "Reposted by $source" } else { source })
+        let byline = words.dotted([page.slack.byline(story), site])
+        return (title, if is_repost { "Reposted by $byline" } else { byline })
     }
     let name = if story.handle is .Some(handle) { "${story.title} ($handle)" } else { story.title.clone() }
     (words.excerpt(name, limit, 1), site)

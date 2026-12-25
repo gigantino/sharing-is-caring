@@ -113,6 +113,18 @@ test "Slack leads with the text and continues below it" {
     assert tag(shown("/p/code", .Slack, post)?, "og:title") == "Two \"gulls\" & a boat"
 }
 
+test "Slack repeats what its one line of title cannot show, and says how long a video is" {
+    let long = "${"word ".repeat(20)}end"
+    let video = content.Media { image: "a", video: .Some("b"), seconds: .Some(3_725) }
+    let post = content.Story { handle: .Some("@sam"), media: [video], ..story("Sam", long) }
+    let html = shown("/x/sam/20", .Slack, content.Preview { story: post.clone() })?
+    assert tag(html, "og:title") == long
+    assert tag(html, "og:description") == "$long\n\n1:02:05 video"
+    assert tag(html, "og:site_name") == "Sam (@sam) · X"
+    let elsewhere = shown("/x/sam/20", .OpenGraph, content.Preview { story: post })?
+    assert tag(elsewhere, "og:description") == long
+}
+
 test "a video player title makes room for its counts in Discord" {
     let video = content.Preview { story: story("📽️".repeat(12), "Channel") }
     video.story.counts = content.Counts { views: .Some(451_244_441), likes: .Some(20_183_395) }

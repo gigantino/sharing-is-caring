@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "sh build.sh",
-    "dev": "npm run build && wrangler dev",
+    "dev": "npm run build && wrangler dev --local",
     "test": "node --test --test-concurrency=2 tests/*.test.mjs tests/sites/*.test.mjs",
     "deploy": "npm run build && wrangler deploy"
   },

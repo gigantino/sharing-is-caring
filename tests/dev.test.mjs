@@ -8,7 +8,7 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 
 test('the files, short links and redirects work the way Wrangler serves them', async t => {
   const site = await startWorker({
-    config: root + 'wrangler.toml', dev: { server: { hostname: '127.0.0.1', port: 0 }, watch: false, logLevel: 'error' }
+    config: root + 'wrangler.toml', dev: { server: { hostname: '127.0.0.1', port: 0 }, watch: false, remote: false, logLevel: 'error' }
   })
   t.after(() => site.dispose())
   const { origin } = await site.url
