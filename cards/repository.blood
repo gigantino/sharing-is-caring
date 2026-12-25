@@ -95,7 +95,7 @@ priv fn Canvas.languages(mut c: Canvas, left: f64, y: f64, languages: Vec<conten
             let _ = c.text(x, y, number, "+$more")
             break
         }
-        c.dot(x + 12.0, y, 11.0, language.color)
+        if language.name != "Blood" || !c.mark(x - 3.0, y, 32.0, "Blood") { c.dot(x + 12.0, y, 11.0, language.color) }
         let end = c.text(x + 38.0, y, name, name.fit(language.name, room, false))
         x = c.text(end + 12.0, y, number, percent) + 44.0
     }

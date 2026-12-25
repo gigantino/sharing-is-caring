@@ -28,6 +28,8 @@ pub fn fetch(repo: str) -> content.Preview needs { web.Upstream } fails { web.Re
     let name = json.text(about, ["repoName"]) ?? fail .Invalid
     let title = "$owner/$name"
     let files = embedded(shown, "overviewFiles")
+    let reported = languages(std.json.Cursor.new(answers.texts[2]))
+    let shares = try with_blood(title, shown.to_owned(), reported)
     let is_archived = json.flag(about, ["repo", "isArchived"]) ?? false
     let details = content.GitHub {
         repo: title.clone()
@@ -40,7 +42,7 @@ pub fn fetch(repo: str) -> content.Preview needs { web.Upstream } fails { web.Re
             tags: json.count(about, ["sections", "releases", "tagCount"])
             contributors: json.count(people, ["contributorCount"])
             avatar_ids: portraits(people)
-            languages: languages(std.json.Cursor.new(answers.texts[2]))
+            languages: if shares is .Ok(found) { found.clone() } else { reported.clone() }
             commits: github.number(json.text(embedded(shown, "commitCount"), []) ?? "")
             branch: json.text(embedded(shown, "refInfo"), ["name"])
             issues: open(shown, "issues")
@@ -54,7 +56,7 @@ pub fn fetch(repo: str) -> content.Preview needs { web.Upstream } fails { web.Re
     let author = github.Author { avatar: "https://avatars.githubusercontent.com/u/$id?s=192&v=4" }
     let found = github.preview(details, title, json.text(about, ["description"]) ?? "", author, .None)
     if artwork(shown) is .Some(picture) { found.story.media.push(picture) }
-    answers.told(found)
+    answers.told(found).partial(shares.is_err())
 }
 
 priv fn portraits(people: std.json.Cursor) -> Vec<u64> {

@@ -49,6 +49,8 @@ Repositories with a custom social preview on GitHub keep that image. Discord sho
 
 The accent follows GitHub’s color for the most-used language. If GitHub reports no language, the accent stays mint. The language bar shows the proportions and labels as many languages as fit.
 
+GitHub [does not count Blood yet](https://github.com/github-linguist/linguist/pull/8427), so the server adds it. When a repository’s page mentions Blood, it reads the file sizes from [GitHub’s API](https://docs.github.com/en/rest/git/trees) and the marks in `.gitattributes`. Copied, generated and example files do not count. A project that files its `.blood` files under another language, such as `linguist-language=Rust`, gets them back as Blood. If the API does not answer, the bar shows what GitHub reports.
+
 Slack and other apps get a cover with the owner’s avatar, name, description, default branch and license above the counts and languages. The image description lists them too. Discord’s phone app puts an **ALT** button over the lower left corner of an image, so cards for Discord keep only the logo there. GitHub caps large issue and pull request counts at **5K+**.
 
 A cover leaves out the name and description if they are too long or use characters the image fonts can’t draw.

@@ -36,6 +36,53 @@ test "licenses, languages and artwork are read as GitHub writes them" {
     assert artwork("<meta property=\"og:image\" content=\"https://repository-images.githubusercontent.com/1/a\">").is_some()
 }
 
+priv fn shares(files: [(str, u64)], attributes: str, reported: [(str, u16)]) -> str {
+    let tree = ["{\"path\":\"$path\",\"size\":$size}" for (path, size) in files]
+    let languages = [content.Language { name: "$name", tenths, color: 1 } for (name, tenths) in reported]
+    let rules = rules(attributes)
+    let weights = weigh(std.json.Cursor.new("{\"tree\":[{\"path\":\"src\"},${std.text.join(tree, ",")}]}"), rules, languages)
+    std.text.join(["${language.name} ${language.percentage()}" for language in counted(languages, weights, rules)], ", ")
+}
+
+test "Blood gets its share of the languages that GitHub reports" {
+    let files: Vec<(str, u64)> = [("a.blood", 900), ("b/tool.py", 75), ("x.c", 25), ("README.md", 5_000)]
+    assert shares(files, "", [("Python", 750), ("C", 250)]) == "Blood 90%, Python 7.5%, C 2.5%"
+    assert shares(files, "", [("Python", 700), ("C", 200), ("Other", 100)]) == "Blood 89%, Python 7.7%, C 2.2%, Other 1.1%"
+    assert shares([("a.blood", 9)], "", []) == "Blood 100%"
+    assert shares([("a.py", 9)], "", [("Python", 1000)]) == "Python 100%"
+    assert shares([("a.blood", 9)], "", [("Just", 1000)]) == "Just 100%"
+}
+
+test "copied, generated and example files do not count, unless the project says so" {
+    let files: Vec<(str, u64)> = [
+        ("app/main.blood", 100), ("app/table.blood", 900), ("pkg/svg/a.blood", 900), ("docs/a.blood", 900), ("run.sh", 50),
+    ]
+    let marks = "# Ours\n*.png binary\napp/table.blood linguist-generated=true\npkg/** linguist-vendored\n"
+    assert shares(files, marks, [("Shell", 1000)]) == "Blood 66.7%, Shell 33.3%"
+    assert shares(files, "$marks/docs/* -linguist-documentation", [("Shell", 1000)]) == "Blood 95.2%, Shell 4.8%"
+}
+
+test "Blood that a project files under another language gets its own name back" {
+    let files: Vec<(str, u64)> = [("a.blood", 900), ("b.rs", 100), ("c.java", 111)]
+    let reported: Vec<(str, u16)> = [("Rust", 900), ("Java", 100)]
+    assert shares(files, "*.blood linguist-language=Rust", reported) == "Blood 81%, Java 10%, Rust 9%"
+    assert shares([("a.blood", 9)], "*.blood linguist-language=Rust", [("Rust", 1000)]) == "Blood 100%"
+    let hidden = "*.blood linguist-language=Rust -linguist-detectable"
+    assert shares([("a.blood", 300), ("b.js", 100)], hidden, [("JavaScript", 1000)]) == "Blood 75%, JavaScript 25%"
+}
+
+test "patterns match the way .gitattributes writes them" {
+    for (pattern, path) in [
+        ("*.blood", "a/b.blood"), ("pkg/**", "pkg/a/b.c"), ("/gen/*.blood", "gen/a.blood"), ("**/gen.blood", "a/gen.blood"),
+        ("a?.c", "x/ab.c"), ("*_gen*.blood", "x/a_gen_b.blood"),
+    ] {
+        assert covers(rules("$pattern linguist-vendored")[0], path)
+    }
+    for (pattern, path) in [("*.blood", "a.bloody"), ("pkg/**", "a/pkg/b.c"), ("a.c", "ba.c"), ("a?.c", "a.c")] {
+        assert !covers(rules("$pattern linguist-vendored")[0], path)
+    }
+}
+
 test "the commit graph becomes heights, and a week with commits is never empty" {
     let graph = "<polyline points=\"0,1.0 3,1.04 6,15.0 9,29.0 \" stroke=\"#8cc665\">"
     assert heights(graph) == [0, 1, 50, 100]

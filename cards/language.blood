@@ -17,6 +17,11 @@ priv const LANGUAGES: [(str, str); 50] = [
     ("WebAssembly", ".wat .wasm"),
 ]
 
+pub fn Language.endings(name: str) -> Vec<str> {
+    for (known, endings) in LANGUAGES { if known == name { return endings.split(" ") } }
+    []
+}
+
 pub fn Language.of(file: str) -> Language {
     let path = file.ascii_lower_str()
     for (name, endings) in LANGUAGES {

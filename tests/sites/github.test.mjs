@@ -34,8 +34,24 @@ cases('GitHub repositories', {
     'slack /gh/o/r': ['Rust 80.4%', /twitter:image https:\/\/sharing\.sh\/card\/(?!.*discord)/],
     asks: {
       [sidebar + 'languages']: 1, [graph]: 1, 'avatars.githubusercontent.com/u/1': 1,
-      'avatars.githubusercontent.com/u/4': 0, 'example.org': 0
+      'avatars.githubusercontent.com/u/4': 0, 'example.org': 0, 'api.github.com': 0
     }
+  },
+  'Blood counts as a language, although GitHub does not know it yet': {
+    web: {
+      [sidebar + 'about']: about,
+      [sidebar + 'contributors']: people,
+      [sidebar + 'languages']: { languages: [{ name: 'Python', percentage: 100, color: '#3572A5' }] },
+      [graph]: '',
+      'github.com/o/r': 'workspace.blood',
+      [raw + 'HEAD/.gitattributes']: 'gen.blood linguist-generated',
+      'api.github.com/repos/o/r/git/trees/HEAD': { tree: [
+        { path: 'src', type: 'tree' }, { path: 'src/a.blood', size: 950 }, { path: 'gen.blood', size: 9000 }, { path: 'b.py', size: 50 }
+      ] }
+    },
+    'discord /gh/o/r': ['accent #cf1020', 'Blood 95% · Python 5%'],
+    'slack /gh/o/r': ['Blood 95% · Python 5%'],
+    asks: { 'api.github.com': 1, [raw + 'HEAD/.gitattributes']: 1 }
   },
   'artwork chosen by the project stays, with the facts beside it': {
     web: {

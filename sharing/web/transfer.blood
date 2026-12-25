@@ -1,5 +1,7 @@
 namespace web
 
+pub const TOO_MANY_REQUESTS: u16 = 429
+
 pub struct Transfer {
     priv get: Get
     priv reply: Reply = Reply {}
@@ -56,7 +58,8 @@ pub fn Transfer.finish(move t: Transfer) -> Outcome fails { Refused } {
     let status = t.reply.status
     if t.next is .Some(get) { return .Moved(get.clone()) }
     if t.get.read is .Headers { return .Done(t.reply) }
-    if !is_ok(status) { fail .Status(status) }
+    let is_spent = status == 403 && t.reply.header("X-RateLimit-Remaining") is .Some("0")
+    if !is_ok(status) { fail .Status(if is_spent { TOO_MANY_REQUESTS } else { status }) }
     if t.get.read is .Between { limit, .. } {
         if !t.inside { fail .Invalid }
         if t.held.len() > limit { fail .TooLarge }

@@ -3,7 +3,6 @@ namespace worker
 priv const CHUNK: u64 = 64 * 1024
 priv const ENDED: i32 = -1
 priv const TIMED_OUT: i32 = -2
-priv const TOO_MANY_REQUESTS: u16 = 429
 priv const MOST_RETRIES: u64 = 2
 
 priv struct Call {
@@ -67,9 +66,9 @@ priv fn Call.step(mut call: Call, mut buffer: Vec<u8>) needs { Js } {
 
 priv fn is_overused(outcome: Result<web.Outcome, web.Refused>) -> bool {
     match outcome {
-        .Ok(.Done(reply)) => reply.status == TOO_MANY_REQUESTS,
+        .Ok(.Done(reply)) => reply.status == web.TOO_MANY_REQUESTS,
         .Ok(.Moved(_)) => false,
-        .Err(why) => why == web.Refused.Status(TOO_MANY_REQUESTS),
+        .Err(why) => why == web.Refused.Status(web.TOO_MANY_REQUESTS),
     }
 }
 

@@ -24,7 +24,8 @@ test('a request that was refused for its shared address takes another way, twice
   const { read } = await site(t, { web: (url, request) => {
     if (embed(url)) return new Response('')
     ways.push(request.cf?.cacheEverything ? 'cache layer' : 'direct')
-    return refusals-- > 0 ? new Response(null, { status: 429 }) : new Response(page)
+    const spent = { status: 403, headers: { 'X-RateLimit-Remaining': '0' } }
+    return refusals-- > 0 ? new Response(null, refusals % 2 ? { status: 429 } : spent) : new Response(page)
   } })
   assert.equal((await read('/p/' + code)).status, 200)
   assert.deepEqual(ways, ['direct', 'cache layer', 'cache layer'])
