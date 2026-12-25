@@ -13,7 +13,7 @@ pub fn fetch(id: str) -> content.Preview needs { web.Upstream } fails { web.Refu
     let (video, player) = web.text_with(about, block(watch, "ytInitialPlayerResponse = ", "</script>"))?
     let details = from_player(player)
     if details.is_empty() {
-        details = from_page(web.text(block(watch, "ytInitialData = ", "\"compositeVideoPrimaryInfoRenderer\"")) ?? "")
+        details = from_page(web.text(block(watch, "ytInitialData = ", "\"secondaryResults\":")) ?? "")
     }
     preview(video, details) ?? fail .Invalid
 }

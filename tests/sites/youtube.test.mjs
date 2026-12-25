@@ -10,8 +10,10 @@ const player = 'ytInitialPlayerResponse = ' + JSON.stringify({
 }) + ';</script>'
 
 const suspicious = 'ytInitialPlayerResponse = {"playabilityStatus":{"status":"LOGIN_REQUIRED"}};</script><script>var ytInitialData = '
-  + '{"contents":[{"originalViewCount":"4077705587","likeCountIfIndifferentNumber":"16153646"},'
-  + '{"attributedDescription":{"content":"Out \\"now\\"","styleRuns":[]}},{"compositeVideoPrimaryInfoRenderer":{}}]};</script>'
+  + '{"loggingDirectives":{"visibility":{"types":["compositeVideoPrimaryInfoRenderer","secondaryResults"]}},"results":[{'
+  + '"originalViewCount":"4077705587","likeCountIfIndifferentNumber":"16153646","subscribeButton":{},'
+  + '"attributedDescription":{"content":"Out \\"now\\"","styleRuns":[]},"headerRuns":[]},'
+  + '{"compositeVideoPrimaryInfoRenderer":{}}],"secondaryResults":{"more":"' + 'x'.repeat(600_000) + '"}};</script>'
 
 const endless = () => new Response(new ReadableStream({
   start(controller) {
