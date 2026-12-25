@@ -80,4 +80,4 @@ Shortening a link checks its format. It does not fetch the post or verify access
 
 Browsers get an HTTP 307 redirect to the original post. For YouTube, chat crawlers receive the official player URL with the requested start time and a thumbnail. Discord can play eligible videos inline. YouTube serves the video. For X, Instagram and Bluesky, Discord can show a gallery and play direct video files. TikTok previews show photos or a still from the video. Private, deleted or rate-limited posts may have no preview.
 
-See the [OpenAPI description](/openapi.json) or [run your own copy](https://github.com/notes-supply/sharing-is-caring).
+See the [OpenAPI description](/openapi.json) or [run your own copy](https://github.com/notes-supply/sharing-is-caring). Sharing is Caring is written in [Blood](https://blood-lang.org/).

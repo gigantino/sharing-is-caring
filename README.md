@@ -1,5 +1,7 @@
 # <img src="assets/icon.svg" width="42" alt=""> Sharing is Caring
 
+**🩸 Written in [Blood](https://blood-lang.org/), from the server to the pictures in your chat.**
+
 Paste a public post, paper, video, GitHub link or Hugging Face URL into [sharing.sh](https://sharing.sh/). Copy the short link into Discord, Slack or Telegram to preview it. Clicking it opens the original.
 
 Use **Discord preview** to check the card before sending it. **Copy link** and **Share** prepare the preview in the background. Each action sends the clean public path to sharing.sh. Pasting alone keeps the URL in the browser on sharing.sh.
@@ -54,7 +56,18 @@ After you visit [sharing.sh](https://sharing.sh/), a supported browser can open 
 
 When a chat app asks for a preview, the server fetches the caption, media links and public counts. The original platform serves the media. [See how posts look in Slack and Discord](docs/previews.md#how-posts-fit-in-slack).
 
-The code is [Blood](https://github.com/anomalyco/blood), with a little JavaScript where a browser or Cloudflare needs it.
+## Written in Blood
+
+[Blood](https://github.com/anomalyco/blood) does the work everywhere:
+
+- **On Cloudflare**, one WebAssembly module answers the requests for links, previews and pictures.
+- **In your browser**, the same link parser makes the short links and opens them without waiting for the server.
+- **In the chat**, the cards are drawn in Blood too, down to the letters, the graphs and the PNG file.
+- **On your own machine**, it all builds into one native program.
+
+The web page, the extension and the thin layer around the module on Cloudflare are JavaScript.
+
+GitHub [does not know Blood yet](https://github.com/github-linguist/linguist/pull/8427), so its language bar for this repository leaves out most of the code. [Our own preview](https://sharing.sh/gh/notes-supply/sharing-is-caring) counts it, like it does for [every Blood project](docs/previews.md#github).
 
 | Folder | Job |
 | --- | --- |

@@ -33,4 +33,4 @@ HTTP 400 means the link is missing or unsupported. HTTP 413 means the body excee
 
 ## Optional
 
-- [Source code and self-hosting instructions](https://github.com/notes-supply/sharing-is-caring)
+- [Source code and self-hosting instructions](https://github.com/notes-supply/sharing-is-caring), written in [Blood](https://blood-lang.org/)
