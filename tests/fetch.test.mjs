@@ -18,6 +18,21 @@ test('an error answer counts as soon as its status is known', async t => {
   }
 })
 
+test('a request that was refused for its shared address takes another way, twice at most', async t => {
+  let refusals = 2
+  const ways = []
+  const { read } = await site(t, { web: (url, request) => {
+    if (embed(url)) return new Response('')
+    ways.push(request.cf?.cacheEverything ? 'cache layer' : 'direct')
+    return refusals-- > 0 ? new Response(null, { status: 429 }) : new Response(page)
+  } })
+  assert.equal((await read('/p/' + code)).status, 200)
+  assert.deepEqual(ways, ['direct', 'cache layer', 'cache layer'])
+  refusals = 9
+  assert.equal((await read('/p/DmUv48DLvxd')).status, 307)
+  assert.equal(ways.length, 6)
+})
+
 test('every request says that it accepts any type', async t => {
   const accepted = []
   const { read } = await site(t, { web: (url, request) => {

@@ -3,27 +3,32 @@ namespace worker
 priv const CHUNK: u64 = 64 * 1024
 priv const ENDED: i32 = -1
 priv const TIMED_OUT: i32 = -2
+priv const TOO_MANY_REQUESTS: u16 = 429
+priv const MOST_RETRIES: u64 = 2
 
 priv struct Call {
     id: u32 = 0
+    get: web.Get
+    retries: u64 = 0
     begun: bool = false
     transfer: web.Transfer
     done: Option<Result<web.Reply, web.Refused>> = .None
 }
 
-priv fn start(get: web.Get) -> Call needs { Js } {
-    let call = Call { transfer: web.Transfer.new(get) }
+priv fn start(get: web.Get, retries: u64) -> Call needs { Js } {
+    let call = Call { get: get.clone(), retries, transfer: web.Transfer.new(get) }
     let ms = get.ms_left(nanoseconds())
     if ms == 0 {
         call.done = .Some(.Err(.Timeout))
         return call
     }
-    call.id = Js.fetch(get.url, lines(get.headers()), ms.to_u32())
+    call.id = Js.fetch(get.url, lines(get.headers()), ms.to_u32(), if retries > 0 { 1 } else { 0 })
     call
 }
 
 priv fn receive_one(id: u32, read: web.Read) -> web.Reply needs { Js } fails { web.Refused } {
-    web.only(receive([Call { id, transfer: web.Transfer.new(web.Get { url: "", read: read.clone() }) }]))?
+    let get = web.Get { url: "", read: read.clone() }
+    web.only(receive([Call { id, retries: MOST_RETRIES, transfer: web.Transfer.new(get), get }]))?
 }
 
 priv fn receive(move calls: Vec<Call>) -> Vec<Result<web.Reply, web.Refused>> needs { Js } {
@@ -48,10 +53,23 @@ priv fn Call.step(mut call: Call, mut buffer: Vec<u8>) needs { Js } {
         return
     }
     let transfer = std.mem.replace(mut call.transfer, web.Transfer.new(web.Get { url: "" }))
-    match move (try transfer.finish()) {
+    let outcome = try transfer.finish()
+    if is_overused(outcome) && call.retries < MOST_RETRIES {
+        call = start(call.get, call.retries + 1)
+        return
+    }
+    match move outcome {
         .Ok(.Done(reply)) => { call.done = .Some(.Ok(reply)) }
-        .Ok(.Moved(get)) => { call = start(get) }
+        .Ok(.Moved(get)) => { call = start(get, 0) }
         .Err(why) => { call.done = .Some(.Err(why)) }
+    }
+}
+
+priv fn is_overused(outcome: Result<web.Outcome, web.Refused>) -> bool {
+    match outcome {
+        .Ok(.Done(reply)) => reply.status == TOO_MANY_REQUESTS,
+        .Ok(.Moved(_)) => false,
+        .Err(why) => why == web.Refused.Status(TOO_MANY_REQUESTS),
     }
 }
 

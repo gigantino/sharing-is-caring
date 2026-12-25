@@ -40,4 +40,6 @@ The extension always uses sharing.sh.
 
 One running copy of the Worker can wait for about 57 previews at the same time. Further chat apps get the original link without a preview until one is done, and clicks are never held back. The limit is `MOST_BUSY_BYTES` in [sandbox.js](../worker/sandbox.js), which keeps a copy within its 128 MB of memory.
 
+Cloudflare sends requests from addresses that many Workers share. Some are worn out, so GitHub refuses them with status 429, now and then on every try from the same machine. The Worker asks once more through Cloudflare's [cache layer](https://developers.cloudflare.com/workers/runtime-apis/request/#the-cf-property-requestinitcfproperties), which leaves from another address, and stores nothing there.
+
 [wrangler.toml](../wrangler.toml) limits the CPU time and the outgoing requests of each visit. Requests, CPU time and errors are under **Workers & Pages** in the **Metrics** tab. On Workers Paid, set a [spending alert](https://developers.cloudflare.com/billing/manage/spend-management/).

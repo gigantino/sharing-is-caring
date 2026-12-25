@@ -5,7 +5,7 @@ pub shareable extern service Js {
     fn now() -> f64 = "js_now";
     fn keep(name: [u8], key: [u8], value: [u8], ttl_s: u32) = "js_keep";
     fn cached(name: [u8], key: [u8]) -> u32 = "js_cached";
-    fn fetch(url: [u8], headers: [u8], ms: u32) -> u32 = "js_fetch";
+    fn fetch(url: [u8], headers: [u8], ms: u32, detour: u32) -> u32 = "js_fetch";
     fn post(id: [u8], ms: u32) -> u32 = "js_post";
     fn next() -> u32 = "js_next";
     fn head(id: u32, mut out: [u8]) -> i32 = "js_head";
@@ -25,7 +25,7 @@ pub layer Clock.Edge: std.sys.Clock needs { Js } {
 }
 
 pub layer web.Upstream.Edge: web.Upstream needs { Js } {
-    fn send_all(gets: [web.Get]) -> Vec<Result<web.Reply, web.Refused>> { receive([start(get) for get in gets]) }
+    fn send_all(gets: [web.Get]) -> Vec<Result<web.Reply, web.Refused>> { receive([start(get, 0) for get in gets]) }
 }
 
 priv layer web.Cache.Edge: web.Cache needs { Js } {

@@ -5,6 +5,7 @@ const decoder = new TextDecoder()
 const ENDED = -1
 const TIMED_OUT = -2
 const OFFLINE = -3
+const CACHE_LAYER = { cacheEverything: true, cacheTtl: 0 }
 const MOST_IDLE_BYTES = 16 * 1024 * 1024
 const MOST_BUSY_BYTES = 64 * 1024 * 1024
 const idle = []
@@ -39,8 +40,8 @@ class Sandbox {
         const url = this.address(key, keyLength)
         return this.open(this.cache(name, nameLength).then(cache => cache.match(url)))
       },
-      js_fetch: (url, urlLength, headers, headersLength, ms) => this.open(fetch(this.text(url, urlLength), {
-        headers: fields(this.text(headers, headersLength)), redirect: 'manual', signal: AbortSignal.timeout(ms)
+      js_fetch: (url, urlLength, headers, headersLength, ms, detour) => this.open(fetch(this.text(url, urlLength), {
+        headers: fields(this.text(headers, headersLength)), redirect: 'manual', signal: AbortSignal.timeout(ms), cf: detour ? CACHE_LAYER : undefined
       })),
       js_post: (id, length, ms) => this.open(this.job.post(this.text(id, length), AbortSignal.timeout(ms))),
       js_next: suspending(async () => {
