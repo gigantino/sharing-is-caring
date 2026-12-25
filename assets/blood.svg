@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="-9 1 176 167" fill="none" stroke="#2b0711" stroke-linecap="round" stroke-linejoin="round">
+  <style>
+    .drop, .ring, .hop { transform-box: fill-box; animation: 3.6s infinite }
+    .drop { transform-origin: 50% 0; animation-name: drop }
+    .ring { transform-origin: 50% 50%; animation-name: ring; opacity: 0 }
+    .late { animation-delay: .3s }
+    .hop { transform-origin: 50% 50%; animation-name: hop; opacity: 0 }
+    .splash { animation: sway 1.8s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: 50% 50% }
+    @keyframes drop {
+      0% { transform: scale(0); animation-timing-function: ease-in-out }
+      45% { transform: scale(.96, 1.08); animation-timing-function: ease-in }
+      57% { transform: translateY(24px) scale(.9, 1.16) }
+      57.1%, 100% { transform: translateY(24px) scale(0) }
+    }
+    @keyframes ring { 0%, 56% { transform: scale(.2); opacity: 0 } 58% { opacity: 1 } 92%, 100% { transform: scale(1); opacity: 0 } }
+    @keyframes hop {
+      0%, 56% { transform: none; opacity: 0; animation-timing-function: ease-out }
+      58% { opacity: 1; animation-timing-function: ease-out }
+      72% { transform: translate(var(--x), -17px); animation-timing-function: ease-in }
+      88% { transform: translate(calc(var(--x) * 2), 0); opacity: 1 }
+      89%, 100% { transform: translate(calc(var(--x) * 2), 0); opacity: 0 }
+    }
+    @keyframes sway { to { transform: scale(1.08) } }
+    @media (prefers-reduced-motion: reduce) {
+      * { animation: none !important }
+      .drop { transform: scale(.96, 1.04) }
+      .ring { opacity: 1; transform: scale(.7) }
+    }
+  </style>
+  <defs>
+    <clipPath id="above"><path d="M-20 0H180V148.500H-20Z"/></clipPath>
+    <path id="big" transform="rotate(-10 64 54)" d="M37 13h53q19 0 19 19v32q0 19-19 19H60L35 99l3-16h-1q-19 0-19-19V32q0-19 19-19Z"/>
+    <path id="small" transform="rotate(10 116 72)" d="M98 40h36q16 0 16 16v18q0 15-15 16l3 13-21-13H98q-16 0-16-16V56q0-16 16-16Z"/>
+    <path id="pool" d="M15 150C14 145 22 143.500 36 142.600 52 141.600 66 140.700 82 142 98 143.300 104 145.400 114 146.700 122 147.700 126 149.500 125 152 123.500 156 108 158.800 88 159.800 66 160.900 44 160 30 159.200 18 158.500 15.500 155 15 150Z"/>
+    <path id="tear" d="M0 0C3.500 6.400 5.400 9.200 5.400 12.400A5.400 5.400 0 0 1-5.400 12.400C-5.400 9.200-3.500 6.400 0 0Z"/>
+  </defs>
+  <g fill="#2b0711" stroke-width="4"><use xlink:href="#pool" y="1"/><use xlink:href="#pool" y="2.300"/></g>
+  <use xlink:href="#pool" fill="#dc1f3a" stroke-width="4"/>
+  <use xlink:href="#pool" fill="#dc1f3a" stroke="none"/>
+  <g fill="#dc1f3a" stroke-width="3.200"><ellipse cx="141" cy="150" rx="5.600" ry="3"/><ellipse cx="4" cy="149" rx="4.200" ry="2.400"/></g>
+  <path d="M68 146.300q14-1.900 28 .3M103 148.400q3 .5 5.500 1.300" stroke="#ff7a88" stroke-width="1.900"/>
+  <g stroke="#a81330" stroke-width="1.600"><ellipse class="ring" cx="44" cy="150" rx="21" ry="4.800"/><ellipse class="ring late" cx="44" cy="150" rx="13" ry="3.200"/></g>
+  <g fill="#dc1f3a" stroke-width="3">
+    <g class="hop" style="--x:-10px"><use xlink:href="#tear" transform="translate(38 147) rotate(160) scale(0.58)"/></g>
+    <g class="hop" style="--x:9px"><use xlink:href="#tear" transform="translate(50 147) rotate(200) scale(0.5)"/></g>
+    <g class="hop" style="--x:-2px"><use xlink:href="#tear" transform="translate(44 144) rotate(182) scale(0.46)"/></g>
+  </g>
+  <g fill="#2b0711" stroke-width="4"><use xlink:href="#big" y="1"/><use xlink:href="#big" y="2"/><use xlink:href="#big" y="3"/><use xlink:href="#big" y="4"/><use xlink:href="#big" y="4.500"/></g>
+  <use xlink:href="#big" fill="#dc1f3a" stroke-width="4"/>
+  <g transform="rotate(-10 64 54)"><path d="M27 40v-6q0-12 12-12h14" stroke="#ff7a88" stroke-width="4"/><path transform="rotate(-36 62 48)" d="M57 37h-7a11 11 0 0 0 0 22h7M67 37h7a11 11 0 0 1 0 22h-7M53 48h18" stroke="white" stroke-width="6"/></g>
+  <g fill="#2b0711" stroke-width="4"><use xlink:href="#small" y="1"/><use xlink:href="#small" y="2"/><use xlink:href="#small" y="3"/><use xlink:href="#small" y="4"/><use xlink:href="#small" y="4.500"/></g>
+  <use xlink:href="#small" fill="#fff0e6" stroke-width="4"/>
+  <path transform="rotate(10 116 72) translate(116 66.700) scale(1.150)" d="M0 13.500C-20 1-14.500-13-7-13-3.500-13-1-10.500 0-8 1-10.500 3.500-13 7-13 14.500-13 20 1 0 13.500Z" fill="#dc1f3a" stroke="none"/>
+  <g clip-path="url(#above)"><g transform="translate(43.400 114)"><g class="drop"><use xlink:href="#tear" fill="#dc1f3a" stroke-width="2.700" transform="scale(1.280)"/></g></g></g>
+  <g fill="#dc1f3a"><g class="splash"><use xlink:href="#tear" transform="translate(127 14) rotate(195) scale(1) translate(0 -9)" stroke-width="3.00"/></g><g class="splash"><use xlink:href="#tear" transform="translate(145 22.5) rotate(236) scale(0.86) translate(0 -9)" stroke-width="3.49"/></g><g class="splash"><use xlink:href="#tear" transform="translate(158.5 37.5) rotate(275) scale(0.7) translate(0 -9)" stroke-width="4.29"/></g><g class="splash"><use xlink:href="#tear" transform="translate(11 10.5) rotate(146) scale(0.7) translate(0 -9)" stroke-width="4.29"/></g><g class="splash"><use xlink:href="#tear" transform="translate(1 26) rotate(112) scale(0.82) translate(0 -9)" stroke-width="3.66"/></g></g>
+</svg>

@@ -346,10 +346,11 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14v5q0 1 1 1h14q1 0 1-1v-5M12 3v12m-5-5 5 5 5-5"/></svg>
         Get the app
       </button>
-      <a href="https://blood-lang.org/" target="_blank" rel="noopener">
+      <a id="vein" href="https://blood-lang.org/" target="_blank" rel="noopener">
         <svg viewBox="0 0 24 24" fill="#dc1f3a" aria-hidden="true"><path d="M11.1 1.7a1 1 0 0 1 1.8 0l6.1 10.4a8.1 8.1 0 1 1-14 0Z"/></svg>
         Written in Blood
       </a>
+      <button id="heal" type="button" hidden>Stop the bleeding</button>
     </footer>
     <dialog id="shortcut" aria-labelledby="shortcut-title" closedby="any">
       <h2 id="shortcut-title">Chat shortcut</h2>
@@ -390,6 +391,24 @@
   <script type="module">
     import { languagesAfter, repositoryInput, registerShareTool, selectLines, shareLink } from '/share.js'
     import { preview, previewCard, researchRecord } from '/preview.js'
+
+    const vein = document.querySelector('#vein')
+    vein.onclick = async event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || document.documentElement.classList.contains('blood')) return
+      event.preventDefault()
+      const blood = await import('/blood.js').catch(() => open(vein.href, '_blank', 'noopener'))
+      if (!blood) return
+      await blood.bleed(true)
+      heal.hidden = false
+    }
+    const heal = document.querySelector('#heal')
+    heal.onclick = async () => {
+      heal.hidden = true
+      const { bleed } = await import('/blood.js')
+      bleed(false)
+      vein.focus()
+    }
+    if (location.hash === '#blood') import('/blood.js').then(({ bleed }) => bleed(true, true)).then(() => { heal.hidden = false })
 
     const field = document.querySelector('input')
     const status = document.querySelector('output')

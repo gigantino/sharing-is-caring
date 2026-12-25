@@ -67,6 +67,8 @@ When a chat app asks for a preview, the server fetches the caption, media links 
 
 The web page, the extension and the thin layer around the module on Cloudflare are JavaScript.
 
+Click **Written in Blood** at the bottom of [sharing.sh](https://sharing.sh/) to see it bleed, or paste `sharing.sh/blood` into a chat.
+
 GitHub [does not know Blood yet](https://github.com/github-linguist/linguist/pull/8427), so its language bar for this repository leaves out most of the code. [Our own preview](https://sharing.sh/gh/notes-supply/sharing-is-caring) counts it, like it does for [every Blood project](docs/previews.md#github).
 
 | Folder | Job |
