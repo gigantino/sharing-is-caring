@@ -85,7 +85,7 @@ pub fn Site.owns(site: Site, req: http.Request) -> bool {
 pub fn Site.serve(site: Site, req: http.Request) -> http.Response {
     if req.match_status == 404 { return http.Response.text(404, "Unsupported post URL.") }
     if http.unmatched_response(req) is .Some(answer) { return answer }
-    let file = site.files[req.route_id.to_u64()]
+    let file = site.files.get_view(req.route_id.to_u64()) ?? return http.Response.text(503, "Unavailable.")
     let is_known = req.header("if-none-match") == .Some(file.etag.clone())
     let found = if is_known { http.Response.empty(304) } else { http.Response.bytes(200, file.body.clone()) }
     found.with_content_type(file.kind)

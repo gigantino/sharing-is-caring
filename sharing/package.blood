@@ -8,7 +8,7 @@ Package {
         Dep { name: "cards" }
         Dep {
             name: "html"
-            source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "d0b332b66f21f5f30a5ada5989b2f7f5799939e4", path: "pkg/html" }
+            source: .Blood
             caps: []
         }
     ]

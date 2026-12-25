@@ -9,11 +9,11 @@ Run one of these commands in the repository root.
 | Runtime | Command |
 | --- | --- |
 | Docker Compose | `docker compose up -d --build` |
-| [Blood](https://github.com/anomalyco/blood) 0.0.22 and Clang | `sh build.sh && blood build server.main -o build/server && ./build/server` |
+| [Blood](https://github.com/anomalyco/blood) 0.0.23 and Clang | `sh build.sh && blood build server.main --opt z --lto full -o build/server && ./build/server` |
 
 Blood builds for x86-64-v3 processors (most since 2013) and 64-bit Arm. Its TLS client is young and has not been audited. It only reads public pages here.
 
-Open [localhost:8080](http://127.0.0.1:8080). The server keeps up to 1,024 previews and cards in memory and runs up to 32 lookups at once. An expired preview is still served for an hour while the server fetches a new one. When all lookups are busy, chat apps get the original link without a preview.
+Open [localhost:8080](http://127.0.0.1:8080). The server keeps up to 1,024 previews and cards in memory and runs at least 32 lookups at once. It listens once for every four processor cores, up to eight times, and answers clicks without a lookup. An expired preview is still served for an hour while the server fetches a new one. When all lookups are busy, chat apps get the original link without a preview.
 
 ## Use your own domain
 

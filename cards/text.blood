@@ -2,8 +2,6 @@ namespace cards
 
 pub const CELL: f64 = 0.6
 
-pub struct Glyph { pub key: u32, pub advance: u32, pub path: str }
-
 @derive(Copy, Eq, std.EnumTag)
 pub enum Face { Sans, Mono }
 
@@ -20,12 +18,59 @@ pub fn mono(px: f64, ink: u32) -> Style { Style { face: .Mono, px, ink } }
 
 pub fn Face.glyph(face: Face, ch: u32) -> Option<u64> {
     let key = face.tag().to_u32() << 16 | ch
-    (try GLYPHS[..].binary_search_by { glyph => glyph.key.cmp(key) }).ok()
+    (try GLYPHS[..].binary_search_by { glyph => glyph.0.cmp(key) }).ok()
+}
+
+pub fn trace(mut path: svg.PathBuf, glyph: u64) {
+    path.clear()
+    let r = std.bytes.Reader.new(OUTLINES[GLYPHS[glyph].2.to_u64()..])
+    let (at, start): ((f64, f64), (f64, f64)) = ((0.0, 0.0), (0.0, 0.0))
+    loop {
+        let step = r.u8() ?? return
+        match step {
+            0 => {
+                at = point(mut r, at)
+                start = at
+                path.move_to(at.0, at.1)
+            }
+            1 => {
+                at = point(mut r, at)
+                path.line_to(at.0, at.1)
+            }
+            2 => {
+                let pull = point(mut r, at)
+                at = point(mut r, pull)
+                path.quad_to(pull.0, pull.1, at.0, at.1)
+            }
+            3 => {
+                path.close()
+                at = start
+            }
+            _ => return,
+        }
+    }
+}
+
+priv fn point(mut r: std.bytes.Reader, from: (f64, f64)) -> (f64, f64) {
+    let x = change(mut r)
+    (from.0 + x, from.1 + change(mut r))
+}
+
+priv fn change(mut r: std.bytes.Reader) -> f64 {
+    let (value, shift): (u32, u32) = (0, 0)
+    loop {
+        let byte = r.u8() ?? return 0.0
+        value |= (byte & 127).to_u32() << shift
+        if byte < 128 { break }
+        shift += 7
+    }
+    let half = (value >> 1).to_f64()
+    if value & 1 == 0 { half } else { -half - 1.0 }
 }
 
 pub fn Style.width(style: Style, s: str) -> f64 {
     let units: u32 = 0
-    for ch in s.chars() { if style.face.glyph(ch) is .Some(i) { units += GLYPHS[i].advance } }
+    for ch in s.chars() { if style.face.glyph(ch) is .Some(i) { units += GLYPHS[i].1 } }
     units.to_f64() * style.px / 1000.0
 }
 

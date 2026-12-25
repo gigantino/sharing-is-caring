@@ -27,9 +27,9 @@ jobs:
           package-manager-cache: false
       - name: Install Blood
         run: |
-          archive=blood-0.0.22-linux-x86_64.tar.gz
-          curl --retry 3 -fsSL "https://github.com/anomalyco/blood/releases/download/v0.0.22/$archive" -o "$RUNNER_TEMP/$archive"
-          echo "f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b  $RUNNER_TEMP/$archive" | sha256sum --check
+          archive=blood-0.0.23-linux-x86_64.tar.gz
+          curl --retry 3 -fsSL "https://github.com/anomalyco/blood/releases/download/v0.0.23/$archive" -o "$RUNNER_TEMP/$archive"
+          echo "22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a  $RUNNER_TEMP/$archive" | sha256sum --check
           mkdir "$RUNNER_TEMP/blood"
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/blood"
           echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"

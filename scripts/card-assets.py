@@ -10,7 +10,7 @@ from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 
-from fontTools.pens.svgPathPen import SVGPathPen
+from fontTools.pens.basePen import BasePen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.subset import parse_unicodes
 from fontTools.ttLib import TTFont
@@ -78,17 +78,51 @@ def drawing(svg):
     return f'r##"{text}"##'
 
 
-def glyphs(face, family, axes):
+class OutlinePen(BasePen):
+    """Writes an outline as bytes: a step (move, line, curve, close, end), then how far each of its points lies from the last."""
+
+    def __init__(self, shapes):
+        super().__init__(shapes)
+        self.bytes, self.at, self.start = bytearray(), (0, 0), (0, 0)
+
+    def step(self, kind, *points):
+        self.bytes.append(kind)
+        for point in points:
+            here = tuple(round(value) for value in point)
+            for change in (here[0] - self.at[0], here[1] - self.at[1]):
+                rest = change * 2 if change >= 0 else -change * 2 - 1
+                while rest > 127:
+                    self.bytes.append(rest & 127 | 128)
+                    rest >>= 7
+                self.bytes.append(rest)
+            self.at = here
+
+    def _moveTo(self, point):
+        self.step(0, point)
+        self.start = self.at
+
+    def _lineTo(self, point):
+        self.step(1, point)
+
+    def _qCurveToOne(self, control, point):
+        self.step(2, control, point)
+
+    def _closePath(self):
+        self.step(3)
+        self.at = self.start
+
+
+def glyphs(face, family, axes, outlines):
     source = f"{FONTS}/{family.lower()}"
     (OUT / f"{family}-OFL.txt").write_bytes(download(f"{source}/OFL.txt"))
     font = TTFont(BytesIO(download(f"{source}/{family}%5B{'%2C'.join(axes)}%5D.ttf")))
     shapes, names = font.getGlyphSet(location=axes), font.getBestCmap()
     scale = 1000 / font["head"].unitsPerEm
     for char in sorted(set(CHARACTERS) & set(names)):
-        shape, pen = shapes[names[char]], SVGPathPen(shapes, ntos=lambda n: str(round(n)))
+        shape, pen = shapes[names[char]], OutlinePen(shapes)
         shape.draw(TransformPen(pen, (scale, 0, 0, -scale, 0, 0)))
-        key, advance = face << 16 | char, round(shape.width * scale)
-        yield f'Glyph {{ key: {key}, advance: {advance}, path: "{pen.getCommands()}" }}'
+        yield f"({face << 16 | char}, {round(shape.width * scale)}, {len(outlines)})"
+        outlines += pen.bytes + b"\x04"
 
 
 def icons():
@@ -116,8 +150,10 @@ def art():
         yield f"pub const {file.stem.upper().replace('-', '_')}: str = {drawing(file.read_bytes())}"
 
 
-fonts = [*glyphs(0, "Inter", {"opsz": 20, "wght": 595}), *glyphs(1, "JetBrainsMono", {"wght": 500})]
-save("fonts", table("GLYPHS", "Glyph", fonts))
+outlines = bytearray()
+fonts = [*glyphs(0, "Inter", {"opsz": 20, "wght": 595}, outlines), *glyphs(1, "JetBrainsMono", {"wght": 500}, outlines)]
+blob = "".join(f"\\x{byte:02x}" for byte in outlines)
+save("fonts", table("GLYPHS", "(u32, u32, u32)", fonts), f'pub const OUTLINES: [u8; {len(outlines)}] = b"{blob}"')
 names = f"@derive(Copy, Eq, std.EnumTag)\npub enum Icon {{ {', '.join(ICONS)} }}"
 save("icons", names, table("ICONS", "str", [*icons()]))
 save("marks", table("MARKS", "(str, str)", [f'("{name}", {svg})' for name, svg in marks()]))

@@ -1,7 +1,10 @@
 namespace server
 
 priv const LOOKUPS: u64 = 32
+priv const FEWEST_WORKERS: u64 = 8
+priv const MOST_DOORS: u64 = 8
 priv const HOST_TTL: u64 = 300_000_000_000
+priv const SECOND: u64 = 1_000_000_000
 
 priv struct Stop { why: str }
 
@@ -24,23 +27,57 @@ priv fn response(found: sharing.Answer) -> http.Response {
     made
 }
 
-priv layer Front(site: Site): http.Exchange needs { http.WorkerLane } {
+pub service Counter {
+    fn put(conn: http.ConnId, move answer: sharing.Answer);
+    fn take(conn: http.ConnId) -> Option<sharing.Answer>;
+    fn is_empty() -> bool;
+}
+
+priv struct Ready { conn: http.ConnId, answer: sharing.Answer }
+
+pub layer Counter.One: Counter {
+    let place: std.sync.Mutex<Option<Ready>> = std.sync.Mutex.new(.None)
+
+    fn put(conn: http.ConnId, move answer: sharing.Answer) {
+        place.with { mut held => held = .Some(Ready { conn, answer }) }
+    }
+    fn take(conn: http.ConnId) -> Option<sharing.Answer> {
+        let ready = place.with { mut held => std.mem.replace(mut held, .None) }
+        if move ready is .Some(found) && found.conn == conn { .Some(found.answer) } else { .None }
+    }
+    fn is_empty() -> bool { place.with { mut held => held.is_none() } }
+}
+
+pub layer Lane: http.WorkerLane needs { http.WorkerLane, Counter } {
+    fn is_active() -> bool { Counter.is_empty() }
+    ..
+}
+
+priv layer Front(site: Site): http.Exchange needs { http.WorkerLane, Counter } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { site.routes(mut b)? }
-    fn check_head(_meta: http.RequestMeta, req: http.Request) -> http.ExchangeHeadVerdict {
+    fn check_head(meta: http.RequestMeta, req: http.Request) -> http.ExchangeHeadVerdict {
         if site.owns(req) || req.method() is .Post { return .Proceed }
         let seen = visit(site.origin, req)
-        if sharing.redirect(seen) is .Some(found) { return .Reply(response(found)) }
-        if http.WorkerLane.in_flight() < LOOKUPS { .Proceed } else { .Reply(response(sharing.without_preview(seen))) }
+        let found = sharing.redirect(seen) ?? {
+            if http.WorkerLane.in_flight() < LOOKUPS { return .Proceed }
+            sharing.without_preview(seen)
+        }
+        if req.header("content-length").is_some() || req.header("transfer-encoding").is_some() { return .Reply(response(found)) }
+        Counter.put(meta.conn_id, move found)
+        .Proceed
     }
-    fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        if Counter.take(meta.conn_id) is .Some(found) { return .Reply(response(found)) }
         .Reply(site.serve(req))
     }
 }
 
 priv layer Visits(origin: str, stale: std.sync.Channel<links.Post>): http.WorkerHandler needs { sharing.Outside } {
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
-        let found = sharing.answer(visit(origin, req))
+        let seen = visit(origin, req)
+        let found = sharing.answer(seen)
         if found.stale is .Some(post) { let _ = stale.try_send(post.clone()) }
+        if seen.path != "/link" { let _ = std.mem.trim_heap() }
         .Reply(response(found))
     }
 }
@@ -54,25 +91,47 @@ priv fn setting(name: str, fallback: str) -> str needs { std.sys.Env } {
     if value == "" { fallback.clone() } else { value }
 }
 
-priv fn listen(bind: str) -> (http.BoundServer, http.ServerHandle) needs { std.sys.Net } fails { Stop, std.sys.IoError } {
-    let at = std.sys.SocketAddr.parse(bind) catch {
-        std.Malformed { .. } => fail Stop { why: "BIND must be an address and a port, got $bind" }
-    }
-    let socket = std.sys.Net.listen(at, std.sys.ListenOptions { backlog: 1_024 })?
-    let config = http.ServerConfig { config: http.Config { queue_at_cap: true }, max_conns: 10_000 }
-    http.BoundServer.from_listener(move socket, .Tcp { addr: 0, port: at.port() }, config)
+priv fn listen(at: std.sys.SocketAddr, reuse_port: bool) -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoError } {
+    std.sys.Net.listen(at, std.sys.ListenOptions { backlog: 1_024, reuse_port })?
 }
 
-priv fn serve(move server: http.BoundServer, signals: std.sys.SignalWatcher, pool: http.WorkerPool, site: Site)
-    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals } fails { std.sys.IoError, http.RouteConflict }
+priv fn serve(move server: http.BoundServer, pool: http.WorkerPool, site: Site)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, http.RouteConflict }
 {
-    provide { http.SseHub.None, http.Ticker.None, http.PipeLane.None, http.WorkerLane.FromPool(pool) } {
-        provide { Front(site) } { server.run_on_signals(signals)? }
+    provide { http.SseHub.None, http.Ticker.None, http.PipeLane.None, Counter.One, http.WorkerLane.FromPool(pool) } {
+        provide { Lane } { provide { Front(site) } { server.run()? } }
     }
+}
+
+priv fn attend(at: std.sys.SocketAddr, site: Site, stale: std.sync.Channel<links.Post>, stop: std.sync.Channel<()>, workers: u64)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, http.Client, web.Cache }
+    fails { std.sys.IoError, http.RouteConflict, http.WorkerLimitExceeded }
+{
+    errdefer stop.close()
+    let pool = http.WorkerPool.new(http.WorkerConfig { workers })?
+    defer pool.release()
+    let config = http.ServerConfig { config: http.Config { queue_at_cap: true }, max_conns: 10_000 }
+    let (door, handle) = http.BoundServer.from_listener(listen(at, true)?, .Tcp { addr: 0, port: at.port() }, config)
+    defer handle.release()
+    scope {
+        let lookups = fork {
+            provide { http.SseHub.None, web.Upstream.Http, x.Posts.Unavailable, Visits(site.origin, stale) } { pool.run() }
+        }
+        let closing = fork {
+            if (try stop.recv()).is_err() { handle.shutdown() }
+        }
+        defer { stop.close(); closing.join_ok(); pool.close(); lookups.join_ok() }
+        serve(move door, pool, site)?
+    }
+}
+
+priv fn gave_up(why: str) -> bool needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("A listener stopped: $why")
+    false
 }
 
 priv fn run() needs { std.sys.Host, std.tasks.Tasks, http.HostLookup }
-    fails { Stop, std.sys.IoError, http.RouteConflict, cache.Error, http.WorkerLimitExceeded }
+    fails { Stop, std.sys.IoError, cache.Error }
 {
     let raw = setting("PUBLIC_ORIGIN", "")
     let origin = if raw == "" { "" } else {
@@ -80,28 +139,43 @@ priv fn run() needs { std.sys.Host, std.tasks.Tasks, http.HostLookup }
     }
     let site = Site.load(setting("ASSETS", "assets"), origin)?
     let bind = setting("BIND", "127.0.0.1:8080")
+    let at = std.sys.SocketAddr.parse(bind) catch {
+        std.Malformed { .. } => fail Stop { why: "BIND must be an address and a port, got $bind" }
+    }
     let signals = std.sys.Signals.open([.Int, .Term])?
     defer signals.close() ?? ()
-    let pool = http.WorkerPool.new(http.WorkerConfig { workers: std.num.min(LOOKUPS, http.WorkerPool.max_workers()) })?
-    defer pool.release()
+    std.sys.Net.close(listen(at, false)?)?
+    let count = std.num.clamp(std.tasks.Tasks.width() / 4, 1, MOST_DOORS)
+    let most = std.num.max(http.WorkerPool.max_workers() / count, 1)
+    let workers = std.num.min(std.num.max(LOOKUPS / count, FEWEST_WORKERS), most)
     let stale: std.sync.Channel<links.Post> = std.sync.Channel.new(LOOKUPS)
     defer stale.release()
+    let stop: std.sync.Channel<()> = std.sync.Channel.new(1)
+    defer stop.release()
     provide { http.HostLookup.Cached(HOST_TTL), http.Client.Live, http.Client.Decompress(web.BODY_LIMIT), web.Cache.Memory } {
-        let (server, handle) = listen(bind)?
-        defer handle.release()
         std.sys.Stdio.eprintln("Sharing is Caring listening on $bind")
         scope {
-            let lookups = fork {
-                provide { http.SseHub.None, web.Upstream.Http, x.Posts.Unavailable, Visits(site.origin, stale) } { pool.run() }
-            }
             let refreshes = fork { provide { web.Upstream.Http, x.Posts.Unavailable } { refresh(stale) } }
-            defer { pool.close(); stale.close(); lookups.join_ok(); refreshes.join_ok() }
-            serve(move server, signals, pool, site)?
+            let doors = fork {
+                std.tasks.par_map([i for i in 0..count]) { _ =>
+                    try { attend(at, site, stale, stop, workers)?; true } catch {
+                        std.sys.IoError { kind, .. } => gave_up("$kind"),
+                        http.WorkerLimitExceeded { .. } => gave_up("too many workers"),
+                        why => gave_up("$why"),
+                    }
+                }
+            }
+            while !stop.is_closed() && (try std.sys.Signals.wait(signals, .Some(SECOND))) is .Ok(.None) {}
+            stop.close()
+            let ended = doors.join_ok()
+            stale.close()
+            refreshes.join_ok()
+            if ended.contains(false) { fail Stop { why: "a listener on $bind failed" } }
         }
     }
 }
 
-pub fn main() -> u8 fails { http.RouteConflict, cache.Error, http.WorkerLimitExceeded } {
+pub fn main() -> u8 fails { cache.Error } {
     provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup } {
         try { run()?; 0 } catch {
             Stop { why } => { std.sys.Stdio.eprintln(why); 1 },

@@ -1,6 +1,6 @@
 FROM docker.io/library/debian:trixie-slim AS build
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates clang curl git lld python3
-ARG BLOOD=0.0.22
+ARG BLOOD=0.0.23
 WORKDIR /blood
 RUN archive="blood-$BLOOD-linux-$(uname -m | sed s/aarch64/arm64/).tar.gz" \
     && curl -fsSL --remote-name-all "https://github.com/anomalyco/blood/releases/download/v$BLOOD/{$archive,SHA256SUMS.txt}" \
@@ -10,7 +10,7 @@ RUN archive="blood-$BLOOD-linux-$(uname -m | sed s/aarch64/arm64/).tar.gz" \
 ENV PATH="/blood:$PATH"
 WORKDIR /app
 COPY . .
-RUN sh build.sh && blood build server.main -o build/server
+RUN sh build.sh && blood build server.main --opt z --lto full -o build/server
 
 FROM docker.io/library/debian:trixie-slim
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/

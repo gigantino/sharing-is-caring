@@ -7,6 +7,11 @@ priv layer Busy: http.WorkerLane needs { http.WorkerLane } {
     ..
 }
 
+priv layer Open: http.WorkerLane needs { http.WorkerLane } {
+    fn is_active() -> bool { true }
+    ..
+}
+
 priv fn site() -> Site {
     let home = "<https://sharing.sh/> `sharing.sh/` <b>sharing.sh/</b>"
     Site { origin: "http://s.test:81", files: [file("/", "text/html", std.bytes.of_str(moved(home, "http://s.test:81")))] }
@@ -19,7 +24,7 @@ priv fn seen(server: http.TestServer, path: str, agent: str = "Mozilla/5.0") -> 
 }
 
 test "a click is answered at the door, and a busy server still gives the link" {
-    provide { http.SseHub.None, http.PipeLane.None, http.WorkerLane.None, Busy } {
+    provide { http.SseHub.None, http.PipeLane.None, http.WorkerLane.None, Busy, Counter.One } {
         provide { Front(site()) } {
             let server = http.TestServer.new()?
             assert seen(server, "/jack/status/20?s=19")? == "307 https://x.com/jack/status/20"
@@ -35,6 +40,22 @@ test "a click is answered at the door, and a busy server still gives the link" {
             let again = server.call(http.TestReq.get("/").header("If-None-Match", "${home.header("ETag") ?? ""}"))
             assert again.status == 304
             assert again.body_text()? == ""
+        }
+    }
+}
+
+test "an answer that is ready skips the workers and goes only to its own connection" {
+    provide { http.WorkerLane.None, Open, Counter.One } {
+        provide { Lane } {
+            let (mine, other) = (http.ConnId { slot: 1, gen: 1 }, http.ConnId { slot: 1, gen: 2 })
+            assert http.WorkerLane.is_active()
+            Counter.put(mine, sharing.Answer { status: 307 })
+            assert !http.WorkerLane.is_active()
+            assert Counter.take(mine) is .Some(found) && found.status == 307
+            assert http.WorkerLane.is_active()
+            Counter.put(mine, sharing.Answer { status: 307 })
+            assert Counter.take(other) is .None
+            assert Counter.take(mine) is .None
         }
     }
 }

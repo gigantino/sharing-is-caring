@@ -95,8 +95,10 @@ pub fn Canvas.text(mut c: Canvas, x: f64, center: f64, style: Style, s: str) -> 
     let pen = x
     for ch in s.chars() {
         let i = style.face.glyph(ch) ?? continue
-        c.path(GLYPHS[i].path, pen, y, style.px / 1000.0, style.ink)
-        pen += GLYPHS[i].advance.to_f64() * style.px / 1000.0
+        let scale = style.px / 1000.0
+        trace(mut c.tools.path, i)
+        c.fill(svg.Transform { a: scale, b: 0.0, c: 0.0, d: scale, e: pen, f: y }, style.ink)
+        pen += GLYPHS[i].1.to_f64() * scale
     }
     pen
 }
@@ -157,15 +159,34 @@ pub fn Canvas.png(move c: Canvas) -> Vec<u8> {
     let header: Vec<u8> = []
     header.push_u32_be(width.to_u32())
     header.push_u32_be(height.to_u32())
-    header.push_bytes(b"\x08\x06\x00\x00\x00")
-    let rows = Vec.with_capacity_u8((width * 4 + 1) * height)
-    for y in 0..height {
-        rows.push(0)
-        rows.push_bytes(c.paper.pixels[y * width * 4..(y + 1) * width * 4])
-    }
+    header.push_bytes(b"\x08\x02\x00\x00\x00")
+    let pixels = std.mem.take(mut c.paper.pixels)
+    pack_rows(mut pixels, width, height)
     let out: Vec<u8> = b"\x89PNG\r\n\x1a\n"
     chunk(mut out, b"IHDR", header)
-    chunk(mut out, b"IDAT", std.compress.deflate.deflate_zlib_level(rows, 1))
+    chunk(mut out, b"IDAT", std.compress.deflate.deflate_zlib_level(pixels, 1))
     chunk(mut out, b"IEND", [])
     out
+}
+
+priv fn pack_rows(mut pixels: Vec<u8>, width: u64, height: u64) {
+    let to: u64 = 0
+    for y in 0..height {
+        let from = y * width * 4
+        let (red, green, blue) = (pixels[from], pixels[from + 1], pixels[from + 2])
+        pixels[to] = 0
+        to += 1
+        for x in 0..width {
+            if x > 0 {
+                red = pixels[from + x * 4]
+                green = pixels[from + x * 4 + 1]
+                blue = pixels[from + x * 4 + 2]
+            }
+            pixels[to] = red
+            pixels[to + 1] = green
+            pixels[to + 2] = blue
+            to += 3
+        }
+    }
+    pixels.truncate(to)
 }
