@@ -5,6 +5,8 @@ priv const OWNER: u64 = 176
 priv const FACE: u64 = 84
 priv const FACES: u64 = 3
 priv const FACE_STEP: f64 = 58.0
+priv const SMALL_FACE: u64 = 66
+priv const SMALL_STEP: f64 = 46.0
 priv const GRAPH: f64 = 268.0
 priv const BARS: f64 = 164.0
 priv const BAR_GAP: f64 = 6.0
@@ -35,8 +37,6 @@ priv fn stat(metric: content.Metric, n: u64) -> Stat {
     let icon: Icon = match metric {
         .Stars => .Star,
         .Forks => .Fork,
-        .Watchers => .Person,
-        .Tags => .Tag,
         .Commits => .Commit,
         _ => .People,
     }
@@ -65,10 +65,6 @@ priv fn period(activity: content.Activity) -> str {
 
 priv fn Canvas.graph(mut c: Canvas, top: f64, repo: content.Repository) {
     let _ = c.text(PAD, top + 24.0, sans(36.0, LIGHT), period(repo.activity))
-    let is_counted = repo.highlights().any { shown => shown.0 == content.Metric.Commits }
-    if repo.commits is .Some(n) && !is_counted {
-        let _ = c.text_before(c.right, top + 24.0, sans(36.0, GREY), "${words.compact(n)} in total")
-    }
     let bars: [u8] = if repo.activity.bars.is_empty() { NO_BARS } else { repo.activity.bars }
     let step = (c.right - PAD + BAR_GAP) / bars.len().to_f64()
     let floor = top + GRAPH - 36.0
@@ -122,12 +118,14 @@ priv fn draw_repository(layout: Layout, cover: Option<Cover>, repo: content.Repo
     let c = Canvas.new(layout, below + SHARES + layout.footer(), bright(repo.color() ?? MINT))
     if cover is .Some(h) { c.covered(h, repo, avatars.owner) }
     let people = std.num.min(avatars.contributors.len(), FACES)
-    c.columns(top, c.right - PAD - (if people > 0 { 200.0 } else { 0.0 }), [stat(m.0, m.1) for m in repo.highlights()])
-    for i in 0..people {
-        let x = c.right - FACE.to_f64() - i.to_f64() * FACE_STEP
-        c.portrait(x, top + 58.0, avatars.contributors[people - 1 - i], FACE, 42.0, PAPER)
-    }
+    let is_beside = people > 0 && !has_graph
+    c.spread(top, c.right - PAD - (if is_beside { 224.0 } else { 0.0 }), [stat(m.0, m.1) for m in repo.highlights()])
     if has_graph { c.graph(top + STATS, repo) }
+    let (side, step, y) = if is_beside { (FACE, FACE_STEP, top + 58.0) } else { (SMALL_FACE, SMALL_STEP, top + STATS - 9.0) }
+    for i in 0..people {
+        let x = c.right - side.to_f64() - i.to_f64() * step
+        c.portrait(x, y, avatars.contributors[people - 1 - i], side, side.to_f64() / 2.0, PAPER)
+    }
     let left = c.signed()
     c.shares(repo.languages, below)
     c.languages(left, c.base(), repo.languages)

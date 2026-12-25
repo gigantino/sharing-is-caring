@@ -41,9 +41,9 @@ Paste a public file URL into the builder. **Choose lines** lets you select a ran
 
 When editing a file link in chat, insert `sharing.sh/` after `https://` and change `#L21-L23` to `?L21-L23`. Chat apps omit fragments when fetching previews. The builder makes this change for you and the redirect puts the highlight back. Use a commit permalink to keep the selection stable as the branch changes.
 
-In Discord, the name, owner, license and description of a repository are ordinary text, so they stay readable on a phone. The image below shows what text can’t: three counts, a graph of the commits, up to three contributors and the languages. The image has the same size for small and large repositories.
+In Discord, the name, owner, license and description of a repository are ordinary text, so they stay readable on a phone. The image below shows what text can’t: stars, forks, commits and contributors, a graph of the commits, up to three faces and the languages. The image has the same size for small and large repositories.
 
-The graph shows each week of the past year. A repository with commits in fewer than four of those weeks shows its history from the first commit to the last instead, or its latest commits, 500 at most. The server reads those dates [the way Git does](https://git-scm.com/docs/pack-protocol), without downloading any files. If a repository has few stars and forks, tags and commits take their place among the counts.
+The graph shows each week of the past year. A repository with commits in fewer than four of those weeks shows its history from the first commit to the last instead, or its latest commits, 500 at most. The server reads those dates [the way Git does](https://git-scm.com/docs/pack-protocol), without downloading any files.
 
 Buttons under a GitHub or Hugging Face preview open its parts, such as releases, open issues, pull requests or the first useful chapter of the README. Discord allows 512 characters in a button’s address, so longer links have none.
 

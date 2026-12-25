@@ -1,7 +1,5 @@
 namespace content
 
-priv const HIGHLIGHTS: u64 = 3
-
 @derive(bind.Pack, std.Json, Eq, Show)
 pub struct GitHub {
     pub repo: str
@@ -73,7 +71,7 @@ pub struct Language {
 }
 
 @derive(Copy, Eq, Show)
-pub enum Metric { Stars, Forks, Contributors, Watchers, Tags, Commits }
+pub enum Metric { Stars, Forks, Commits, Contributors }
 
 pub fn State.label(state: State) -> str {
     match state {
@@ -90,35 +88,22 @@ pub fn Metric.label(metric: Metric, n: u64) -> str {
         .Stars => "Star",
         .Forks => "Fork",
         .Contributors => "Contributor",
-        .Watchers => "Watcher",
-        .Tags => "Tag",
         .Commits => "Commit",
     }
     if n == 1 { one } else { "${one}s" }
 }
 
 pub fn Repository.highlights(repo: Repository) -> Vec<(Metric, u64)> {
-    let known: Vec<(Metric, u64)> = []
+    let shown: Vec<(Metric, u64)> = []
     for (metric, count) in [
         (Metric.Stars, repo.stars),
         (Metric.Forks, repo.forks),
-        (Metric.Contributors, repo.contributors),
-        (Metric.Watchers, repo.watchers),
-        (Metric.Tags, repo.tags),
         (Metric.Commits, repo.commits),
+        (Metric.Contributors, repo.contributors),
     ] {
-        if count is .Some(n) { known.push((metric, n)) }
+        if count is .Some(n) { shown.push((metric, n)) }
     }
-    let above = known.filter({ m => m.1 > 0 }).len()
-    let zeros = if above == 0 { 0 } else { HIGHLIGHTS.saturating_sub(above) }
-    let shown: Vec<(Metric, u64)> = []
-    for (metric, n) in known {
-        if shown.len() == HIGHLIGHTS || n == 0 && zeros == 0 { continue }
-        if n == 0 { zeros -= 1 }
-        shown.push((metric, n))
-    }
-    shown.sort_by { a, b => (a.0 == Metric.Contributors).cmp(b.0 == Metric.Contributors) }
-    shown
+    if shown.any({ m => m.1 > 0 }) { shown } else { [] }
 }
 
 pub fn Repository.color(repo: Repository) -> Option<u32> {

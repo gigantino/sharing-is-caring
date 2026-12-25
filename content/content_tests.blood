@@ -21,14 +21,9 @@ test "a packed preview comes back whole or not at all" {
 
 priv fn counts(repo: Repository) -> str { std.text.join(["${m.0.label(m.1)} ${m.1}" for m in repo.highlights()], ", ") }
 
-test "a repository shows its three most telling counts" {
-    let known = Repository { stars: .Some(5), forks: .Some(1), contributors: .Some(4), watchers: .Some(9), commits: .Some(7) }
-    assert counts(known) == "Stars 5, Fork 1, Contributors 4"
-    known.forks = .Some(0)
-    known.watchers = .None
-    assert counts(known) == "Stars 5, Commits 7, Contributors 4"
-    known.stars = .Some(0)
-    assert counts(known) == "Stars 0, Commits 7, Contributors 4"
+test "a repository shows its four counts, also when some are zero" {
+    let known = Repository { stars: .Some(5), forks: .Some(0), contributors: .Some(1), watchers: .Some(9), commits: .Some(7) }
+    assert counts(known) == "Stars 5, Forks 0, Commits 7, Contributor 1"
     assert counts(Repository { stars: .Some(0), commits: .Some(1) }) == "Stars 0, Commit 1"
     assert counts(Repository { stars: .Some(0), forks: .Some(0) }) == ""
 }
