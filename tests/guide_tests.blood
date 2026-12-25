@@ -1,0 +1,41 @@
+namespace play
+
+priv fn shortens(link: str, path: str) -> bool {
+    let short = links.Link.parse(link) ?? return false
+    let back = links.Link.parse(path) ?? return false
+    short.share_path == path && back.into_destination("Mozilla/5.0").starts_with("https://")
+}
+
+test "every example in the guides shortens as written and opens a site" {
+    let count: u64 = 0
+    for guide in ["assets/index.md", "README.md"] {
+        let text = provide { std.sys.SystemFs } { std.sys.Fs.read_text(guide)? }
+        for line in text.lines() {
+            let cells = line.split(" | ")
+            if !line.starts_with("| `https://") || cells.len() < 2 { continue }
+            let link = cells[0].replace("| ", "").replace("`", "")
+            let shown = cells[1].replace("[", "`").replace("]", "`").split("`")
+            let short = if cells[1].contains("](https://sharing.sh") { words.cut(words.cut(cells[1], "](https://sharing.sh").1, ")").0 } else { shown[1].clone() }
+            if !short.starts_with("/") { continue }
+            count += 1
+            assert shortens(link, short)
+        }
+    }
+    assert count >= 28
+    let spec = provide { std.sys.SystemFs } { std.sys.Fs.read_text("assets/openapi.json")? }
+    let post = json.at(std.json.Cursor.new(spec), ["paths", "/link", "post"]) ?? fail std.NotFound {}
+    let sent = json.text(post, ["requestBody", "content", "text/plain", "example"]) ?? ""
+    assert shortens(sent, json.text(post, ["responses", "200", "content", "text/plain", "example"]) ?? "")
+}
+
+test "the page offers exactly the languages that links can have" {
+    let (page, list) = provide { std.sys.SystemFs } {
+        (std.sys.Fs.read_text("assets/index.html")?, std.sys.Fs.read_text("assets/languages.txt")?)
+    }
+    for line in words.trimmed(list).lines() {
+        let (code, name) = words.cut(line, " ")
+        assert links.Language.parse(code)?.name == name
+        assert page.contains("<option value=\"$code\">")
+    }
+    assert page.count("<option value=\"") == words.trimmed(list).lines().len() + 2
+}

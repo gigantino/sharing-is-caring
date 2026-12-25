@@ -1,14 +1,7 @@
 namespace links_browser
 
-@export("shorten")
-pub fn shorten(input: [u8], mut out: [u8]) -> u32 {
-    write((try { links.Link.parse(text(input)?)?.share_path }).ok(), mut out)
-}
-
-@export("resolve_input")
-pub fn resolve_input(input: [u8], mut out: [u8]) -> u32 {
-    write((try { links.Short.parse(text(input)?)?.input() }).ok(), mut out)
-}
+@export("field")
+pub fn on_field(request: [u8], mut out: [u8]) -> u32 { write((try { field(text(request)?)? }).ok(), mut out) }
 
 @export("destination")
 pub fn destination(agent_and_path: [u8], mut out: [u8]) -> u32 {
@@ -17,6 +10,14 @@ pub fn destination(agent_and_path: [u8], mut out: [u8]) -> u32 {
 
 @export("received")
 pub fn received(form: [u8], mut out: [u8]) -> u32 { write((try { links.received(text(form)?) }).ok(), mut out) }
+
+priv fn field(request: str) -> str fails { NotFound } {
+    let parts = request.splitn("\n", 4)
+    if parts.len() < 4 { fail NotFound {} }
+    let found = links.Field.read(parts[3], links.Wish { site: parts[0].clone(), languages: parts[1].clone(), lines: parts[2].clone() })?
+    let (first, last) = if found.lines is .Some(lines) { ("${lines.first}", "${lines.last}") } else { ("", "") }
+    std.text.join([found.path, found.ask, found.kind, found.languages, first, last], "\n")
+}
 
 priv fn visit(text: str) -> str fails { NotFound } {
     let at = text.find("\n")?

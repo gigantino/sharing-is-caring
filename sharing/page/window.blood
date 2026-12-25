@@ -1,0 +1,176 @@
+namespace page.window
+
+priv const UNITS: [(str, u64); 5] = [("year", 31_536_000), ("month", 2_592_000), ("day", 86_400), ("hour", 3_600), ("minute", 60)]
+
+pub fn show(answer: str, now_s: u64) -> str {
+    let all = std.json.Cursor.new(answer)
+    let card = json.at(all, ["component"]) ?? all
+    let color = std.text.fmt_hex_u64(json.count(card, ["accent_color"]) ?? 0, 6)
+    let article = "<article class=\"discord\" style=\"border-left-color: #$color\">\n"
+    for part in json.items(card, ["components"], 99) { article.push("${piece(part, now_s)}\n") }
+    article.push("</article>\n")
+    if json.at(all, ["research"]) is .Some(paper) {
+        return "${choice("Full record")}$article<article class=\"other record\">\n${record(paper)}</article>\n"
+    }
+    let .Some(message) = json.text(all, ["discord_message"]) else { return article }
+    """
+    ${choice("SoundCloud player")}$article<section class="other">
+    <p>Paste the whole message into Discord. The original link lets Discord add a player for supported tracks.</p>
+    <textarea aria-label="Discord message" readonly rows="7" spellcheck="false">${html.escape_text(message)}</textarea>
+    <button type="button" class="copy" data-copy="textarea">Copy for Discord</button>
+    </section>
+
+    """
+}
+
+priv fn choice(other: str) -> str {
+    """
+    <div class="choice" role="radiogroup" aria-label="Format">
+    <label><input type="radio" name="format" checked>Link card</label>
+    <label><input type="radio" name="format" value="other">$other</label>
+    </div>
+
+    """
+}
+
+priv fn piece(part: std.json.Cursor, now_s: u64) -> str {
+    let inner = json.items(part, ["components"], 99)
+    match json.count(part, ["type"]) ?? 0 {
+        1 => "<nav class=\"buttons\">${std.text.join([anchor(field(button, "label"), field(button, "url")) for button in inner], "")}</nav>",
+        9 => {
+            let texts = std.text.join([message(field(text, "content"), now_s) for text in inner], "")
+            let image = json.at(part, ["accessory"]) ?? part
+            "<div class=\"byline\"><div>$texts</div>${media(image)}</div>"
+        }
+        10 => message(field(part, "content"), now_s),
+        12 => "<div class=\"gallery\">${std.text.join([media(item) for item in json.items(part, ["items"], 99)], "")}</div>",
+        _ => "",
+    }
+}
+
+priv fn field(node: std.json.Cursor, key: str) -> str { json.text(node, ["$key"]) ?? "" }
+
+priv fn anchor(label: str, url: str) -> str {
+    "<a href=\"${html.escape_attr(url)}\" target=\"_blank\" rel=\"noopener noreferrer\">${html.escape_text(label)}</a>"
+}
+
+priv fn media(item: std.json.Cursor) -> str {
+    let url = json.text(item, ["media", "url"]) ?? ""
+    let (source, alt) = (html.escape_attr(url), html.escape_attr(field(item, "description")))
+    if words.cut(url, "?").0.ends_with(".mp4") {
+        "<video src=\"$source\" aria-label=\"${if alt == "" { "Video" } else { alt }}\" controls playsinline preload=\"metadata\"></video>"
+    } else {
+        "<img src=\"$source\" alt=\"$alt\" referrerpolicy=\"no-referrer\">"
+    }
+}
+
+priv fn message(text: str, now_s: u64) -> str {
+    if text.starts_with("```") && text.ends_with("\n```") {
+        return "<pre>${escaped(text[(text.find("\n") ?? 0) + 1..text.len() - 4])}</pre>"
+    }
+    let is_quoted = text.starts_with(">>> ")
+    let body = "${text[(if is_quoted { ">>> ".len() } else { 0 })..]}"
+    let out = ""
+    for line in body.split("\n") {
+        let (tag, start): (str, u64) = if line.starts_with("## ") { ("h3", 3) } else if line.starts_with("-# ") { ("small", 3) } else { ("div", 0) }
+        let bullet = if line.matches_at(start, "- ") { "• " } else { "" }
+        out.push("<$tag>$bullet${inline(line[start + (if bullet == "" { 0 } else { 2 })..], now_s)}</$tag>")
+    }
+    if is_quoted { "<blockquote>$out</blockquote>" } else { "<div>$out</div>" }
+}
+
+priv fn inline(line: str, now_s: u64) -> str {
+    let out = ""
+    let is_bold = false
+    let (at, from): (u64, u64) = (0, 0)
+    while at < line.len() {
+        let rest: view str = line[at..]
+        let (shown, len): (str, u64) = if rest.starts_with("**") {
+            is_bold = !is_bold
+            (if is_bold { "<strong>" } else { "</strong>" }, 2)
+        } else {
+            token(rest, now_s) ?? {
+                at += line.decode_char(at).len
+                continue
+            }
+        }
+        out.push(escaped(line[from..at]))
+        out.push(shown)
+        at += len
+        from = at
+    }
+    out.push(escaped(line[from..]))
+    if is_bold { out.push("</strong>") }
+    out
+}
+
+priv fn escaped(text: view str) -> str from {} {
+    let plain = text.to_owned()
+    "${html.escape_text(plain)}"
+}
+
+priv fn token(rest: str, now_s: u64) -> Option<(str, u64)> {
+    match rest.byte(0) {
+        '\\' if rest.len() > 1 => {
+            let end = 1 + rest.decode_char(1).len
+            .Some((escaped(rest[1..end]), end))
+        }
+        '[' => {
+            let middle = rest.find("](http") ?? return .None
+            let end = rest.find_from(")", middle) ?? return .None
+            if middle < 2 || rest[..middle].contains("]") { return .None }
+            .Some((anchor(rest[1..middle], rest[middle + 2..end]), end + 1))
+        }
+        '<' => {
+            let end = rest.find(">") ?? return .None
+            let inside = rest[1..end]
+            if inside.starts_with("http") { return .Some((anchor(inside, inside), end + 1)) }
+            let time = std.num.parse_u64((inside.strip_prefix("t:") ?? return .None).replace(":R", "")) ?? return .None
+            .Some((ago(now_s.saturating_sub(time)), end + 1))
+        }
+        _ => .None,
+    }
+}
+
+priv fn ago(seconds: u64) -> str {
+    for (unit, size) in UNITS { if seconds >= size { return "${words.counted(seconds / size, unit)} ago" } }
+    "just now"
+}
+
+priv fn list(node: std.json.Cursor, key: str) -> Vec<str> { [item.as_str() ?? "" for item in json.items(node, ["$key"], 999)] }
+
+priv fn row(mut out: str, tag: str, text: str, class: str = "") {
+    let named = if class == "" { "" } else { " class=\"$class\"" }
+    if text != "" { out.push("<$tag$named>${html.escape_text(text)}</$tag>\n") }
+}
+
+priv fn record(paper: std.json.Cursor) -> str {
+    let out = ""
+    let (kind, source, authors) = (field(paper, "kind"), field(paper, "source"), list(paper, "authors"))
+    row(mut out, "small", words.dotted([kind.clone(), field(paper, "publication_type"), field(paper, "date")]))
+    row(mut out, "h3", field(paper, "title"))
+    if authors.len() > 12 {
+        let few = "${std.text.join(authors.slice(0, 3), ", ")} + ${authors.len() - 3} more"
+        out.push("<details><summary>${html.escape_text(few)}</summary>${html.escape_text(std.text.join(authors, ", "))}</details>\n")
+    } else {
+        row(mut out, "p", std.text.join(authors, ", "), "authors")
+    }
+    row(mut out, "p", field(paper, "venue"))
+    out.push("<nav aria-label=\"Sources\">${anchor("Original", source)}")
+    for pair in json.items(paper, ["resources"], 99) {
+        let parts = json.items(pair, [], 2)
+        let url = parts[1].as_str() ?? ""
+        if url != source { out.push(anchor(parts[0].as_str() ?? "", url)) }
+    }
+    out.push("</nav>\n")
+    if field(paper, "abstract") != "" {
+        row(mut out, "h4", if kind == "Internet Archive" { "Description" } else { "Abstract" })
+        row(mut out, "p", field(paper, "abstract"), "abstract")
+    }
+    row(mut out, "p", words.dotted(list(paper, "topics")))
+    row(mut out, "p", words.dotted(list(paper, "facts")))
+    row(mut out, "h4", "Citation")
+    row(mut out, "p", field(paper, "citation"), "citation")
+    out.push("<button type=\"button\" class=\"copy\" data-copy=\".citation\">Copy citation</button>\n")
+    out
+}

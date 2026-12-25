@@ -124,3 +124,20 @@ test "the API explains itself, and browsers may ask from any site" {
         assert allowed.headers.contains(("Access-Control-Allow-Headers", "Content-Type, Accept"))
     }
 }
+
+test "the web page gets its preview as HTML, programs as JSON" {
+    let case = provide { std.sys.SystemFs } { Case { pages: saved("github.json")? } }
+    provide { Desk.With(case), Fakes } {
+        let shown = visit("click", "/preview", .Some("https://github.com/rust-lang/rust"), "text/html")
+        assert (shown.status, shown.header("Content-Type") ?? "") == (200, "text/html; charset=utf-8")
+        for part in ["<article class=\"discord\"", "<h3><a href=\"https://github.com/rust-lang/rust\"", "<img src=\"https://sharing.sh/card/v6/discord/gh/rust-lang/rust.png?r=", ">160 releases</a>"] {
+            assert shown.text().contains(part)
+        }
+        for accept in ["", "*/*"] {
+            let found = visit("click", "/preview", .Some("https://github.com/rust-lang/rust"), accept)
+            assert found.header("Content-Type") == .Some("application/json")
+            assert found.header("Vary") == .Some("Accept")
+        }
+        assert visit("click", "/preview", .Some("https://github.com/rust-lang/nothing"), "text/html").status == 404
+    }
+}

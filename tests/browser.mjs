@@ -6,10 +6,10 @@ import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import { sleep } from './site.mjs'
 
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.svg': 'image/svg+xml' }
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml' }
 
 export async function until(check) {
-  const end = Date.now() + 20_000
+  const end = Date.now() + 8_000
   while (!await check().catch(() => false)) {
     if (Date.now() > end) throw Error('Never true: ' + check)
     await sleep(100)

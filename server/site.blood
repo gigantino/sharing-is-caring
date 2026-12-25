@@ -1,6 +1,6 @@
 namespace server
 
-priv const KINDS: [(str, str); 10] = [
+priv const KINDS: [(str, str); 11] = [
     ("html", "text/html; charset=utf-8"),
     ("md", "text/markdown; charset=utf-8"),
     ("json", "application/json"),
@@ -8,6 +8,7 @@ priv const KINDS: [(str, str); 10] = [
     ("svg", "image/svg+xml"),
     ("png", "image/png"),
     ("js", "text/javascript"),
+    ("css", "text/css"),
     ("wasm", "application/wasm"),
     ("zip", "application/zip"),
     ("webmanifest", "application/manifest+json"),

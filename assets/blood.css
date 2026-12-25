@@ -1,0 +1,24 @@
+:root.blood { --ink: #2b0711; --violet: #c4142f; --muted: #7d3a47; background: #5e1022 }
+.blood body { color: var(--ink); background: radial-gradient(circle, #7a1b30 1px, transparent 1.2px) center / 20px 20px #5e1022 }
+.blood main > img { width: clamp(150px, 38vw, 205px) }
+.blood h1 { color: #fff0e6 }
+.blood main > p, .blood .examples, .blood .tools button, .blood main > footer > * { color: #f3c6c6 }
+.blood main > form { background: #fff0e6 }
+.blood input::placeholder { color: #a06a75 }
+.blood main > form:focus-within { outline-color: #ff7a88 }
+.blood button[type=submit]:hover, .blood .copy:hover { background: #a00f26 }
+.blood .examples button:hover, .blood .tools button:hover, .blood #translate.active { color: white; background: #ffffff1f }
+.blood main > footer > :is(:hover, :focus-visible) { color: white }
+.blood output { color: #ffd9d9 }
+.blood output.error { color: #ffb3b3 }
+.blood dialog { background: #fff8f4 }
+.blood dialog::backdrop { background: #2b0711aa }
+.blood .share, .blood #setup a, .blood #prefix, .blood .choice { background: #ffe1dc; color: #a00f26 }
+.flood { position: fixed; z-index: 9; inset: 0; pointer-events: none; overflow: hidden }
+.flood div { position: absolute; inset: -30px 0 auto; height: calc(100% + 220px); will-change: transform; background: linear-gradient(#dc1f3a, #dc1f3a) 0 29px / 100% calc(100% - 218px) no-repeat, url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22280%22%20height%3D%2230%22%3E%3Cpath%20fill%3D%22%23dc1f3a%22%20d%3D%22M0%2016C35-6%20105-4%20140%2016S245%2038%20280%2016V30H0Z%22%2F%3E%3C%2Fsvg%3E") top left / 280px 30px repeat-x, url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22420%22%20height%3D%22190%22%3E%3Cpath%20fill%3D%22%23dc1f3a%22%20d%3D%22M0%200H420V24a23%2020%200%200%200%20-23%2020V108a13%2013%200%200%201%20-26%200V44a23%2020%200%200%200%20-23-20a23%2020%200%200%200%20-23%2020V60a10%2010%200%200%201%20-20%200V44a23%2020%200%200%200%20-23-20a23%2020%200%200%200%20-23%2020V170a15%2015%200%200%201%20-30%200V44a23%2020%200%200%200%20-23-20a23%2020%200%200%200%20-23%2020V82a11%2011%200%200%201%20-22%200V44a23%2020%200%200%200%20-23-20a23%2020%200%200%200%20-23%2020V132a14%2014%200%200%201%20-28%200V44a23%2020%200%200%200%20-23-20a23%2020%200%200%200%20-23%2020V64a9%209%200%200%201%20-18%200V44a23%2020%200%200%200%20-23-20V0Z%22%2F%3E%3C%2Fsvg%3E") bottom left / 420px 190px repeat-x }
+.blood main > img { content: url(/blood.svg) }
+.flood div { animation: pour .9s cubic-bezier(.45, 0, .7, .6) both }
+.flood.drains div { animation: drain .9s cubic-bezier(.3, .4, .4, 1) both }
+@keyframes pour { from { transform: translateY(-100%) } }
+@keyframes drain { to { transform: translateY(100%) } }
+@media (prefers-reduced-motion: reduce) { .flood div, .flood.drains div { animation-duration: 1ms } }

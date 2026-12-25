@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#5146de">
   <meta name="referrer" content="no-referrer">
   <link rel="manifest" href="/app.webmanifest">
-  <link rel="modulepreload" href="/share.js">
-  <link rel="modulepreload" href="/preview.js">
+  <link rel="modulepreload" href="/parser.js">
+  <link rel="modulepreload" href="/parser.wasm.js">
   <title>Sharing is Caring | Link previews for Discord, Slack and Telegram</title>
   <meta name="description" content="Share research papers, posts, videos, GitHub links and Hugging Face models with previews in Discord, Slack and Telegram. Each short link opens the original.">
   <link rel="canonical" href="https://sharing.sh/">
@@ -113,16 +113,14 @@
     #sample header button:hover { background: #efedff }
     #sample footer { margin-top: 16px; gap: 8px; justify-content: end }
     #sample .copy { color: white }
-    #format:not([hidden]) { display: flex; padding: 4px; background: #efedff; border-radius: 12px; margin-bottom: 12px }
-    #format label { flex: auto; position: relative; margin: 0; padding: 9px 2px; border-radius: 9px; color: var(--muted); text-align: center; cursor: pointer }
-    #format input { width: auto; margin: 0 4px; accent-color: var(--violet) }
-    #format label:has(input) input { position: absolute; opacity: 0; inset: 0; margin: 0; width: 100%; height: 100%; cursor: pointer }
-    #format label:has(:checked) { color: #4034be; background: white; box-shadow: 0 1px 4px #22224824 }
-    #format label:has(:focus-visible) { outline: 2px solid var(--violet) }
-    #format label[hidden], #content > [hidden] { display: none }
+    .choice { display: flex; padding: 4px; background: #efedff; border-radius: 12px; margin-bottom: 12px }
+    .choice label { flex: auto; position: relative; margin: 0; padding: 9px 2px; border-radius: 9px; color: var(--muted); text-align: center; cursor: pointer }
+    .choice input { width: auto; margin: 0 4px; accent-color: var(--violet) }
+    .choice label:has(input) input { position: absolute; opacity: 0; inset: 0; margin: 0; width: 100%; height: 100%; cursor: pointer }
+    .choice label:has(:checked) { color: #4034be; background: white; box-shadow: 0 1px 4px #22224824 }
+    .choice label:has(:focus-visible) { outline: 2px solid var(--violet) }
+    #content:has([value=other]:checked) .discord, #content:not(:has([value=other]:checked)) .other, #sample:has(section):has([value=other]:checked) #link-actions { display: none }
     #link-actions { flex-wrap: wrap }
-    #cite { margin-right: auto; font-size: .92rem }
-    #cite:hover { background: #efedff }
     .record { padding: 8px 14px; overflow-wrap: anywhere; color: var(--ink) }
     .record small { color: var(--violet); font-weight: 650 }
     .record h3 { font: bold 1.55rem/1.17 Georgia, serif; margin: 8px 0 }
@@ -135,12 +133,9 @@
     .record a { color: var(--violet); font-weight: 600; font-size: .92rem; text-underline-offset: 3px }
     .record .abstract { white-space: pre-line; font: 1.08rem/1.52 Georgia, serif; color: var(--ink); margin-bottom: 18px }
     .record .citation { padding: 12px; background: #f4f5ff; border-radius: 9px; user-select: all }
-    #post, #sample.player #content, #sample.player #link-actions { display: none }
-    #sample.player #post { display: block }
-    #post p { margin: 0 0 12px }
-    #post textarea { display: block; width: 100%; field-sizing: content; max-height: 45svh; background: #242429; color: #e4e4e8; font: .94rem/1.5 system-ui, sans-serif; border: 0; border-left: 4px solid #ff5500; border-radius: 9px; padding: 14px; resize: vertical }
-    #post footer { align-items: center; flex-wrap: wrap }
-    #post [role=status] { font-size: .9rem; color: var(--muted) }
+    #content section p { margin: 0 0 12px }
+    #content textarea { display: block; width: 100%; field-sizing: content; max-height: 45svh; background: #242429; color: #e4e4e8; font: .94rem/1.5 system-ui, sans-serif; border: 0; border-left: 4px solid #ff5500; border-radius: 9px; padding: 14px; resize: vertical }
+    #content .copy { margin-top: 12px; font-size: .92rem }
     #content { border-radius: 9px; color: var(--muted); overflow: auto; overscroll-behavior: contain }
     #content:not(:has(article)) { padding: 26px 8px; text-align: center; background: #f4f5ff }
     .discord, .discord .byline > div { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr) }
@@ -233,12 +228,12 @@
       </div>
     </form>
     <div class="tools">
-      <button id="translate" type="button" aria-haspopup="dialog">
+      <button id="translate" type="button" commandfor="picker" command="show-modal">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5h12M8 2v3M12 5c-1 6-5 10-10 12M5 9c1 3 3 5 6 6M12 22l5-12 5 12M14 18h6"/></svg>
         <span>Translate preview</span>
         <svg class="arrow" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m2 4 4 4 4-4"/></svg>
       </button>
-      <button id="lines" type="button" aria-haspopup="dialog" hidden>
+      <button id="lines" type="button" commandfor="range" command="show-modal" hidden>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7l-5 5 5 5m10-10 5 5-5 5m-3-13-4 16"/></svg>
         <span>Choose lines</span>
       </button>
@@ -248,14 +243,52 @@
         <span>Discord preview</span>
       </button>
     </div>
-    <dialog aria-labelledby="dialog-title" closedby="any">
+    <dialog id="picker" aria-labelledby="dialog-title" closedby="any">
       <h2 id="dialog-title">Translate preview</h2>
       <p>Choose up to two languages. When you copy, preview or share the link, Google Translate gets the public caption, abstract excerpt, answer excerpt or video title. The link still opens the original.</p>
-      <label>First language<select id="first"><option value="">Original language</option></select></label>
-      <label>Second language<select id="second" disabled><option value="">None</option></select></label>
+      <label>First language<select id="first"><option value="">Original language</option>
+        <option value="ar">Arabic · العربية</option>
+        <option value="bg">Bulgarian · Български</option>
+        <option value="ca">Catalan · Català</option>
+        <option value="zh">Chinese · 中文</option>
+        <option value="hr">Croatian · Hrvatski</option>
+        <option value="cs">Czech · Čeština</option>
+        <option value="da">Danish · Dansk</option>
+        <option value="nl">Dutch · Nederlands</option>
+        <option value="en">English</option>
+        <option value="et">Estonian · Eesti</option>
+        <option value="fi">Finnish · Suomi</option>
+        <option value="fr">French · Français</option>
+        <option value="de">German · Deutsch</option>
+        <option value="el">Greek · Ελληνικά</option>
+        <option value="he">Hebrew · עברית</option>
+        <option value="hi">Hindi · हिन्दी</option>
+        <option value="hu">Hungarian · Magyar</option>
+        <option value="id">Indonesian · Bahasa Indonesia</option>
+        <option value="it">Italian · Italiano</option>
+        <option value="ja">Japanese · 日本語</option>
+        <option value="ko">Korean · 한국어</option>
+        <option value="lv">Latvian · Latviešu</option>
+        <option value="lt">Lithuanian · Lietuvių</option>
+        <option value="no">Norwegian · Norsk</option>
+        <option value="fa">Persian · فارسی</option>
+        <option value="pl">Polish · Polski</option>
+        <option value="pt">Portuguese · Português</option>
+        <option value="ro">Romanian · Română</option>
+        <option value="ru">Russian · Русский</option>
+        <option value="sk">Slovak · Slovenčina</option>
+        <option value="sl">Slovenian · Slovenščina</option>
+        <option value="es">Spanish · Español</option>
+        <option value="sv">Swedish · Svenska</option>
+        <option value="th">Thai · ไทย</option>
+        <option value="tr">Turkish · Türkçe</option>
+        <option value="uk">Ukrainian · Українська</option>
+        <option value="vi">Vietnamese · Tiếng Việt</option>
+      </select></label>
+      <label>Second language<select id="second"><option value="">None</option></select></label>
       <footer>
-        <button id="reset" type="button">Use original</button>
-        <button id="apply" type="button">Done</button>
+        <button id="reset" type="button" commandfor="picker" command="close">Use original</button>
+        <button id="apply" type="button" commandfor="picker" command="close">Done</button>
       </footer>
     </dialog>
     <dialog id="range" aria-labelledby="range-title" closedby="any">
@@ -267,7 +300,7 @@
           <label>To line<input id="end" type="number" inputmode="numeric" min="1" max="4294967295"></label>
         </div>
         <footer>
-          <button type="button" id="clear-lines">Clear selection</button>
+          <button type="button" id="clear-lines" commandfor="range" command="close">Clear selection</button>
           <button type="submit">Done</button>
         </footer>
       </form>
@@ -275,26 +308,12 @@
     <dialog id="sample" aria-labelledby="sample-title" closedby="any">
       <header>
         <h2 id="sample-title">Discord preview</h2>
-        <button type="button" aria-label="Close preview" autofocus>
+        <button type="button" aria-label="Close preview" commandfor="sample" command="close" autofocus>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
         </button>
       </header>
-      <div id="format" role="radiogroup" aria-label="Discord format" hidden>
-        <label><input type="radio" name="format" id="card" checked>Link card</label>
-        <label><input type="radio" name="format" id="player">SoundCloud player</label>
-        <label hidden><input type="radio" name="format" id="record">Full record</label>
-      </div>
       <div id="content" role="status"></div>
-      <div id="post">
-        <p>Paste the whole message into Discord. The original link lets Discord add a player for supported tracks.</p>
-        <textarea aria-label="Discord message" readonly rows="7" spellcheck="false"></textarea>
-        <footer>
-          <span role="status"></span>
-          <button type="button" class="copy">Copy for Discord</button>
-        </footer>
-      </div>
       <footer id="link-actions">
-        <button type="button" id="cite" aria-live="polite" hidden>Copy citation</button>
         <button type="button" class="share" hidden>Share</button>
         <button type="button" class="copy">Copy link</button>
       </footer>
@@ -330,7 +349,7 @@
       </button>
     </div>
     <footer>
-      <button id="open-shortcut" type="button" aria-haspopup="dialog">
+      <button type="button" commandfor="shortcut" command="show-modal">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2ZM6 9h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M6 12h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M8 15h8"/></svg>
         Chat shortcut
       </button>
@@ -342,7 +361,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H7a2 2 0 0 0-2 2v5l-2 2 2 2v5a2 2 0 0 0 2 2h1M16 3h1a2 2 0 0 1 2 2v5l2 2-2 2v5a2 2 0 0 1-2 2h-1"/></svg>
         API
       </a>
-      <button id="open-setup" type="button" aria-haspopup="dialog">
+      <button type="button" commandfor="setup" command="show-modal">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14v5q0 1 1 1h14q1 0 1-1v-5M12 3v12m-5-5 5 5 5-5"/></svg>
         Get the app
       </button>
@@ -359,9 +378,9 @@
           <code>sharing.sh/</code>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></svg>
         </button>
-        after <code id="scheme">https://</code> in a public link.
+        after <code>https://</code> in a public link.
       </p>
-      <code id="example"></code>
+      <code>https://sharing.sh/x.com/jack/status/20</code>
       <form method="dialog">
         <footer>
           <span role="status"></span>
@@ -389,315 +408,177 @@
     </dialog>
   </main>
   <script type="module">
-    import { languagesAfter, repositoryInput, registerShareTool, selectLines, shareLink } from '/share.js'
-    import { preview, previewCard, researchRecord } from '/preview.js'
+    import { read, shorten } from '/parser.js'
 
-    const vein = document.querySelector('#vein')
-    vein.onclick = async event => {
-      if (event.ctrlKey || event.metaKey || event.shiftKey || document.documentElement.classList.contains('blood')) return
-      event.preventDefault()
-      const blood = await import('/blood.js').catch(() => open(vein.href, '_blank', 'noopener'))
-      if (!blood) return
-      await blood.bleed(true)
-      heal.hidden = false
-    }
-    const heal = document.querySelector('#heal')
-    heal.onclick = async () => {
-      heal.hidden = true
-      const { bleed } = await import('/blood.js')
-      bleed(false)
-      vein.focus()
-    }
-    if (location.hash === '#blood') import('/blood.js').then(({ bleed }) => bleed(true, true)).then(() => { heal.hidden = false })
+    const site = location.origin
+    const at = id => document.getElementById(id)
+    const [form, field, status] = ['form', 'input', 'output'].map(name => document.querySelector(name))
+    const [first, second, start, end, sample, content, vein, heal] =
+      ['first', 'second', 'start', 'end', 'sample', 'content', 'vein', 'heal'].map(at)
+    const languages = () => [...new Set([first.value, second.value])].filter(Boolean).join()
+    let before = ''
+    let known = Promise.resolve()
 
-    const field = document.querySelector('input')
-    const status = document.querySelector('output')
-    let languages = [], before = '', resolved
-    let prefix = location.host + '/'
-    const scheme = location.protocol + '//'
-    const prefixText = document.querySelector('#prefix code')
-    prefixText.textContent = prefix
-    document.querySelector('#scheme').textContent = scheme
-    const shortcut = document.querySelector('#shortcut')
-    const copied = shortcut.querySelector('[role=status]')
-    document.querySelector('#open-shortcut').onclick = () => {
-      copied.textContent = ''
-      document.querySelector('#example').textContent = scheme + prefix + 'x.com/jack/status/20'
-      shortcut.showModal()
+    second.append(...[...first.options].slice(1).map(option => option.cloneNode(true)))
+    if (!('commandForElement' in HTMLButtonElement.prototype)) {
+      document.addEventListener('click', ({ target }) => {
+        const button = target.closest('[commandfor]')
+        if (button) at(button.getAttribute('commandfor'))[button.getAttribute('command') === 'close' ? 'close' : 'showModal']()
+      })
     }
-    document.querySelector('#prefix').onclick = async () => {
-      try {
-        await navigator.clipboard.writeText(prefix)
-        copied.textContent = 'Prefix copied.'
-      } catch {
-        const range = document.createRange()
-        range.selectNodeContents(prefixText)
-        const selection = window.getSelection()
-        selection.removeAllRanges()
-        selection.addRange(range)
-        copied.textContent = 'Copy the selected prefix.'
-      }
-    }
-    function report(message = '', error = false) {
-      status.classList.toggle('error', error)
+
+    function report(message = '', failed = false) {
       status.textContent = message
+      status.classList.toggle('error', failed)
     }
-    const picker = document.querySelector('dialog')
-    const translate = document.querySelector('#translate')
-    const first = document.querySelector('#first')
-    const second = document.querySelector('#second')
-    const names = Intl.DisplayNames && new Intl.DisplayNames(['en'], { type: 'language' })
-    function selectLanguages(codes) {
-      languages = codes
-      prefix = location.host + '/' + (codes.length ? codes.join(',') + '/' : '')
-      prefixText.textContent = prefix
-      translate.classList.toggle('active', !!codes.length)
-      translate.querySelector('span').textContent = codes.length
-        ? codes.map(code => names?.of(code) ?? code.toUpperCase()).join(' + ') : 'Translate preview'
+
+    function choose(codes) {
+      [first.value, second.value = ''] = codes.split(',')
+      const names = [first, second].filter(list => list.value).map(list => list.selectedOptions[0].text.split(' · ')[0])
+      at('translate').classList.toggle('active', !!codes)
+      at('translate').querySelector('span').textContent = names.join(' + ') || 'Translate preview'
+      at('prefix').querySelector('code').textContent = location.host + '/' + (codes && codes + '/')
     }
-    function syncSecond() {
-      second.disabled = !first.value
-      if (!first.value || first.value === second.value) second.value = ''
-      for (const option of second.options) option.disabled = !!option.value && option.value === first.value
-    }
-    first.onchange = syncSecond
-    translate.onclick = async () => {
-      if (first.options.length === 1) {
-        try {
-          const response = await fetch('/languages.txt')
-          if (!response.ok) throw new Error()
-          const options = (await response.text()).trim().split('\n').map(line => {
-            const code = line.slice(0, 2)
-            const native = line.slice(3)
-            const name = names?.of(code) ?? native
-            return [code, name === native ? name : name + ' · ' + native]
-          })
-          if (first.options.length === 1) {
-            for (const [code, name] of options) {
-              first.add(new Option(name, code))
-              second.add(new Option(name, code))
-            }
-          }
-        } catch {
-          return report('Could not load languages.', true)
-        }
-      }
-      first.value = languages[0] || ''
-      second.value = languages[1] || ''
-      syncSecond()
-      picker.showModal()
-    }
-    function apply(codes) {
-      resolved = undefined
-      selectLanguages(codes)
-      picker.close()
-      report()
-      if (field.value.startsWith(location.origin + '/')) {
-        const raw = field.value
-        shareLink(raw, location.origin, codes).then(link => {
-          if (link && field.value === raw && codes === languages) field.value = link
-        }).catch(() => report('Could not update the link.', true))
-      }
-    }
-    document.querySelector('#apply').onclick = () => apply([first.value, second.value].filter(Boolean))
-    document.querySelector('#reset').onclick = () => apply([])
-    const lines = document.querySelector('#lines')
-    const range = document.querySelector('#range')
-    const start = document.querySelector('#start')
-    const end = document.querySelector('#end')
-    function updateInput(event) {
-      resolved = undefined
-      report()
+
+    async function update({ inputType = '' } = {}) {
       const raw = field.value
-      selectLanguages(languagesAfter(event?.inputType, { before, raw, chosen: languages }, location.origin))
-      before = raw
-      const repository = repositoryInput(raw, location.origin)
-      translate.hidden = !!repository
-      lines.hidden = !repository?.file
-      if (repository) {
-        const { from, to } = repository
-        lines.querySelector('span').textContent = !from ? 'Choose lines' : to ? 'Lines ' + from + '–' + to : 'Line ' + from
-      }
-    }
-    lines.onclick = () => {
-      const { from, to } = repositoryInput(field.value, location.origin)
-      start.value = from || ''
-      end.value = to || ''
-      end.min = from || '1'
-      range.showModal()
-    }
-    start.oninput = () => { end.min = start.value || '1' }
-    function chooseLines(from, to) {
-      field.value = selectLines(field.value, location.origin, from, to)
-      updateInput()
-    }
-    range.querySelector('form').onsubmit = () => chooseLines(start.valueAsNumber, end.valueAsNumber)
-    document.querySelector('#clear-lines').onclick = () => {
-      chooseLines()
-      range.close()
-    }
-    field.oninput = updateInput
-    document.querySelectorAll('[data-link]').forEach(button => {
-      button.onclick = () => {
-        field.value = button.dataset.link
-        field.focus()
-        field.select()
-        updateInput()
-      }
-    })
-    const form = document.querySelector('form')
-    const sample = document.querySelector('#sample')
-    const content = document.querySelector('#content')
-    async function useLink(action) {
-      if (!form.reportValidity()) return
-      const raw = field.value.trim()
       report()
+      const { kind, languages: own, from, to } = await read(raw, site).catch(() => ({}))
+      if (field.value !== raw) return
+      const isTyped = !before.trim() || /^(insertText|insertCompositionText|delete)/.test(inputType)
+      if (own || !raw.trim() || raw.startsWith(site) || !isTyped) choose(own || '')
+      before = raw
+      at('translate').hidden = kind === 'file' || kind === 'repository'
+      at('lines').hidden = kind !== 'file'
+      at('lines').querySelector('span').textContent = !from ? 'Choose lines' : from === to ? 'Line ' + from : 'Lines ' + from + '–' + to
+      start.value = from ?? ''
+      end.value = from === to ? '' : to
+    }
+
+    async function rewrite(codes, lines) {
+      const { path } = await read(field.value, site, codes, lines).catch(() => ({}))
+      if (path) field.value = site + path
+      update()
+    }
+
+    async function shortLink() {
+      const raw = field.value
+      if (!form.reportValidity()) return
       try {
-        const selection = languages
-        const link = resolved || await shareLink(raw, location.origin, selection)
-        if (field.value.trim() !== raw || languages !== selection) return
-        if (!link) return report('Use a supported public link.', true)
-        resolved = link
-        await action(link, preview(link.slice(location.origin.length)))
+        await known
+        const path = await shorten(raw.trim(), site, languages() || '-')
+        if (field.value !== raw) return
+        if (!path) return report('Use a supported public link.', true)
+        field.value = site + path
+        await update()
+        return path
       } catch {
         report('Try the chat shortcut.', true)
       }
     }
-    async function send(link, native) {
+
+    const preview = path => fetch('/preview', { method: 'POST', body: path, headers: { Accept: 'text/html' }, keepalive: true })
+      .then(answer => answer.ok ? answer.text() : '', () => '')
+
+    async function copy(source, say) {
+      const copied = await navigator.clipboard.writeText(source.value ?? source.textContent).then(() => true, () => false)
+      if (!copied) source.select ? source.select() : getSelection().selectAllChildren(source)
+      say(copied)
+    }
+
+    async function copyLink() {
+      const path = await shortLink()
+      if (!path) return
+      preview(path)
       sample.close()
-      field.value = link
-      updateInput()
-      resolved = link
-      try {
-        if (native) return await navigator.share({ url: link })
-        await navigator.clipboard.writeText(link)
-        if (field.value === link) report('Link copied.')
-      } catch (error) {
-        if (field.value !== link || error.name === 'AbortError') return
-        if (native) return report('Try Share again or copy the link.', true)
-        field.focus()
-        field.select()
-        report('Copy the selected link.')
-      }
+      copy(field, copied => report(copied ? 'Link copied.' : 'Copy the selected link.'))
     }
-    form.onsubmit = event => {
-      event.preventDefault()
-      useLink(link => send(link, false))
+
+    form.onsubmit = event => { event.preventDefault(); copyLink() }
+    sample.querySelector('.copy').onclick = copyLink
+    field.oninput = event => { known = update(event) }
+    at('picker').onchange = () => {
+      const codes = languages()
+      choose(codes)
+      if (field.value.startsWith(site + '/')) rewrite(codes || '-')
     }
-    sample.querySelector('#link-actions .copy').onclick = () => useLink(link => send(link, false))
-    const format = document.querySelector('#format')
-    const player = document.querySelector('#player')
-    const record = document.querySelector('#record')
-    const cite = document.querySelector('#cite')
-    format.onchange = () => {
-      sample.classList.toggle('player', player.checked)
-      const card = content.querySelector('.discord')
-      card.hidden = record.checked
-      const paper = content.querySelector('.record')
-      if (paper) paper.hidden = !record.checked
-      if (record.checked) card.querySelector('video')?.pause()
-      content.scrollTop = 0
+    at('reset').onclick = () => { choose(''); at('picker').onchange() }
+    start.oninput = () => { end.min = start.value || '1' }
+    at('range').querySelector('form').onsubmit = () => rewrite('', start.value + (end.value && '-' + end.value))
+    at('clear-lines').onclick = () => rewrite('', '-')
+    at('prefix').onclick = ({ currentTarget }) => copy(currentTarget.querySelector('code'), copied => {
+      at('shortcut').querySelector('[role=status]').textContent = copied ? 'Prefix copied.' : 'Copy the selected prefix.'
+    })
+    for (const button of document.querySelectorAll('[data-link]')) {
+      button.onclick = () => { field.value = button.dataset.link; field.select(); update() }
     }
-    cite.onclick = async () => {
-      const citation = content.querySelector('.citation')
-      if (!citation) return
-      try {
-        await navigator.clipboard.writeText(citation.textContent)
-        if (citation.isConnected) cite.textContent = 'Citation copied'
-      } catch {
-        if (!citation.isConnected) return
-        record.checked = true
-        format.onchange()
-        citation.scrollIntoView({ block: 'center' })
-        getSelection().selectAllChildren(citation)
-        cite.textContent = 'Copy selected text'
-      }
+
+    at('preview').onclick = async () => {
+      const path = await shortLink()
+      if (!path) return
+      const note = document.createTextNode('Loading preview…')
+      content.replaceChildren(note)
+      sample.showModal()
+      const found = await preview(path)
+      if (note.isConnected) content.innerHTML = found || 'Preview unavailable. You can still copy this link.'
     }
-    const message = sample.querySelector('textarea')
-    const feedback = sample.querySelector('#post [role=status]')
-    sample.querySelector('#post .copy').onclick = async () => {
-      const text = message.value
-      if (!text) return
-      try {
-        await navigator.clipboard.writeText(text)
-        if (message.value === text) feedback.textContent = 'Message copied.'
-      } catch {
-        if (message.value !== text) return
-        message.focus()
-        message.select()
-        feedback.textContent = 'Copy the selected message.'
-      }
+    sample.onclose = () => content.replaceChildren()
+    content.onclick = ({ target }) => {
+      const source = target.dataset.copy && content.querySelector(target.dataset.copy)
+      if (source) copy(source, copied => { target.textContent = copied ? 'Copied' : 'Copy the selected text' })
     }
+
     if (navigator.share) {
       for (const button of document.querySelectorAll('.share')) {
         button.hidden = false
-        button.onclick = () => useLink(link => send(link, true))
+        button.onclick = async () => {
+          const path = await shortLink()
+          if (!path) return
+          preview(path)
+          await navigator.share({ url: site + path }).catch(({ name }) => {
+            if (name !== 'AbortError') report('Try Share again or copy the link.', true)
+          })
+        }
       }
     }
-    sample.querySelector('header button').onclick = () => sample.close()
-    sample.onclose = () => {
-      if (sample.open) return
-      content.replaceChildren()
-      message.value = ''
-    }
-    document.querySelector('#preview').onclick = () => useLink(async (link, request) => {
-      sample.classList.remove('player')
-      document.querySelector('#card').checked = true
-      format.hidden = true
-      cite.hidden = true
-      cite.textContent = 'Copy citation'
-      record.parentElement.hidden = true
-      player.parentElement.hidden = true
-      message.value = ''
-      feedback.textContent = ''
-      content.textContent = 'Loading preview…'
-      sample.showModal()
-      const data = await request
-      if (!sample.open || link !== resolved) return
-      if (!data) {
-        content.textContent = 'Preview unavailable. You can still copy this link.'
-        return
-      }
-      content.replaceChildren(previewCard(data.component))
-      if (data.research) {
-        const paper = researchRecord(data.research)
-        paper.hidden = true
-        content.append(paper)
-        record.parentElement.hidden = false
-        format.hidden = false
-        cite.hidden = false
-      } else if (data.discord_message) {
-        player.parentElement.hidden = false
-        message.value = data.discord_message
-        format.hidden = false
-      }
-    })
     if (location.hash.startsWith('#share=')) {
       field.value = new URLSearchParams(location.hash.slice(1)).get('share')
       history.replaceState(null, '', location.pathname + location.search)
-      updateInput()
+      update()
       if (!field.value) report('Share a public link from another app.', true)
     }
-    const install = document.querySelector('#install')
-    const setup = document.querySelector('#setup')
-    const installHelp = document.querySelector('#install-help')
-    document.querySelector('#open-setup').onclick = () => setup.showModal()
-    window.addEventListener('beforeinstallprompt', event => {
+    addEventListener('beforeinstallprompt', event => {
       event.preventDefault()
-      installHelp.hidden = true
-      install.hidden = false
-      install.onclick = () => {
-        install.hidden = true
-        installHelp.hidden = false
-        setup.close()
-        event.prompt()
+      at('install').hidden = false
+      at('install').onclick = () => { at('setup').close(); event.prompt() }
+    })
+
+    const bleed = (...how) => import('/blood.js').then(blood => blood.bleed(...how), () => open(vein.href, '_blank', 'noopener'))
+    vein.onclick = event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || !heal.hidden) return
+      event.preventDefault()
+      bleed(true)
+    }
+    heal.onclick = () => bleed(false)
+    if (location.hash === '#blood') bleed(true, true)
+
+    document.modelContext?.registerTool({
+      name: 'create_share_link',
+      description: 'Make a short sharing.sh link with a rich preview for a public post, video, track, paper, or GitHub or Hugging Face page.',
+      annotations: { readOnlyHint: true },
+      inputSchema: {
+        type: 'object', required: ['url'], properties: {
+          url: { type: 'string', description: 'The public URL, with any line range such as #L21-L23.' },
+          languages: { type: 'array', items: { type: 'string' }, maxItems: 2, description: 'Languages to translate the preview into, such as ["sv", "es"].' }
+        }
+      },
+      async execute({ url, languages = [] }) {
+        const path = await shorten(url, site, languages.join())
+        if (!path) throw Error('Unsupported post URL.')
+        return { url: site + path }
       }
     })
-    registerShareTool(document.modelContext, location.origin).catch(error => {
-      console.warn('Could not register the share tool.', error)
-    })
     navigator.serviceWorker?.register('/redirect.js', { type: 'module' }).then(worker => worker.update()).catch(() => {})
-    import('/parser.js').catch(() => {})
   </script>
 </body>
 </html>

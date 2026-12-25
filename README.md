@@ -65,7 +65,7 @@ When a chat app asks for a preview, the server fetches the caption, media links 
 - **In the chat**, the cards are drawn in Blood too, down to the letters, the graphs and the PNG file.
 - **On your own machine**, it all builds into one native program of 3.8 MB. It idles in 10 MB of memory and answers about 550,000 clicks per second on a [32-thread desktop](docs/self-hosting.md#how-fast-it-is).
 
-The web page, the extension and the thin layer around the module on Cloudflare are JavaScript.
+JavaScript is left only where a browser or Cloudflare needs it: to react to clicks on the web page and in the extension, and to start the module on Cloudflare.
 
 Click **Written in Blood** at the bottom of [sharing.sh](https://sharing.sh/) to see it bleed, or paste `sharing.sh/blood` into a chat.
 

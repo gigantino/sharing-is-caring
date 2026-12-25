@@ -1,0 +1,47 @@
+namespace page.window
+
+priv const NOW: u64 = 1_800_000_000
+
+priv fn text(content: str) -> str { message(content, NOW) }
+
+test "Discord markup becomes HTML, and nothing else does" {
+    assert text("## A \\[part 1\\] & **A\\_B**\n-# [arXiv](https://arxiv.org/abs/1) · x") ==
+        "<div><h3>A [part 1] &amp; <strong>A_B</strong></h3><small>${anchor("arXiv", "https://arxiv.org/abs/1")} · x</small></div>"
+    assert text(">>> **Sam**  <https://a.test/?b&c>\n- one") ==
+        "<blockquote><div><strong>Sam</strong>  ${anchor("https://a.test/?b&c", "https://a.test/?b&c")}</div><div>• one</div></blockquote>"
+    assert text("```rs\nlet a = \"<b>\";\n**x**\n```") == "<pre>let a = &quot;&lt;b&gt;&quot;;\n**x**</pre>"
+    assert text("<script>[a](javascript:b) **open") == "<div><div>&lt;script&gt;[a](javascript:b) <strong>open</strong></div></div>"
+    assert text("a\\") == "<div><div>a\\</div></div>"
+}
+
+test "a time is told in words" {
+    for (age, words) in [(0u64, "just now"), (59, "just now"), (60, "1 minute ago"), (7_200, "2 hours ago"), (86_400 * 400, "1 year ago")] {
+        assert text("<t:${NOW - age}:R>") == "<div><div>$words</div></div>"
+    }
+    assert text("<t:${NOW + 100}:R>") == "<div><div>just now</div></div>"
+}
+
+test "pictures, videos and addresses cannot leave their attribute" {
+    let shown = show("""
+        {"component":{"accent_color":1,"type":17,"components":[{"type":12,"items":[{"media":{"url":"https://a.test/a.mp4?x"},"description":"\\"><b>"},{"media":{"url":"https://a.test/\\"b.png"}}]},{"type":1,"components":[{"label":"<Go>","url":"https://a.test/\\""}]}]}}
+        """, NOW)
+    assert shown.contains("border-left-color: #000001")
+    assert shown.contains("<video src=\"https://a.test/a.mp4?x\" aria-label=\"&quot;&gt;&lt;b&gt;\" controls")
+    assert shown.contains("<img src=\"https://a.test/&quot;b.png\" alt=\"\"")
+    assert shown.contains("href=\"https://a.test/&quot;\"") && shown.contains("&lt;Go&gt;")
+    assert !shown.contains("class=\"choice\"")
+}
+
+test "a paper shows every author and its whole abstract" {
+    let authors = ["Author $i" for i in 1u64..=77]
+    let abstract = "Long paper. ".repeat(600)
+    let paper = """
+        {"component":{},"research":{"title":"A","source":"https://arxiv.org/abs/1","kind":"PubMed","publication_type":"Retracted Publication","date":"","venue":"","authors":${std.json.encode(authors)},"abstract":"$abstract","citation":"Source.","topics":[],"facts":["12 citations"],"resources":[["arXiv","https://arxiv.org/abs/1"],["PDF","https://arxiv.org/pdf/1"]]}}
+        """
+    let shown = show(paper, NOW)
+    for part in [
+        "PubMed · Retracted Publication", "<summary>Author 1, Author 2, Author 3 + 74 more</summary>", std.text.join(authors, ", "),
+        words.trimmed(abstract), ">Original</a>", ">PDF</a>", "12 citations", "class=\"citation\">Source.", "data-copy=\".citation\"",
+    ] { assert shown.contains(part) }
+    assert !shown.contains(">arXiv</a>")
+}

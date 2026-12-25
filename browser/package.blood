@@ -3,5 +3,5 @@ Package {
     entry: "links_browser"
     caps: []
     deps: [Dep { name: "links", caps: [] }]
-    ffi: Ffi { symbols: ["shorten", "resolve_input", "destination", "received"] }
+    ffi: Ffi { symbols: ["field", "destination", "received"] }
 }

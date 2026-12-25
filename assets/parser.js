@@ -14,27 +14,30 @@ async function start() {
 
 const parser = start()
 
-async function call(name, input) {
+async function call(name, ...parts) {
   const wasm = await parser
+  const input = parts.join('\n')
   const size = input.length * 3 + answer
   const start = wasm.blood_alloc(size, 16) >>> 0
   const { written } = encoder.encodeInto(input, new Uint8Array(wasm.memory.buffer, start, size))
   const length = wasm[name](start, written, start + written, answer)
   const result = decoder.decode(new Uint8Array(wasm.memory.buffer, start + written, length))
   wasm.blood_free(start, size)
-  return result || undefined
+  return result
 }
 
-export const destination = (path, agent) => call('destination', agent + '\n' + path)
+export const destination = (path, agent) => call('destination', agent, path)
 export const received = form => call('received', form)
 
-export async function shorten(link, site = '') {
-  const path = await call('shorten', link).catch(() => {})
-  if (path) return path
-  const body = await call('resolve_input', link).catch(() => link)
-  if (!body) return
-  const response = await fetch(site + '/link', { method: 'POST', body })
-  if (response.status === 400 || response.status === 413) return
-  if (!response.ok) throw Error('Link service unavailable')
-  return response.text()
+export async function read(text, site = '', languages = '', lines = '') {
+  const [path, ask, kind, own, from, to] = (await call('field', site, languages, lines, text)).split('\n')
+  return { path, ask, kind, languages: own, from, to }
+}
+
+export async function shorten(text, site = '', languages) {
+  const { path, ask } = await read(text, site, languages).catch(() => ({ ask: text.replace(site + '/', '/') }))
+  if (path || !ask) return path
+  const response = await fetch(site + '/link', { method: 'POST', body: ask })
+  if (response.ok) return response.text()
+  if (response.status >= 500) throw Error('Link service unavailable')
 }

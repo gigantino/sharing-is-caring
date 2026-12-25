@@ -1,0 +1,62 @@
+namespace links
+
+priv const SITE: str = "https://sharing.sh"
+
+priv fn read(raw: str, languages: str = "", lines: str = "") -> str {
+    let found = try Field.read(raw, Wish { site: "$SITE", languages: "$languages", lines: "$lines" })
+    if found is .Ok(field) { if field.ask == "" { field.path.clone() } else { "ask ${field.ask}" } } else { "" }
+}
+
+test "a link keeps what matters and moves between languages" {
+    let video = "https://youtu.be/jNQXAC9IVRw?si=discard&t=5s"
+    let pair = "$SITE/sv,es/jNQXAC9IVRw?t=5"
+    for (raw, languages, wanted) in [
+        ("$video", "", "/jNQXAC9IVRw?t=5"),
+        ("  $SITE/$video ", "", "/jNQXAC9IVRw?t=5"),
+        ("$video", "sv,es", "/sv,es/jNQXAC9IVRw?t=5"),
+        ("$pair", "", "/sv,es/jNQXAC9IVRw?t=5"),
+        ("$pair", "de", "/de/jNQXAC9IVRw?t=5"),
+        ("$pair", "-", "/jNQXAC9IVRw?t=5"),
+        ("$SITE/tt/hull/photo/67183", "sv", "/sv/tt/hull/photo/67183"),
+        ("$SITE/tv/CmUv48DLvxd", "sv", "/sv/tv/CmUv48DLvxd"),
+        ("$SITE/sv/gh/o/r", "", "/gh/o/r"),
+        ("https://hf.co/blog/smolagents", "sv", "/sv/hf/blog/smolagents"),
+        ("https://hf.co/o/r", "sv", "/hf/o/r"),
+        ("https://sharing.shop/x/20", "", ""),
+        ("https://example.org/a", "", ""),
+        ("$video", "en,en", ""),
+        ("$video", "xx", ""),
+        ("$video", "sv,es,ja", ""),
+        ("$video", "x/20", ""),
+    ] { assert read(raw, languages) == wanted }
+}
+
+test "an app link is asked for without its tracking" {
+    assert read("/sv/www.reddit.com/r/comics/s/TjDGhcl22d?share_id=1") == "ask /sv/https://www.reddit.com/r/comics/s/TjDGhcl22d"
+    assert read("on.soundcloud.com/Token", "sv") == "ask /sv/https://on.soundcloud.com/Token"
+    assert read("on.soundcloud.com/Token?secret_token") == ""
+}
+
+test "files offer their lines, whatever the address looks like" {
+    let file = "https://github.com/o/r/blob/dev/cli%2Fui.blood"
+    let short = "/gh/o/r/b/dev/cli/ui.blood"
+    for (raw, lines, wanted) in [
+        ("$file", "21-23", "$short?L21-L23"),
+        ("$SITE$short?L21-L23", "3", "$short?L3"),
+        ("$SITE$short?plain=1&L21-L23", "-", "$short?plain=1"),
+        ("https://github.com/o/r/blob/dev/a.md#L2", "-", "/gh/o/r/b/dev/a.md"),
+        ("https://github.com/o/r", "3", ""),
+        ("$file", "5-3", ""),
+        ("$file", "x", ""),
+    ] { assert read(raw, "", lines) == wanted }
+    let field = Field.read("$file#L21-L23", Wish { languages: "sv" })?
+    assert field == Field { path: "$short?L21-L23", kind: "file", lines: .Some(Lines { first: 21, last: 23 }) }
+    for (raw, kind) in [
+        ("https://github.com/o/r/pull/42", "repository"),
+        ("https://hf.co/o/r/blob/main/a.json", "file"),
+        ("https://hf.co/datasets/o/blob/raw/main/a", "repository"),
+        ("$SITE/hf/spaces/o/r/blob/main/a", "file"),
+        ("https://HF.co/blog/owner/post", "post"),
+        ("$SITE/x/20", "post"),
+    ] { assert Field.read(raw, Wish { site: "$SITE" })?.kind == kind }
+}

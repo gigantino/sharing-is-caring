@@ -1,0 +1,53 @@
+namespace links
+
+@derive(Eq, Show)
+pub struct Field {
+    pub path: str = ""
+    pub ask: str = ""
+    pub kind: str = "post"
+    pub languages: str = ""
+    pub lines: Option<Lines> = .None
+}
+
+pub struct Wish { pub site: str = "", pub languages: str = "", pub lines: str = "" }
+
+pub fn Field.read(raw: view str, wish: Wish) -> Field from {} fails { NotFound } {
+    let site = wish.site
+    let input = words.trimmed_view(raw)
+    let is_ours = site != "" && input.starts_with(site) && input[site.len()..].starts_with("/")
+    let (text, own) = parse_input(if is_ours { input[site.len()..] } else { input })?
+    let chosen = if wish.languages == "" { own } else if wish.languages == "-" { [] } else { targets(wish.languages)? }
+    if (try route(text)) is .Ok(found) {
+        let link = if wish.lines == "" { found.clone() } else { select(found, wish.lines, text.contains("plain=1"))? }
+        translate(mut link, chosen)
+        return Field {
+            path: link.share_path.clone()
+            kind: if !link.post.can_translate() { if link.is_file() { "file" } else { "repository" } } else { "post" }
+            languages: codes(link.languages)
+            lines: link.lines
+        }
+    }
+    let short = Short.parse(text)?
+    short.languages = chosen
+    Field { ask: short.input(), languages: codes(short.languages) }
+}
+
+priv fn codes(languages: Vec<Language>) -> str { std.text.join([language.code.clone() for language in languages], ",") }
+
+priv fn Link.is_file(link: Link) -> bool {
+    match link.post {
+        .GitHub(.File, _) => true,
+        .HuggingFace(hub, _) => split(link.original["https://huggingface.co/${hub.prefix()}".len()..], '/').get_cloned(2) == .Some("blob"),
+        _ => false,
+    }
+}
+
+priv fn select(link: Link, lines: view str, is_plain: bool) -> Link fails { NotFound } {
+    require(link.is_file())?
+    let page = cut(link.original, '#').0.to_owned()
+    if !is_plain { page = page.replace("?plain=1", "") }
+    if lines == "-" { return route(page)? }
+    let anchor = "L${lines.to_owned().replace("-", "-L")}"
+    Lines.parse(anchor)?
+    route("$page#$anchor")?
+}

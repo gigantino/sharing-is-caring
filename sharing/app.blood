@@ -93,8 +93,10 @@ priv fn respond(v: Visit, mut stale: Option<links.Post>) -> Answer needs { Outsi
     preview = x.dress(link, preview, crawler, v.origin)
     let translations = translate.fetch(link, preview)
     let shown = page.render(page.Reading { link, origin: v.origin.clone(), crawler, translations }, preview)
-    let kind = if posted { "application/json" } else { "text/html; charset=utf-8" }
-    let headers: Vec<(str, str)> = [("Vary", "User-Agent"), ("Cache-Control", "$FORGET"), ("Content-Type", kind)]
+    let is_window = posted && v.accept.contains("text/html")
+    if is_window { shown = page.window.show(shown, (std.sys.Clock.wall().ns / 1_000_000_000).to_u64()) }
+    let kind = if posted && !is_window { "application/json" } else { "text/html; charset=utf-8" }
+    let headers: Vec<(str, str)> = [("Vary", if posted { "Accept" } else { "User-Agent" }), ("Cache-Control", "$FORGET"), ("Content-Type", kind)]
     Answer { status: 200, headers, body: std.bytes.of_str(shown) }
 }
 

@@ -109,76 +109,48 @@ https://sharing.sh/x/jack/20</pre></figure>
     </ul>
   </main>
   <script type="module">
-    const form = document.querySelector('form')
-    const field = form.querySelector('input')
-    const code = document.querySelector('#code')
-    const answer = document.querySelector('#answer')
-    const state = document.querySelector('#state')
+    const [form, field, code, answer, state] = ['form', 'input', '#code', '#answer', '#state'].map(name => document.querySelector(name))
     const chosen = name => document.querySelector(`[name=${name}]:checked`).value
-    const quoted = text => "'" + text.replaceAll("'", "'\\''") + "'"
-    const address = () => location.origin + '/api/' + chosen('endpoint') + '?url=' + encodeURIComponent(field.value.trim())
+    const samples = {
+      curl: (api, link) => `curl ${api} -H 'Accept: application/json' -d '${link.replaceAll("'", "'\\''")}'`,
+      js: (api, link) => `const link = ${JSON.stringify(link)}\nconst response = await fetch('${api}?url=' + encodeURIComponent(link))\nconst answer = await response.json()`,
+      python: (api, link) => `import requests\n\nanswer = requests.get("${api}", params={"url": ${JSON.stringify(link)}})\nprint(answer.json())`
+    }
+    const parts = /("(?:\\.|[^"\\])*")(\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?/g
+    const painted = json => json.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replace(parts, (all, text, colon = '') =>
+      `<span class="${colon ? 'key' : text ? 'text' : 'other'}">${text ?? all}</span>${colon}`)
     let last
 
-    const samples = {
-      curl: () => `curl ${location.origin}/api/${chosen('endpoint')} -H 'Accept: application/json' -d ${quoted(field.value.trim())}`,
-      js: () => `const link = ${JSON.stringify(field.value.trim())}\nconst response = await fetch('${location.origin}/api/${chosen('endpoint')}?url=' + encodeURIComponent(link))\nconst ${chosen('endpoint')} = await response.json()`,
-      python: () => `import requests\n\nanswer = requests.get("${location.origin}/api/${chosen('endpoint')}", params={"url": ${JSON.stringify(field.value.trim())}})\nprint(answer.json())`
-    }
-
-    function painted(json) {
-      const pieces = document.createDocumentFragment()
-      const parts = /("(?:\\.|[^"\\])*")(\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?/g
-      let at = 0
-      for (const match of json.matchAll(parts)) {
-        const span = document.createElement('span')
-        span.className = match[2] ? 'key' : match[1] ? 'text' : 'other'
-        span.textContent = match[1] ?? match[0]
-        pieces.append(json.slice(at, match.index), span)
-        at = match.index + span.textContent.length
-      }
-      pieces.append(json.slice(at))
-      return pieces
-    }
-
-    async function ask() {
-      last?.abort()
-      const mine = last = new AbortController()
-      const start = performance.now()
-      state.className = ''
+    async function show(asks) {
+      const [api, link] = [location.origin + '/api/' + chosen('endpoint'), field.value.trim()]
+      code.textContent = samples[chosen('language')](api, link)
+      if (!asks || !field.reportValidity()) return
+      const mine = last = performance.now()
       state.textContent = 'asking…'
       try {
-        const response = await fetch(address(), { signal: mine.signal })
+        const response = await fetch(api + '?url=' + encodeURIComponent(link))
         const text = await response.text()
-        answer.replaceChildren(painted(text))
-        answer.scrollTop = 0
+        if (mine !== last) return
+        answer.innerHTML = painted(text)
         state.className = response.ok ? '' : 'bad'
-        state.textContent = response.status + ' in ' + Math.round(performance.now() - start) + ' ms'
-      } catch (error) {
-        if (error.name === 'AbortError') return
+        state.textContent = response.status + ' in ' + Math.round(performance.now() - mine) + ' ms'
+      } catch {
         state.className = 'bad'
         state.textContent = 'no answer. Check your connection and try again.'
       }
     }
 
-    const show = () => { code.textContent = samples[chosen('language')]() }
-    field.oninput = show
-    document.querySelector('#language').onchange = show
-    document.querySelector('#endpoint').onchange = () => { show(); if (field.reportValidity()) ask() }
-    form.onsubmit = event => { event.preventDefault(); show(); ask() }
-
-    for (const figure of document.querySelectorAll('figure:has(pre)')) {
-      const button = figure.querySelector('button')
-      if (!button) continue
-      button.onclick = async () => {
-        const text = figure.querySelector('pre').textContent
-        const copied = await navigator.clipboard.writeText(text).then(() => true, () => false)
-        if (!copied) getSelection().selectAllChildren(figure.querySelector('pre'))
-        button.textContent = copied ? 'Copied' : 'Press copy'
-        setTimeout(() => { button.textContent = 'Copy' }, 1600)
-      }
+    field.oninput = document.querySelector('#language').onchange = () => show(false)
+    document.querySelector('#endpoint').onchange = () => show(true)
+    form.onsubmit = event => { event.preventDefault(); show(true) }
+    document.querySelector('main').onclick = async ({ target }) => {
+      const text = target.closest('figure button') && target.previousElementSibling
+      if (!text) return
+      const copied = await navigator.clipboard.writeText(text.textContent).then(() => true, () => false)
+      if (!copied) getSelection().selectAllChildren(text)
+      target.textContent = copied ? 'Copied' : 'Press copy'
     }
-    show()
-    ask()
+    show(true)
   </script>
 </body>
 </html>

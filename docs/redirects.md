@@ -20,7 +20,7 @@ A browser that cannot run the parser, such as Safari before 16.4, gets no servic
 
 The parser is about 80 KB to download. Clearing site data removes the service worker. It leaves the homepage and everything it cannot parse to the server. It also receives links that people share from other apps, so that their text stays on the device.
 
-[tests/returning.test.mjs](../tests/returning.test.mjs) checks all of this in headless Chrome.
+[tests/page.test.mjs](../tests/page.test.mjs) checks all of this in headless Chrome.
 
 ## Measuring
 
