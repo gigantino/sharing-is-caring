@@ -53,17 +53,18 @@ priv fn item(fact: content.Fact, accent: u32) -> Item {
 }
 
 pub fn Canvas.footer(mut c: Canvas, changes: Option<content.Changes>, facts: Vec<content.Fact>) -> f64 {
-    let y = c.height - FOOTER / 2.0
-    c.rule(c.height - FOOTER)
-    let x = if changes is .Some(delta) { c.changes(PAD, y, delta) } else { PAD }
-    c.items(x, y, sans(29.0, LIGHT), [item(fact, c.accent) for fact in facts], c.right)
+    let y = c.base()
+    c.rule(c.height - c.layout.footer())
+    let left = c.signed()
+    let x = if changes is .Some(delta) { c.changes(left, y, delta) } else { left }
+    c.items(x, y, sans(29.0, LIGHT), [item(fact, c.accent) for fact in facts], c.right, changes.is_some())
 }
 
 priv fn draw_directory(layout: Layout, story: content.Story, details: content.GitHub, names: str) -> Canvas {
     let files = names.lines()
     let columns: u64 = if files.len() > 6 { 2 } else { 1 }
     let rows = (files.len() + columns - 1) / columns
-    let c = Canvas.new(layout, HEADER + FOOTER + 60.0 + rows.to_f64() * 68.0, 0x7dbaff)
+    let c = Canvas.new(layout, HEADER + layout.footer() + 60.0 + rows.to_f64() * 68.0, 0x7dbaff)
     let _ = c.file_header(.Branch, details, story.title.strip_suffix("/") ?? story.title)
     let width = (c.right - PAD) / columns.to_f64()
     for i in 0..files.len() {
@@ -118,7 +119,8 @@ priv fn draw_summary(layout: Layout, kind: links.GitHub, story: content.Story, d
     let rows = if details.pull.is_some() { text.step() } else { text.height() }
     let last = if rows > 0.0 { detail + rows - text.step() } else { byline }
     let bottom = (last + 68.0).max(396.0)
-    let footer = if details.changes.is_some() || !details.facts.is_empty() { FOOTER } else { 0.0 }
+    let is_footed = layout == .Gallery || details.changes.is_some() || !details.facts.is_empty()
+    let footer = if is_footed { layout.footer() } else { 0.0 }
     let c = Canvas.new(layout, bottom + footer, theme(kind, details, story.title))
     c.glow(820.0, 420.0)
     let center = c.badge(label, .Some(icon))
@@ -126,13 +128,12 @@ priv fn draw_summary(layout: Layout, kind: links.GitHub, story: content.Story, d
     if drawing == CONVERSATION { c.bubble(icon, center, bottom) }
     let is_said = details.context == "" || details.context == label
     let context: Vec<Item> = if is_said { [] } else { [Item { text: details.context.clone() }] }
-    c.icon(PAD, TOP, 44.0, WHITE, .Github)
     let owner = if details.repo == "" { "GitHub" } else { details.repo.clone() }
-    let _ = c.header(PAD + 64.0, TOP, owner, context, center - 160.0)
+    let _ = c.header(c.opened(TOP), TOP, owner, context, center - 160.0)
     c.block(PAD, 206.0, title)
     if story.handle is .Some(handle) { c.byline(byline, handle, story.published) }
     if details.pull is .Some(pull) { c.branches(detail, pull) }
     c.block(PAD, detail, text)
-    if footer > 0.0 { let _ = c.footer(details.changes, details.facts) }
+    if is_footed { let _ = c.footer(details.changes, details.facts) }
     c
 }

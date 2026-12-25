@@ -41,15 +41,17 @@ Paste a public file URL into the builder. **Choose lines** lets you select a ran
 
 When editing a file link in chat, insert `sharing.sh/` after `https://` and change `#L21-L23` to `?L21-L23`. Chat apps omit fragments when fetching previews. The builder makes this change for you and the redirect puts the highlight back. Use a commit permalink to keep the selection stable as the branch changes.
 
-In Discord, click a count below the image to see releases, commits, open issues or pull requests. The README link jumps to the project’s introduction. When GitHub supplies a table of contents, the preview can link directly to sections such as installation and examples.
+In Discord, the name, owner, license and description of a repository are ordinary text, so they stay readable on a phone. The image below shows what text can’t: the counts, the commits of each week in the past year, up to three contributors and the languages. Repositories with commits in fewer than four weeks have no graph.
 
-Repositories with a custom social preview on GitHub keep that image. Discord shows the primary language, license and available counts below the artwork. For example, [frame-rust](https://sharing.sh/gh/aliumutidiz/frame-rust) shows the project’s own screenshot.
+Buttons under a GitHub or Hugging Face preview open its parts, such as releases, open issues, pull requests or the first useful chapter of the README. Discord allows 512 characters in a button’s address, so longer links have none.
+
+Repositories with a custom social preview on GitHub keep that image. Discord shows the available counts, license and top languages below the artwork. For example, [frame-rust](https://sharing.sh/gh/aliumutidiz/frame-rust) shows the project’s own screenshot.
 
 The accent follows GitHub’s color for the most-used language. If GitHub reports no language, the accent stays mint. The language bar shows the proportions and labels as many languages as fit.
 
-Generated covers show the owner’s avatar, default branch and license when available. They include stars, forks and contributors, with up to three contributor photos. The image description lists the languages and counts. GitHub caps large issue and pull request counts at **5K+**.
+Slack and other apps get a cover with the owner’s avatar, name, description, default branch and license above the counts and languages. The image description lists them too. Discord’s phone app puts an **ALT** button over the lower left corner of an image, so cards for Discord keep only the logo there. GitHub caps large issue and pull request counts at **5K+**.
 
-Long descriptions, links and text the image fonts can’t draw stay in the Discord message above the stats.
+A cover leaves out the name and description if they are too long or use characters the image fonts can’t draw.
 
 Discord and Slack can display a PNG drawn from the public content. Short selections include a few surrounding lines in gray. In Discord, **Raw** opens the file for copying, **Blame** shows who changed the selected lines, and **History** opens the file’s commits. If a snippet contains characters the bundled fonts can't draw, the preview keeps it as text.
 

@@ -28,7 +28,7 @@ test "a click is answered at the door, and a busy server still gives the link" {
             assert seen(server, "/gh/o/r/b/feature%2Fx/a.rs?L2")? == "307 https://github.com/o/r/blob/feature/x/a.rs#L2"
             assert seen(server, "/on.soundcloud.com/token", TELEGRAM)? == "307 https://on.soundcloud.com/token"
             assert seen(server, "/sv/https://github.com/o/r/blob/dev/cli%2Fui.rs")? == "307 https://github.com/o/r/blob/dev/cli/ui.rs"
-            assert seen(server, "/card/v5/gh/o/r.png")? == "503 Unavailable."
+            assert seen(server, "/card/v6/gh/o/r.png")? == "503 Unavailable."
             assert seen(server, "/", TELEGRAM)? == "200 <http://s.test:81/> `s.test:81/` <b>s.test:81/</b>"
             assert server.call(http.TestReq.delete("/x/20")).status == 405
             let home = server.call(http.TestReq.get("/"))

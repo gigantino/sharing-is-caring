@@ -21,6 +21,7 @@ pub const PINK: u32 = 0xf69cd7
 pub enum Layout { Full, Gallery }
 
 pub struct Canvas {
+    pub layout: Layout
     pub height: f64
     pub right: f64
     pub accent: u32
@@ -32,6 +33,8 @@ pub fn Layout.right(layout: Layout, height: f64) -> f64 {
     let visible = if layout == .Full { WIDTH } else { (height * 566.0 / 350.0).round().clamp(1207.0, WIDTH) }
     visible - PAD
 }
+
+pub fn Layout.footer(layout: Layout) -> f64 { if layout == .Full { 95.0 } else { 124.0 } }
 
 pub fn mix(from: u32, to: u32, share: f64) -> u32 {
     let out: u32 = 0
@@ -52,6 +55,7 @@ pub fn Canvas.new(layout: Layout, height: f64, accent: u32) -> Canvas {
     let paper = svg.Canvas { width, height: rows, pixels: Vec.filled(width * 4 * rows, 0) }
     svg.canvas_clear(mut paper, packed(PAPER))
     Canvas {
+        layout,
         height,
         right: layout.right(height),
         accent,

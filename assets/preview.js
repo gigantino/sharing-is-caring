@@ -30,6 +30,15 @@ function relative(time) {
   return 'just now'
 }
 
+function outward(label, url) {
+  const anchor = element('a')
+  anchor.textContent = label
+  anchor.href = url
+  anchor.target = '_blank'
+  anchor.rel = 'noopener noreferrer'
+  return anchor
+}
+
 function inline(row, line) {
   const markup = /\\(.)|\[([^\]]+)\]\((https?:\/\/[^\s]+?)\)|<(https?:\/\/[^>\s]+)>|<t:(\d+):R>|\*\*/g
   let target = row, end = 0
@@ -44,14 +53,7 @@ function inline(row, line) {
         target = element('strong')
         row.append(target)
       } else target = row
-    } else {
-      const anchor = element('a')
-      anchor.textContent = label || address
-      anchor.href = link || address
-      anchor.target = '_blank'
-      anchor.rel = 'noopener noreferrer'
-      target.append(anchor)
-    }
+    } else target.append(outward(label || address, link || address))
   }
   target.append(line.slice(end))
 }
@@ -95,6 +97,11 @@ export function previewCard(component) {
   card.style.borderLeftColor = '#' + component.accent_color.toString(16).padStart(6, '0')
   for (const part of component.components) {
     if (part.type === 10) card.append(message(part.content))
+    if (part.type === 1) {
+      const buttons = element('nav', 'buttons')
+      buttons.append(...part.components.map(button => outward(button.label, button.url)))
+      card.append(buttons)
+    }
     if (part.type === 9) {
       const byline = element('div', 'byline')
       const body = element('div')
@@ -136,12 +143,7 @@ export function researchRecord(paper) {
   links.setAttribute('aria-label', 'Sources')
   for (const [label, url] of [['Original', paper.source], ...paper.resources]) {
     if (label !== 'Original' && url === paper.source) continue
-    const link = element('a')
-    link.textContent = label
-    link.href = url
-    link.target = '_blank'
-    link.rel = 'noopener noreferrer'
-    links.append(link)
+    links.append(outward(label, url))
   }
   record.append(links)
   if (paper.abstract) {

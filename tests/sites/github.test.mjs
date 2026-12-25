@@ -2,6 +2,7 @@ import { cases, go, image, meta } from '../cases.mjs'
 
 const site = 'https://github.com/'
 const sidebar = 'github.com/o/r/_sidebar/'
+const graph = 'github.com/o/r/graphs/participation'
 const raw = 'raw.githubusercontent.com/o/r/'
 const portrait = id => 'https://avatars.githubusercontent.com/u/' + id + '?s=64&extra=ignore'
 const about = {
@@ -22,16 +23,17 @@ cases('GitHub repositories', {
       [sidebar + 'about']: about,
       [sidebar + 'contributors']: people,
       [sidebar + 'languages']: languages,
+      [graph]: '<polyline points="0,1.0 3,29.0 6,15.0 9,2.0 12,8.0 ">',
       'github.com/o/r': meta({ 'og:url': site + 'o/r' }),
       'avatars.githubusercontent.com/u/1': go('https://example.org/avatar'),
       'avatars.githubusercontent.com/u/2': 'x'.repeat(32769)
     },
     'click /gh/o/r': site + 'o/r',
     'card /gh/o/r': ['5.2K stars · 1 fork · 4 contributors · Rust 80.4% · C++ 19.6%'],
-    'discord /github.com/o/r': ['accent #dea584', `[o/r](${site}o/r)`, 'A tiny library for 🦀 and 日本語'],
+    'discord /github.com/o/r': ['accent #dea584', `## [r](${site}o/r)\n-# o · GitHub\nA tiny library for 🦀 and 日本語`],
     'slack /gh/o/r': ['Rust 80.4%', /twitter:image https:\/\/sharing\.sh\/card\/(?!.*discord)/],
     asks: {
-      [sidebar + 'languages']: 1, 'avatars.githubusercontent.com/u/1': 1,
+      [sidebar + 'languages']: 1, [graph]: 1, 'avatars.githubusercontent.com/u/1': 1,
       'avatars.githubusercontent.com/u/4': 0, 'example.org': 0
     }
   },
@@ -59,7 +61,7 @@ cases('GitHub code', {
       'Lines 3–5 of 5', 'fn hello() {\n    print("</script>");\n}', '!namespace sample'
     ],
     'discord /gh/o/r/b/dev/cli/a_b.blood?L3-L5': [
-      `[cli/a_b.blood](${site}o/r/blob/dev/cli/a_b.blood#L3-L5)`, `[Raw](https://${raw}dev/cli/a_b.blood)`,
+      `[a_b.blood](${site}o/r/blob/dev/cli/a_b.blood#L3-L5)`, `[Raw](https://${raw}dev/cli/a_b.blood)`,
       `[Blame](${site}o/r/blame/dev/cli/a_b.blood#L3-L5)`, `[History](${site}o/r/commits/dev/cli/a_b.blood)`
     ],
     'slack /gh/o/r/b/dev/cli/a_b.blood?L1': ['twitter:description namespace sample;', '!hello'],
@@ -79,7 +81,7 @@ cases('GitHub code', {
   'text the card cannot draw stays text, other lines are drawn': {
     web: { [raw + 'dev/a.js']: 'const key = "你好世界";\nnext();' },
     'discord /gh/o/r/b/dev/a.js': ['你好世界', '!/card/'],
-    'image /card/v5/gh/o/r/b/dev/a.js.png': 404,
+    'image /card/v6/gh/o/r/b/dev/a.js.png': 404,
     'card /gh/o/r/b/dev/a.js?L2': ['next();']
   },
   'a Gist shows the chosen file, unless it is secret or belongs to someone else': {

@@ -85,7 +85,7 @@ priv fn listing(layout: Layout, move lines: Vec<Row>, patch: bool, selected: boo
     let gutter = 48.0 + std.text.decimal_len(highest).to_f64() * 17.0
     let left = gutter + (if patch { 70.0 } else { 30.0 })
     let smallest = if selected { 26.6 } else { 30.0 }
-    let least_height = HEADER + FOOTER + 60.0 + lines.len().to_f64() * (smallest * 1.5 + 3.0)
+    let least_height = HEADER + layout.footer() + 60.0 + lines.len().to_f64() * (smallest * 1.5 + 3.0)
     let width = layout.right(least_height) - left
     let px = (width / longest.to_f64() / CELL).floor().clamp(smallest, 37.0)
     let step = (px * 1.5).floor() + 3.0
@@ -170,9 +170,8 @@ priv fn Canvas.minimap(mut c: Canvas, taken: f64, text: str, snippet: Snippet) {
 
 pub fn Canvas.file_header(mut c: Canvas, icon: Icon, details: content.GitHub, path: str) -> f64 {
     c.glow(740.0, HEADER)
-    c.icon(PAD, 54.0, 44.0, WHITE, .Github)
     let context = Item { icon: .Some(icon), text: details.context.clone(), ink: GREY }
-    let above = c.header(PAD + 64.0, 54.0, details.repo, [context], c.right)
+    let above = c.header(c.opened(54.0), 54.0, details.repo, [context], c.right)
     let below = c.trail(PAD, 123.0, sans(48.0, WHITE), path, c.right - PAD)
     c.rect(0.0, HEADER - 2.0, WIDTH, 2.0, RULE)
     above.max(below)
@@ -185,9 +184,10 @@ priv fn Canvas.source_facts(mut c: Canvas, language: str, size: Option<u64>, y: 
         let kib = std.text.fmt_f64_fixed(bytes.to_f64() / 1024.0, 1)
         facts.push(Item { text: if bytes < 1024 { "$bytes B" } else { "$kib KiB" } })
     }
-    if language == "" { return c.items(PAD, y, style, facts, c.right) }
-    if !c.mark(PAD, y, MARK, language) { c.icon(PAD, y, 38.0, c.accent, .Code) }
-    c.items(c.text(PAD + MARK + 16.0, y, style, language), y, style, facts, c.right)
+    let left = c.signed()
+    if language == "" { return c.items(left, y, style, facts, c.right, false) }
+    if !c.mark(left, y, MARK, language) { c.icon(left, y, 38.0, c.accent, .Code) }
+    c.items(c.text(left + MARK + 16.0, y, style, language), y, style, facts, c.right)
 }
 
 priv fn Canvas.position(mut c: Canvas, end: f64, y: f64, snippet: Snippet, total: u64) {
@@ -218,15 +218,15 @@ priv fn draw_editor(
         _ => [],
     }
     let l = listing(layout, lines, patch, selected)
-    let c = Canvas.new(layout, HEADER + l.height() + FOOTER, theme(kind, details, story.title))
+    let c = Canvas.new(layout, HEADER + l.height() + layout.footer(), theme(kind, details, story.title))
     let taken = c.file_header(if patch { .Diff } else if kind == .Gist { .Code } else { .Branch }, details, path)
     c.listing(l, linked_line(anchor))
-    let y = c.height - FOOTER / 2.0
+    let y = c.base()
     let excerpt = l.clipped || snippet.partial
     let label = sans(29.0, if selected { c.accent } else { GREY })
     if details.code is .Some(.Source { text, total }) {
         c.minimap(taken, text, snippet)
-        c.rule(c.height - FOOTER)
+        c.rule(c.height - layout.footer())
         let x = c.source_facts(language.name, total.map({ move _ => text.len() }), y)
         let place = if excerpt { "Lines ${snippet.first}–${l.last()}   ·   Excerpt" } else { snippet.location }
         let end = c.text_before(c.right, y, label, place)

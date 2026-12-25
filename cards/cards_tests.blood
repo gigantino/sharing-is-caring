@@ -72,11 +72,14 @@ priv fn pixel(c: Canvas, x: u64, y: u64) -> u32 {
     std.bytes.load_u32_le(c.paper.pixels, (y * c.paper.width + x) * 4)
 }
 
-test "the gallery leaves room for the alt badge" {
+test "only the logo sits below the alt badge" {
     for share in [0u16, 1000] {
         let c = draw_repository(.Gallery, .None, repository(if share > 0 { [("Rust", share)] } else { [] }), Avatars {})
-        for y in c.paper.height - 128..c.paper.height {
-            for x in 0..183u64 { assert pixel(c, x, y) == packed(PAPER) }
+        for y in c.paper.height - 124..c.paper.height {
+            for x in 0..168u64 {
+                let is_covered = x >= 32 && x < 156 && y < c.paper.height - 34
+                assert is_covered || pixel(c, x, y) == packed(PAPER)
+            }
         }
     }
 }
@@ -89,7 +92,7 @@ test "the strip keeps every language share" {
     let total: i64 = 0
     for x in 0..c.paper.width {
         for i in 0..5u64 {
-            if pixel(c, x, 238) != packed(0xdea584 + i.to_u32()) { continue }
+            if pixel(c, x, 210) != packed(0xdea584 + i.to_u32()) { continue }
             widths[i] += 1
             total += 1
         }

@@ -30,7 +30,8 @@ async function preview(t, url, options = { web }) {
   const { status, body } = await read('/preview', {}, { method: 'POST', body: url })
   assert.equal(status, 200, url)
   const parts = flat(JSON.parse(body).component.components)
-  return { calls, alt: parts.find(part => part.items)?.items[0].description, texts: parts.map(part => part.content).filter(Boolean) }
+  const buttons = parts.filter(part => part.url).map(({ label, url }) => `[${label}](${url})`).join(' · ')
+  return { calls, buttons, alt: parts.find(part => part.items)?.items[0].description, texts: parts.map(part => part.content).filter(Boolean) }
 }
 
 const cases = {
@@ -81,22 +82,22 @@ for (const [url, wanted] of Object.entries(cases)) {
 }
 
 test('a pull request asks four small fragments and links its parts', async t => {
-  const { calls, texts } = await preview(t, axum + '/pull/2435/commits')
+  const { calls, buttons } = await preview(t, axum + '/pull/2435/commits')
   const part = 'github.com/tokio-rs/axum/pull/2435/page_data/'
   assert.deepEqual(calls.sort(), ['description', 'diffstat', 'header', 'tab_counts'].map(name => part + name))
-  assert.equal(texts.at(-1), `[tokio-rs/axum](${axum}) · [Pull request #2435](${axum}/pull/2435/commits) · [Diff](${axum}/pull/2435/files) · [Commits](${axum}/pull/2435/commits)`)
+  assert.equal(buttons, `[Pull request #2435](${axum}/pull/2435/commits) · [Diff](${axum}/pull/2435/files) · [Commits](${axum}/pull/2435/commits) · [tokio-rs/axum](${axum})`)
 })
 
-test('a repository links its chapters and tabs', async t => {
+test('a repository says what it is and links its tabs and first chapter', async t => {
   const rust = 'https://github.com/rust-lang/rust'
-  const { texts } = await preview(t, rust)
-  assert.equal(texts[0], `[rust-lang/rust](${rust}) · [README](${rust}#readme) · [Quick Start](${rust}#quick-start) · [Installing from Source](${rust}#installing-from-source) · [Why Rust?](${rust}#why-rust)`)
-  assert.equal(texts[1], `[160 releases](${rust}/releases) · [352.9K commits](${rust}/commits) · [5K+ open issues](${rust}/issues) · [1.6K open PRs](${rust}/pulls)`)
+  const { texts, buttons } = await preview(t, rust)
+  assert.equal(texts[0], `## [rust](${rust})\n-# rust-lang · GitHub · Apache-2.0 · MIT\nEmpowering everyone to build reliable and efficient software.`)
+  assert.equal(buttons, `[160 releases](${rust}/releases) · [5K+ issues](${rust}/issues) · [1.6K PRs](${rust}/pulls) · [Quick Start](${rust}#quick-start)`)
 })
 
 test('a link that GitHub redirects shows the page where it ends', async t => {
   const pull = await preview(t, axum + '/issues/2435')
-  assert.ok(pull.alt.includes('Pull request #2435 · Merged') && pull.texts.at(-1).includes(`[Diff](${axum}/pull/2435/files)`))
+  assert.ok(pull.alt.includes('Pull request #2435 · Merged') && pull.buttons.includes(`[Diff](${axum}/pull/2435/files)`))
   assert.ok((await preview(t, 'https://github.com/BurntSushi/ripgrep/pull/1000')).alt.includes('Issue #1000 · Completed'))
   assert.ok((await preview(t, 'https://github.com/old/name/issues/1000')).alt.includes('BurntSushi/ripgrep · Issue #1000 · Completed'))
   assert.ok((await preview(t, 'https://github.com/swiftlang/swift/blob/release/5.10/docs')).alt.includes('docs/\nABI/'))

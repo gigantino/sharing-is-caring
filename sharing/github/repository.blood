@@ -1,5 +1,7 @@
 namespace github.repository
 
+priv const WEEKS_MS: u64 = 1_200
+priv const TALLEST: f64 = 29.0
 priv const GREY: u32 = 0xededed
 priv const SECTIONS: u64 = 3
 priv const SECTIONS_WIDTH: u64 = 45
@@ -14,7 +16,10 @@ priv const USEFUL: [str; 11] = [
 
 pub fn fetch(repo: str) -> content.Preview needs { web.Upstream } fails { web.Refused } {
     let sidebar = "$repo/_sidebar"
-    let sides = [github.fragment("$sidebar/contributors"), github.fragment("$sidebar/languages"), github.html(repo)]
+    let weeks = web.Get { ms: WEEKS_MS, ..github.fragment("$repo/graphs/participation?w=155&h=28&type=sparkline") }
+    let sides = [
+        github.fragment("$sidebar/contributors"), github.fragment("$sidebar/languages"), github.html(repo), weeks,
+    ]
     let answers = github.load_all(github.fragment("$sidebar/about"), sides)?
     let about = std.json.Cursor.new(answers.texts[0])
     let people = std.json.Cursor.new(answers.texts[1])
@@ -42,6 +47,7 @@ pub fn fetch(repo: str) -> content.Preview needs { web.Upstream } fails { web.Re
             pulls: open(shown, "pull-requests")
             license: license(files)
             readme_sections: sections(files, name)
+            weeks: heights(answers.texts[4])
         })
     }
     let id = json.count(about, ["repo", "ownerId"]) ?? 0
@@ -63,6 +69,13 @@ priv fn embedded(shown: [u8], key: str) -> std.json.Cursor {
     let mark = "\"$key\":"
     let at = std.bytes.find(shown, 0, shown.len(), mark)
     std.json.Cursor.new(shown[std.num.min(at + mark.len(), shown.len())..])
+}
+
+priv fn heights(graph: str) -> Vec<u8> {
+    let points = words.split(github.between(graph, "points=\"", "\""))
+    [
+        ((std.num.parse_f64(words.cut(point, ",").1) ?? 1.0) - 1.0).clamp(0.0, TALLEST - 1.0) for point in points
+    ].map { height => (height * 100.0 / (TALLEST - 1.0)).ceil().to_u8() }
 }
 
 priv fn open(shown: str, tab: str) -> Option<u64> {
@@ -109,7 +122,6 @@ priv fn sections(files: std.json.Cursor, repo: str) -> Vec<content.Stat> {
     let found: Vec<(u64, content.Stat)> = []
     let shown: Vec<content.Stat> = []
     for file in of_kind(files, "readme") {
-        if shown.is_empty() { shown.push(content.Stat { label: "README", value: "readme" }) }
         for entry in json.items(file, ["headerInfo", "toc"], 100) {
             let label = words.trimmed(json.text(entry, ["text"]) ?? "")
             let value = words.encoded(json.text(entry, ["anchor"]) ?? "")
@@ -126,7 +138,7 @@ priv fn sections(files: std.json.Cursor, repo: str) -> Vec<content.Stat> {
     let room = SECTIONS_WIDTH
     for (_, section) in found {
         let width = section.label.char_count()
-        if width > room || shown.len() > SECTIONS { continue }
+        if width > room || shown.len() == SECTIONS { continue }
         room -= width
         shown.push(section.clone())
     }

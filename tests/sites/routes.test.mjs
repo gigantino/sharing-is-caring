@@ -21,7 +21,7 @@ cases('Routes', {
     'gh/o/r.png?unused',
     'gh/o/r.png?r=invalid', 'gh/o/r/b/dev/a.js', 'gh/o/r/blob/dev/a.js.png', 'xx/gh/o/r.png', 'sv/hf/org/data.png',
     'hf/org/data/tree/main.png'
-  ].map(path => ['image /card/v5/' + path, 404]))
+  ].map(path => ['image /card/v6/' + path, 404]))
 })
 
 test('a link shared from another app opens the builder, also without the service worker', async t => {

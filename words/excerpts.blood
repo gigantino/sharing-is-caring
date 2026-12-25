@@ -12,7 +12,9 @@ pub fn skip(text: str, from: u64, fits: std.text.Char -> bool) -> u64 {
 
 pub fn trimmed(raw: view str) -> str { "${trimmed_view(raw)}" }
 
-pub fn trimmed_view(raw: view str) -> view str { trimmed_end(raw[skip(raw, 0, std.text.is_whitespace)..]) }
+pub fn trimmed_view(raw: view str) -> view str { trimmed_end(trimmed_start(raw)) }
+
+pub fn trimmed_start(raw: view str) -> view str { raw[skip(raw, 0, std.text.is_whitespace)..] }
 
 pub fn trimmed_end(raw: view str) -> view str {
     let to = raw.len()

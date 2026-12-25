@@ -55,7 +55,7 @@ test "every request gets a plain answer, and a crawler always the link" {
     assert shown("GET", "/example.org/p/abc") == "404 Unsupported post URL."
     assert shown("GET", "/x/20") == "307 https://x.com/i/status/20"
     assert shown("POST", "/preview", "/x/20") == "404 Preview unavailable."
-    assert shown("GET", "/card/v5/x/20.png") == "404 Unknown card."
-    assert shown("GET", "/card/v5/gh/o/r.png") == "404 Post unavailable."
+    assert shown("GET", "/card/v6/x/20.png") == "404 Unknown card."
+    assert shown("GET", "/card/v6/gh/o/r.png") == "404 Post unavailable."
     assert shown("GET", "/media/instagram/abc/0.jpg") == "404 Media unavailable."
 }

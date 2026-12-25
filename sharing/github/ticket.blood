@@ -72,10 +72,16 @@ pub fn visible(html: str) -> str {
 pub fn written(tags: [markup.Tag], start: u64) -> str {
     let texts = markup.text(tags, start)
     let is_quoting = false
+    let is_listed = false
     for i in 0..texts.len() {
         let tag = tags[start + i]
         if tag.is("blockquote") || tag.is("/blockquote") { is_quoting = tag.is("blockquote") }
         if is_quoting && tag.is("p") { texts[i] = "> ${texts[i]}" }
+        if tag.is("li") || tag.is("/li") { is_listed = tag.is("li") }
+        if is_listed && words.trimmed(texts[i]) != "" {
+            texts[i] = "• ${words.trimmed_start(texts[i])}"
+            is_listed = false
+        }
         if tag.is("/td") || tag.is("/th") { texts[i] = " " }
         if tag.is("tr") { texts[i] = "" }
     }

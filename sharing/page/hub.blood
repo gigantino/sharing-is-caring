@@ -15,7 +15,7 @@ pub fn render(r: page.Reading, preview: content.Preview, details: content.Hub) -
     } else {
         page.gallery([page.picture(media[0].image, media[0].alt)])
     }
-    let footer = page.display(words.dotted(["[$name]($url)" for (name, url) in actions(r.link, details)]))
+    let footer = page.buttons(actions(r.link, details))
     let frame = page.component([heading.clone(), page.display(""), footer.clone()], accent)
     let body = page.clipped(story.text, page.MAX_BYTES.saturating_sub(frame.len()))
     let parts: Vec<str> = if body == "" { [heading, footer] } else { [heading, page.display(body), footer] }

@@ -1,7 +1,7 @@
 namespace card_link
 
-priv const ROOT: str = "/card/v5"
-priv const OLD_ROOT: str = "/card/v4"
+priv const ROOT: str = "/card/v6"
+priv const OLD_ROOTS: [str; 2] = ["/card/v5", "/card/v4"]
 priv const TAG: u64 = "?r=0123456789abcdef".len()
 
 pub struct Request {
@@ -10,7 +10,8 @@ pub struct Request {
 }
 
 pub fn Request.parse(path: str) -> Option<Request> {
-    let shown = untagged(path.strip_prefix(ROOT) ?? (path.strip_prefix(OLD_ROOT) ?? return .None))
+    let root = OLD_ROOTS.find_index { old => path.starts_with(old) }
+    let shown = untagged(path.strip_prefix(if root is .Some(i) { OLD_ROOTS[i] } else { ROOT }) ?? return .None)
     let layout: cards.Layout = if shown.starts_with("/discord/") { .Gallery } else { .Full }
     let (route, query) = cut_query(shown)
     let post = route.strip_prefix("/discord") ?? route

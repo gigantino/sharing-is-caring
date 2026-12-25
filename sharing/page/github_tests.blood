@@ -6,14 +6,18 @@ priv fn seen(input: str, story: content.Story, details: content.GitHub) -> str f
     render(reading, content.Preview { story: story.clone(), extra: .GitHub(details.clone()) }, details)
 }
 
-test "a long description fills the message and ends with a link" {
-    let story = content.Story { title: "Fix it", handle: .Some("@ada"), text: "a*b_<c> ".repeat(500) }
+test "a long comment fills the message, any other text stays short" {
+    let story = content.Story { title: "Fix it", handle: .Some("@ada"), text: "word ".repeat(500) }
     let details = content.GitHub { repo: "a/b", context: "Pull request #1", state: .Some(.Open) }
+    let short = seen("/gh/a/b/pr/1", story, details)?
+    assert short.contains(page.display("${"word ".repeat(94)}word…"))
+    assert short.contains("/card/v6/discord/gh/a/b/pr/1.png?r=")
+    details.comment = .Some(.Reply)
+    story.text = "a*b_<c> ".repeat(500)
     let shown = seen("/gh/a/b/pr/1", story, details)?
     assert shown.len() <= page.MAX_BYTES
     assert shown.len() > page.MAX_BYTES - 200
     assert shown.contains("… [Read full post](https://github.com/a/b/pull/1)")
-    assert shown.contains("/card/v5/discord/gh/a/b/pr/1.png?r=")
 }
 
 test "a title the card cannot draw is written out" {
@@ -23,7 +27,8 @@ test "a title the card cannot draw is written out" {
     let shown = seen("/gh/a/b/i/1", story, details)?
     for part in [
         "## 修复 \\\\[它\\\\]\\n-# Closed · @ada · 1 Jan 1970", "正文", "-# bug",
-        "[a/b](https://github.com/a/b) · [Issue #1](https://github.com/a/b/issues/1)",
+        "\"label\":\"Issue #1\",\"style\":5,\"type\":2,\"url\":\"https://github.com/a/b/issues/1\"",
+        "\"label\":\"a/b\",\"style\":5,\"type\":2,\"url\":\"https://github.com/a/b\"",
     ] {
         assert shown.contains(part)
     }
@@ -34,6 +39,40 @@ test "selected lines link their raw text, blame and history" {
     let details = content.GitHub { repo: "a/b", context: "main", code: .Some(.Source { text: "one\ntwo\n", total: .Some(2) }) }
     let shown = seen("/gh/a/b/b/main/c/d.md?L2", content.Story { title: "c/d.md" }, details)?
     let base = "https://github.com/a/b"
-    let links = "[c/d.md]($base/blob/main/c/d.md?plain=1#L2) · [Raw](https://raw.githubusercontent.com/a/b/main/c/d.md)"
-    assert shown.contains("$links · [Blame]($base/blame/main/c/d.md#L2) · [History]($base/commits/main/c/d.md)")
+    assert shown.contains(page.buttons([
+        ("d.md", "$base/blob/main/c/d.md?plain=1#L2")
+        ("Raw", "https://raw.githubusercontent.com/a/b/main/c/d.md")
+        ("Blame", "$base/blame/main/c/d.md#L2")
+        ("History", "$base/commits/main/c/d.md")
+    ]))
+}
+
+test "a repository names its owner, describes itself and offers four buttons" {
+    let repo = content.Repository { stars: .Some(3), releases: .Some(2), commits: .Some(9), issues: .Some(1), pulls: .Some(4) }
+    repo.license = .Some("MIT")
+    repo.languages.push(content.Language { name: "C", tenths: 1000, color: 0x555555 })
+    for name in ["Install", "Usage"] { repo.readme_sections.push(content.Stat { label: "$name", value: "at-$name" }) }
+    let details = content.GitHub { repo: "a/b", context: "", repository: .Some(repo) }
+    let story = content.Story { title: "a/b", text: "What it *does* 🩸", avatar: .Some("https://s.test/a.png") }
+    let shown = seen("/gh/a/b", story, details)?
+    let base = "https://github.com/a/b"
+    assert shown.contains("## [b]($base)\\n-# a · GitHub · MIT\\nWhat it \\\\*does\\\\* 🩸")
+    assert shown.contains(page.buttons([
+        ("2 releases", "$base/releases"), ("1 issue", "$base/issues"), ("4 PRs", "$base/pulls"), ("Install", "$base#at-Install"),
+    ]))
+    assert !shown.contains("Usage")
+}
+
+test "a folder button carries the name of the folder" {
+    let details = content.GitHub { repo: "a/b", context: "main", code: .Some(.Directory { names: "x.md" }) }
+    let shown = seen("/gh/a/b/tree/main/c/docs", content.Story { title: "c/docs/" }, details)?
+    assert shown.contains("\"label\":\"docs\"")
+}
+
+test "a button that Discord would refuse is left out" {
+    let long = "https://github.com/${"a".repeat(500)}"
+    assert page.buttons([("Long", long.clone())]) == ""
+    let row = page.buttons([("Long", long), ("n".repeat(90), "https://github.com")])
+    assert !row.contains("Long")
+    assert row.contains("\"label\":\"${"n".repeat(77)}…\"")
 }

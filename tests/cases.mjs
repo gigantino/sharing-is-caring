@@ -40,6 +40,7 @@ function parts(component) {
   assert.ok(Number.isInteger(component.accent_color))
   const media = ({ media, description }) => `[${media.url}]` + (description ? ' ' + description : '')
   const lines = component.components.flatMap(part => ({
+    1: () => [part.components.map(({ label, url }) => `[${label}](${url})`).join(' · ')],
     9: () => [...part.components.map(({ content }) => content), media(part.accessory)],
     10: () => [part.content],
     12: () => part.items.map(media)

@@ -33,7 +33,7 @@ test "a long abstract fills what the picture and the links leave" {
     assert shown.len() <= page.MAX_BYTES
     assert shown.len() > page.MAX_BYTES - 100
     assert shown.contains("…")
-    assert shown.contains("[PDF](https://arxiv.org/pdf/1706.03762)")
+    assert shown.contains("\"url\":\"https://arxiv.org/pdf/1706.03762\"")
 }
 
 test "a count reads like a phrase" {

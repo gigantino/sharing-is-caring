@@ -54,6 +54,7 @@ pub struct Repository {
     pub license: Option<str> = .None
     pub readme_sections: Vec<Stat> = []
     pub languages: Vec<Language> = []
+    pub weeks: Vec<u8> = []
 }
 
 @derive(bind.Pack, std.Json, Eq, Show)
@@ -94,9 +95,9 @@ pub fn Repository.highlights(repo: Repository) -> Vec<(Metric, u64)> {
         (Metric.Forks, repo.forks),
         (Metric.Contributors, repo.contributors),
         (Metric.Watchers, repo.watchers),
-        (Metric.Tags, repo.tags.filter { n => n > 0 }),
+        (Metric.Tags, repo.tags),
     ] {
-        if count is .Some(n) && shown.len() < 3 { shown.push((metric, n)) }
+        if count is .Some(n) && n > 0 && shown.len() < 3 { shown.push((metric, n)) }
     }
     shown
 }

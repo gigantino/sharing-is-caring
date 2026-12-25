@@ -1,16 +1,30 @@
 namespace cards
 
 pub const HEADER: f64 = 178.0
-pub const FOOTER: f64 = 95.0
 pub const TOP: f64 = 73.0
 pub const BADGE_END: f64 = 107.0
 pub const ART: f64 = 240.0
 pub const MARK: f64 = 42.0
 priv const ART_HEIGHT: f64 = 208.0
+pub const SIGNATURE: f64 = 116.0
 
 pub struct Item { pub icon: Option<Icon> = .None, pub text: str, pub ink: u32 = LIGHT }
 
 pub struct Stat { pub icon: Option<Icon> = .None, pub value: str, pub label: str }
+
+pub fn Canvas.base(c: Canvas) -> f64 { c.height - c.layout.footer() / 2.0 }
+
+pub fn Canvas.opened(mut c: Canvas, y: f64) -> f64 {
+    if c.layout == .Gallery { return PAD }
+    c.icon(PAD, y, 44.0, WHITE, .Github)
+    PAD + 64.0
+}
+
+pub fn Canvas.signed(mut c: Canvas) -> f64 {
+    if c.layout == .Full { return PAD }
+    c.icon(PAD, c.base(), 54.0, WHITE, .Github)
+    PAD + SIGNATURE
+}
 
 pub fn Canvas.rule(mut c: Canvas, y: f64) { c.rect(0.0, y, WIDTH, 2.0, RULE) }
 
@@ -28,20 +42,26 @@ pub fn Canvas.trail(mut c: Canvas, x: f64, y: f64, style: Style, path: str, room
     c.text(c.text(slash, y, sans(style.px, DIM), "/"), y, style, part.after)
 }
 
-pub fn Canvas.items(mut c: Canvas, left: f64, y: f64, style: Style, items: Vec<Item>, end: f64) -> f64 {
+pub fn Canvas.items(
+    mut c: Canvas, left: f64, y: f64, style: Style, items: Vec<Item>, end: f64, follows: bool = true,
+) -> f64 {
     let x = left
+    let is_joined = follows
     for item in items {
         if !style.face.supports(item.text) { continue }
-        let start = if x > PAD { x + 60.0 } else { x }
+        let start = if is_joined { x + 60.0 } else { x }
         let shift = if item.icon.is_some() { style.px + 14.0 } else { 0.0 }
         let room = end - start - shift
-        if room < 60.0 { break }
+        if room < 60.0 || room < 160.0 && style.width(item.text) > room { break }
         if start > x { c.rect(x + 29.0, y - 16.0, 2.0, 32.0, RULE) }
         if item.icon is .Some(icon) { c.icon(start, y, style.px + 2.0, item.ink, icon) }
         x = c.text(start + shift, y, style, style.fit(item.text, room, false))
+        is_joined = true
     }
     x
 }
+
+pub const STATS: f64 = 200.0
 
 pub fn Canvas.header(mut c: Canvas, left: f64, y: f64, name: str, items: Vec<Item>, end: f64) -> f64 {
     let room = if items.is_empty() { end - left } else { (end - left) * 0.65 }
@@ -72,18 +92,18 @@ pub fn Canvas.columns(mut c: Canvas, top: f64, width: f64, stats: Vec<Stat>) {
     for i in 0..std.num.min(stats.len(), 3) {
         let stat = stats[i]
         let x = PAD + i.to_f64() * width / 3.0
-        let sizes: [(f64, u64); 4] = [(58.0, 1), (50.0, 1), (42.0, 1), (34.0, 1)]
-        c.block(x, top + 62.0, fitted(stat.value, WHITE, width / 3.0 - 30.0, sizes))
-        if stat.icon is .Some(icon) { c.icon(x, top + 122.0, 36.0, c.accent, icon) }
-        let shift = if stat.icon.is_some() { 48.0 } else { 0.0 }
-        let _ = c.text(x + shift, top + 122.0, sans(34.0, LIGHT), stat.label)
+        let sizes: [(f64, u64); 5] = [(76.0, 1), (64.0, 1), (54.0, 1), (44.0, 1), (36.0, 1)]
+        c.block(x, top + 80.0, fitted(stat.value, WHITE, width / 3.0 - 30.0, sizes))
+        if stat.icon is .Some(icon) { c.icon(x, top + 148.0, 38.0, c.accent, icon) }
+        let shift = if stat.icon.is_some() { 50.0 } else { 0.0 }
+        let _ = c.text(x + shift, top + 148.0, sans(37.0, LIGHT), stat.label)
     }
 }
 
 pub fn Canvas.changes(mut c: Canvas, left: f64, y: f64, delta: content.Changes) -> f64 {
     let end = c.text(left, y, mono(31.0, GREEN), "+${delta.added}")
     let x = c.text(end + 22.0, y, mono(31.0, RED), "−${delta.removed}") + 36.0
-    let width: f64 = 186.0
+    let width: f64 = if c.layout == .Full { 186.0 } else { 120.0 }
     if delta.added == 0 || delta.removed == 0 {
         let ink = if delta.added > 0 { GREEN } else if delta.removed > 0 { RED } else { RULE }
         c.round(x, y - 7.0, width, 14.0, 7.0, ink)

@@ -10,13 +10,13 @@ test "useful chapters come first and fit one line" {
     let tool: Vec<(str, u64)> = [
         ("Tool", 1), ("Features", 2), ("Quick start", 3), ("Try it", 2), ("TRY IT", 2), ("Install", 2),
     ]
-    assert chapters(tool) == "README, Try it, Install, Features"
+    assert chapters(tool) == "Try it, Install, Features"
     let dull: Vec<(str, u64)> = [("License", 2), ("TOOL", 2), ("a)", 2), ("Deep", 4), ("Usage", 3), ("安装", 2)]
-    assert chapters(dull) == "README, 安装, Usage"
+    assert chapters(dull) == "安装, Usage"
     let long: Vec<(str, u64)> = [
         ("A chapter that no line has room for at all, sorry", 2), ("Press / 新聞 ✨", 2), ("Short", 2),
     ]
-    assert chapters(long) == "README, Short"
+    assert chapters(long) == "Short"
 }
 
 test "licenses, languages and artwork are read as GitHub writes them" {
@@ -34,6 +34,12 @@ test "licenses, languages and artwork are read as GitHub writes them" {
     assert languages(std.json.Cursor.new("null")).is_empty()
     assert artwork("<meta property=\"og:image\" content=\"https://opengraph.githubassets.com/1/a/b\">") is .None
     assert artwork("<meta property=\"og:image\" content=\"https://repository-images.githubusercontent.com/1/a\">").is_some()
+}
+
+test "the commit graph becomes heights, and a week with commits is never empty" {
+    let graph = "<polyline points=\"0,1.0 3,1.04 6,15.0 9,29.0 \" stroke=\"#8cc665\">"
+    assert heights(graph) == [0, 1, 50, 100]
+    assert heights("<p>Nothing yet</p>").is_empty()
 }
 
 test "a photo needs an account number" {

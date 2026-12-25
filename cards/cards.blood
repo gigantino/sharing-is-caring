@@ -32,7 +32,7 @@ pub fn draw(layout: Layout, link: links.Link, preview: content.Preview, avatars:
         (.GitHub(details), .GitHub(kind, path)) => {
             let anchor = path[(path.find("#") ?? path.len())..]
             if details.repository is .Some(repo) {
-                draw_repository(layout, cover(story, details), repo, avatars)
+                draw_repository(layout, cover(layout, story, details), repo, avatars)
             } else if details.code is .Some(.Directory { names }) {
                 draw_directory(layout, story, details, names)
             } else if details.code.is_some() {

@@ -1,5 +1,11 @@
 namespace page.github
 
+priv const MOST_BUTTONS: u64 = 4
+priv const BESIDE_AVATAR: u64 = 400
+priv const MOST_LANGUAGES: u64 = 3
+priv const SHORT_BYTES: u64 = 480
+priv const SHORT_LINES: u64 = 6
+
 priv struct Sheet {
     kind: links.GitHub
     link: links.Link
@@ -79,7 +85,9 @@ priv fn Sheet.facts(s: Sheet) -> Vec<str> {
     for fact in s.details.facts { facts.push(fact.text.clone()) }
     if s.details.repository is .Some(repo) {
         facts.push(repo.license.clone() ?? "")
-        for language in repo.languages { facts.push("${language.name} ${language.percentage()}") }
+        for i in 0..std.num.min(repo.languages.len(), MOST_LANGUAGES) {
+            facts.push("${repo.languages[i].name} ${repo.languages[i].percentage()}")
+        }
     }
     facts
 }
@@ -113,37 +121,44 @@ priv fn tabs(home: str, counts: [(Option<u64>, str, str)], capped: u64 = std.u64
 
 priv fn labels(tabs: [(str, str)]) -> str { words.dotted([label.clone() for (label, _) in tabs]) }
 
-priv fn linked(tabs: [(str, str)]) -> str { words.dotted([link(label, url) for (label, url) in tabs]) }
-
 priv fn Sheet.component(s: Sheet) -> Option<str> {
-    let wanted = std.num.min(words.json_len(s.story.text), 600)
+    let story = s.story.clone()
+    if s.details.comment.is_none() { story.text = words.excerpt(story.text, SHORT_BYTES, SHORT_LINES) }
+    let wanted = std.num.min(words.json_len(story.text), 600)
     for budget in [900u64, 450, 150] {
         let bare = s.draw("…", budget)
         if bare.len() + wanted > page.MAX_BYTES { continue }
-        let text = page.Captions.new(s.story).fit(page.MAX_BYTES - bare.len(), s.link.original) ?? ""
+        let text = page.Captions.new(story).fit(page.MAX_BYTES - bare.len(), s.link.original) ?? ""
         return .Some(s.draw(text, budget))
     }
     .None
 }
 
 priv fn Sheet.draw(s: Sheet, text: str, budget: u64) -> str {
-    let speaks = s.card.is_some() && (s.details.repository is .None || cards.cover(s.story, s.details).is_some())
-    let is_diff = s.kind is .Commit | .Compare && s.details.code.is_some()
+    let speaks = s.card.is_some() && s.details.repository is .None
     let picture = s.gallery(budget)
     let parts: Vec<str> = []
     if speaks {
         parts.push(picture)
-        if is_diff { page.show(mut parts, "**${words.markdown(s.story.title)}**") }
-        if !(s.kind is .Repository | .Profile) { page.show(mut parts, text) }
+        if s.kind is .Commit | .Compare && s.details.code.is_some() {
+            page.show(mut parts, "**${words.markdown(s.story.title)}**")
+        }
+        if s.kind != .Profile { page.show(mut parts, text) }
+        let has_byline = s.details.code.is_some() || s.author() == ""
+        if has_byline { page.show(mut parts, page.small(words.dotted([words.markdown(s.author()), s.day()]))) }
     } else {
-        parts.push(s.heading())
-        page.show(mut parts, text)
+        let is_short = text.len() <= BESIDE_AVATAR
+        parts.push(s.heading(if is_short { text } else { "" }))
+        if !is_short { page.show(mut parts, text) }
         page.show(mut parts, s.fenced())
         if picture != "" { parts.push(picture) }
-        let facts = words.dotted([linked(s.fame()), words.markdown(words.dotted(s.facts()))])
-        if s.card.is_none() { page.show(mut parts, page.small(facts)) }
+        let facts = words.dotted([labels(s.fame()), words.dotted(s.facts())])
+        if s.card.is_none() { page.show(mut parts, page.small(words.markdown(facts))) }
     }
-    for line in s.lines(speaks) { page.show(mut parts, line) }
+    let links = s.links(speaks)
+    links.truncate(MOST_BUTTONS)
+    let buttons = page.buttons(links)
+    if buttons != "" { parts.push(buttons) }
     page.component(parts, s.accent)
 }
 
@@ -152,12 +167,19 @@ priv fn Sheet.gallery(s: Sheet, budget: u64) -> str {
     page.gallery([page.picture(media.image, media.alt)])
 }
 
-priv fn Sheet.heading(s: Sheet) -> str {
-    let context = if s.has_name() { s.details.context.clone() } else { "" }
-    let line = words.dotted([words.markdown(context), s.state(), words.markdown(s.author()), s.day()])
-    let name = s.story.title
-    let title = if words.is_label(name) { link(name, s.link.original) } else { words.markdown(name) }
-    let heading = page.display(words.joined(["## $title", page.small(line)], "\n"))
+priv fn Sheet.heading(s: Sheet, text: str) -> str {
+    let (owner, name) = words.cut(s.story.title, "/")
+    let is_repository = s.details.repository.is_some() && name != ""
+    let license = if s.details.repository is .Some(repo) && s.card.is_some() { repo.license.clone() ?? "" } else { "" }
+    let context = if s.has_name() && s.details.context != "" { s.details.context.clone() } else { "GitHub" }
+    let byline: Vec<str> = if is_repository {
+        [words.markdown(owner), context, words.markdown(license)]
+    } else {
+        [if s.has_name() { words.markdown(s.details.context) } else { "" }, s.state(), words.markdown(s.author()), s.day()]
+    }
+    let shown = if is_repository { name } else { s.story.title.clone() }
+    let title = if words.is_label(shown) { link(shown, s.link.original) } else { words.markdown(shown) }
+    let heading = page.display(words.joined(["## $title", page.small(words.dotted(byline)), text.clone()], "\n"))
     if s.story.avatar is .Some(url) { page.beside([heading], url) } else { heading }
 }
 
@@ -171,20 +193,22 @@ priv fn Sheet.has_name(s: Sheet) -> bool { s.kind is .File | .Directory | .Gist 
 
 priv fn Sheet.home(s: Sheet) -> str { words.cut(s.link.original, "#").0 }
 
-priv fn Sheet.lines(s: Sheet, speaks: bool) -> Vec<str> {
+priv fn Sheet.links(s: Sheet, speaks: bool) -> Vec<(str, str)> {
     let home = s.home()
-    let line: Vec<(str, str)> = []
-    let repo = s.repo()
-    if repo != "" && repo != s.story.title { line.push((repo, "https://github.com/$repo")) }
-    let name = if s.has_name() { s.story.title.clone() } else { s.details.context.clone() }
-    if speaks || !s.has_name() || !words.is_label(name) { line.push((name, s.link.original.clone())) }
-    if s.details.repository is .Some(found) {
-        for section in found.readme_sections { line.push((section.label.clone(), "$home#${section.value}")) }
+    let found: Vec<(str, str)> = []
+    if s.details.repository is .Some(repo) {
+        for (label, url) in s.work() {
+            if !url.ends_with("/commits") { found.push((label.replace("open ", ""), url.clone())) }
+        }
+        for part in repo.readme_sections { found.push((part.label.clone(), "$home#${part.value}")) }
+        return found
     }
-    line.append_move(s.shortcuts(home))
-    let has_byline = s.details.code.is_some() || s.author() == ""
-    let byline = if speaks && has_byline { words.dotted([words.markdown(s.author()), s.day()]) } else { "" }
-    [words.dotted([linked(line), byline]), linked(s.work())]
+    let name = if s.has_name() { words.after_last("${words.without_end(s.story.title, "/")}", "/") } else { s.details.context.clone() }
+    let is_linked = !speaks && s.has_name() && words.is_label(s.story.title)
+    if !is_linked { found.push((words.first([name, "GitHub"]), s.link.original.clone())) }
+    found.append_move(s.shortcuts(home))
+    if s.details.repo != "" { found.push((s.details.repo.clone(), "https://github.com/${s.details.repo}")) }
+    found
 }
 
 priv fn Sheet.shortcuts(s: Sheet, url: str) -> Vec<(str, str)> {
