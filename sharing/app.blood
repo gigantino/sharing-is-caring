@@ -61,6 +61,7 @@ pub fn answer(v: Visit) -> Answer needs { Outside } {
 priv fn respond(v: Visit, mut stale: Option<links.Post>) -> Answer needs { Outside } {
     let route = v.path[..v.path.find("?") ?? v.path.len()]
     if route == "/api" || route.starts_with("/api/") { return api(v, route, mut stale) }
+    if route == "/discord" && v.method != "POST" { return go(INSTALL, FORGET) }
     let posted = route is "/link" | "/preview" | "/receive"
     if posted && v.method != "POST" { return plain(405, "Use POST.") }
     if !posted && v.method != "GET" && v.method != "HEAD" { return plain(405, "Use GET or HEAD.") }

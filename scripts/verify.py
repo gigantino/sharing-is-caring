@@ -113,7 +113,7 @@ for path, target in CLICKS.items():
     response, _ = ask(path)
     expect(path, (response.status, response.headers["Location"]), (307, target))
     expect(path, (response.headers["Vary"], response.headers["Cache-Control"]), ("User-Agent", "private, max-age=86400"))
-for path, body, status in (("/link", "https://example.org/a", 400), ("/link", None, 405), ("/badlink", None, 404)):
+for path, body, status in (("/link", "https://example.org/a", 400), ("/link", None, 405), ("/badlink", None, 404), ("/discord", "{}", 401)):
     expect(path, ask(path, body=body)[0].status, status)
 print("The files, short links and redirects work.")
 

@@ -56,6 +56,8 @@ priv layer x.Posts.Edge: x.Posts needs { Js } {
     }
 }
 
+priv layer Edge = { Clock.Edge, web.Upstream.Edge, web.Cache.Edge, web.Film.Edge, x.Posts.Edge }
+
 priv fn visit(input: [u8]) -> sharing.Visit {
     let parts = std.text.from_utf8_lossy(input).splitn("\n", 7)
     sharing.Visit {
@@ -81,12 +83,15 @@ pub fn on_trouble(input: [u8]) needs { Js } { reply(sharing.without_preview(visi
 
 @export("edge_answer")
 pub fn on_visit(input: [u8]) needs { Js } {
-    provide { Clock.Edge, web.Upstream.Edge, web.Cache.Edge, web.Film.Edge, x.Posts.Edge } {
+    provide { Edge } {
         let found = sharing.answer(visit(input))
         reply(found)
         if found.stale is .Some(post) { sharing.refresh(post) }
     }
 }
+
+@export("edge_command")
+pub fn on_command(input: [u8]) needs { Js } { provide { Edge } { reply(sharing.command(visit(input))) } }
 
 @export("edge_post")
 pub fn on_post(input: [u8]) needs { Js } {

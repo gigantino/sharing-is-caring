@@ -8,6 +8,10 @@ Insert `sharing.sh/` after `https://` in the original URL. For example, `https:/
 
 For a shorter link, paste the original URL into the [link builder](https://sharing.sh/) or call the API.
 
+## Make a link in Discord
+
+[Add the bot](https://sharing.sh/discord) to your account or your server. `/share` posts a short link, `/short` shows it only to you, and **Fix links** under **Apps** on a message posts short versions of its links.
+
 ## Make a short link with the API
 
 Send the link. You get the short one back. No API key is required. [Try it in your browser](https://sharing.sh/developers).

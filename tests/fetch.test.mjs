@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { generateKeyPairSync, sign } from 'node:crypto'
 import { test } from 'node:test'
 import { fixture, site, sleep, stalled } from './site.mjs'
 
@@ -55,6 +56,28 @@ test('every request says that it accepts any type', async t => {
   } })
   await read('/p/' + code)
   assert.deepEqual(accepted, ['*/*', '*/*'])
+})
+
+test('only Discord can send commands', async t => {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+  const value = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('hex')
+  const { read, calls } = await site(t, {
+    env: { DISCORD_PUBLIC_KEY: { type: 'text', value } },
+    web: () => new Response(null, { status: 301, headers: { Location: 'https://www.tiktok.com/@a/video/6718335390845095173' } })
+  })
+  const body = link => JSON.stringify({ type: 2, data: { name: 'share', options: [{ type: 3, name: 'link', value: link }, { type: 3, name: 'note', value: 'Tänk 🩸' }] } })
+  const send = (body, headers) => read('/discord', headers, { method: 'POST', body })
+  const signed = body => ({ 'X-Signature-Timestamp': '1', 'X-Signature-Ed25519': sign(null, Buffer.from('1' + body), privateKey).toString('hex') })
+  const content = async body => JSON.parse((await send(body, signed(body))).body).data.content
+
+  const post = body('https://x.com/jack/status/20?s=19')
+  assert.equal(await content(post), 'Tänk 🩸\nhttps://sharing.sh/x/jack/20')
+  assert.deepEqual(calls, [])
+  assert.equal(await content(body('https://vm.tiktok.com/abc')), 'Tänk 🩸\nhttps://sharing.sh/tt/a/6718335390845095173')
+  const good = signed(post)
+  for (const headers of [{}, { ...good, 'X-Signature-Timestamp': '2' }, { ...good, 'X-Signature-Ed25519': 'zz' }, signed(post + ' ')]) {
+    assert.equal((await send(post, headers)).status, 401)
+  }
 })
 
 test('a stalled page ends at its time limit', async t => {

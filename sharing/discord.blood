@@ -1,0 +1,125 @@
+namespace sharing
+
+priv const INSTALL: str = "https://discord.com/oauth2/authorize?client_id=1586355298728415302"
+priv const PING: u64 = 1
+priv const COMMAND: u64 = 2
+priv const TYPING: u64 = 4
+priv const REPLY: u64 = 4
+priv const SUGGESTIONS: u64 = 8
+priv const ONLY_YOU: u64 = 64
+priv const COMMAND_MS: u64 = 2_000
+priv const MOST_OPTIONS: u64 = 5
+priv const MOST_FIXED: u64 = 5
+priv const MOST_SUGGESTED: u64 = 25
+priv const LONGEST: u64 = 2_000
+priv const ENGLISH: [(str, str); 37] = [
+    ("ar", "Arabic"), ("bg", "Bulgarian"), ("ca", "Catalan"), ("zh", "Chinese"), ("hr", "Croatian"), ("cs", "Czech"),
+    ("da", "Danish"), ("nl", "Dutch"), ("en", "English"), ("et", "Estonian"), ("fi", "Finnish"), ("fr", "French"),
+    ("de", "German"), ("el", "Greek"), ("he", "Hebrew"), ("hi", "Hindi"), ("hu", "Hungarian"), ("id", "Indonesian"),
+    ("it", "Italian"), ("ja", "Japanese"), ("ko", "Korean"), ("lv", "Latvian"), ("lt", "Lithuanian"), ("no", "Norwegian"),
+    ("fa", "Persian"), ("pl", "Polish"), ("pt", "Portuguese"), ("ro", "Romanian"), ("ru", "Russian"), ("sk", "Slovak"),
+    ("sl", "Slovenian"), ("es", "Spanish"), ("sv", "Swedish"), ("th", "Thai"), ("tr", "Turkish"), ("uk", "Ukrainian"),
+    ("vi", "Vietnamese"),
+]
+
+pub fn command(v: Visit) -> Answer needs { Outside } {
+    let sent = std.json.Cursor.new(v.body)
+    match json.count(sent, ["type"]) {
+        .Some(PING) => interacted(PING, .None),
+        .Some(COMMAND) => ran(v, sent),
+        .Some(TYPING) => suggested(option(sent, "translate"), words.cut(json.text(sent, ["locale"]) ?? "", "-").0),
+        _ => plain(400, "That is not a Discord command."),
+    }
+}
+
+priv fn ran(v: Visit, sent: std.json.Cursor) -> Answer needs { Outside } {
+    let links = provide { web.Upstream.Within(COMMAND_MS) } {
+        shortened(v, sent) catch { why => return whispered(words.joined([why.message.clone(), why.hint.clone()], " ")) }
+    }
+    if json.text(sent, ["data", "name"]) == .Some("short") { return whispered("```\n$links\n```") }
+    said(words.joined([option(sent, "note"), links], "\n"))
+}
+
+priv fn shortened(v: Visit, sent: std.json.Cursor) -> str needs { Outside } fails { Trouble } {
+    let languages = [code(name) for name in option(sent, "translate").split(",") if name.trim() != ""]
+    let found: Vec<str> = []
+    let trouble = trouble(400, "missing_url", "There is no link in that message.")
+    for raw in links_in(sent) {
+        if found.len() == MOST_FIXED { break }
+        match (try link_of(v, raw, languages)) {
+            .Ok(link) => {
+                let url = "${v.origin}${link.share_path}"
+                if !found.contains(url) { found.push(url) }
+            }
+            .Err(why) => { trouble = why.clone() }
+        }
+    }
+    if found.is_empty() { fail trouble }
+    std.text.join(found, "\n")
+}
+
+priv fn option(sent: std.json.Cursor, name: str) -> str {
+    for choice in json.items(sent, ["data", "options"], MOST_OPTIONS) {
+        if (json.text(choice, ["name"]) ?? "") == name { return json.text(choice, ["value"]) ?? "" }
+    }
+    ""
+}
+
+priv fn links_in(sent: std.json.Cursor) -> Vec<str> {
+    let typed = option(sent, "link")
+    let message = json.text(sent, ["data", "resolved", "messages", json.text(sent, ["data", "target_id"]) ?? "", "content"])
+    let text = message ?? typed
+    let found = ["${text[span.from..span.to]}" for span in words.links(text) if is_web(text[span.from..span.to])]
+    if found.is_empty() && typed != "" { [typed] } else { found }
+}
+
+priv fn is_web(link: str) -> bool { link.starts_with("https://") || link.starts_with("http://") }
+
+priv fn code(typed: str) -> str {
+    let name = typed.trim().lower()
+    for (code, english) in ENGLISH { if english.lower() == name { return "$code" } }
+    name
+}
+
+priv fn suggested(typed: str, own: str) -> Answer {
+    let start = typed.trim().lower()
+    let choices: Vec<str> = []
+    for is_own in [true, false] {
+        for (code, english) in ENGLISH {
+            let native = (links.Language.parse(code) ?? continue).name
+            let fits = code == start || english.lower().starts_with(start) || native.lower().starts_with(start)
+            if !fits || (code == own) != is_own || choices.len() == MOST_SUGGESTED { continue }
+            let choice = json.Object.new()
+            choice.text("name", if native == english { native } else { "$english · $native" })
+            choice.text("value", code)
+            choices.push(choice.done())
+        }
+    }
+    let data = json.Object.new()
+    data.list("choices", choices)
+    interacted(SUGGESTIONS, .Some(data.done()))
+}
+
+priv fn said(text: str, flags: u64 = 0) -> Answer {
+    if letters(text) > LONGEST { return whispered("That is too long for one Discord message.") }
+    let data = json.Object.new()
+    data.text("content", text)
+    data.count("flags", .Some(flags))
+    data.put("allowed_mentions", .Some("{\"parse\":[]}"))
+    interacted(REPLY, .Some(data.done()))
+}
+
+priv fn letters(text: str) -> u64 {
+    let n: u64 = 0
+    for _ in text.chars() { n += 1 }
+    n
+}
+
+priv fn whispered(text: str) -> Answer { said(text, ONLY_YOU) }
+
+priv fn interacted(kind: u64, data: Option<str>) -> Answer {
+    let out = json.Object.new()
+    out.count("type", .Some(kind))
+    out.put("data", data)
+    json_answer(200, out)
+}

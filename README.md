@@ -48,6 +48,16 @@ https://sharing.sh/x.com/jack/status/20?s=19
 
 With this shortcut, `?s=19` is still visible in your message. The preview and redirect leave it out. Use the short link above to remove it before you send.
 
+## In Discord
+
+[Add the bot](https://sharing.sh/discord) to your account or your server.
+
+- `/share` posts a short link with its preview, with a note above it if you like.
+- `/short` gives you the short link without posting it.
+- **Fix links** posts short versions of the links in someone’s message. Right-click the message, or hold it on a phone, and choose **Apps**.
+
+`/share` and `/short` can translate the preview. The bot only sees what you type into a command and the message you pick.
+
 ## How it works
 
 Each link contains enough information to open the post without a database lookup. In `/x/jack/20`, keeping `jack` saves a redirect at X.
@@ -65,7 +75,7 @@ When a chat app asks for a preview, the server fetches the caption, media links 
 - **In the chat**, the cards are drawn in Blood too, down to the letters, the graphs and the PNG file.
 - **On your own machine**, it all builds into one native program of 3.8 MB. It idles in 10 MB of memory and answers about 550,000 clicks per second on a [32-thread desktop](docs/self-hosting.md#how-fast-it-is).
 
-JavaScript is left only where a browser or Cloudflare needs it: to react to clicks on the web page and in the extension, and to start the module on Cloudflare.
+JavaScript is left only where a browser or Cloudflare needs it: to react to clicks on the web page and in the extension, and to start the module and check Discord’s signature on Cloudflare.
 
 Click **Written in Blood** at the bottom of [sharing.sh](https://sharing.sh/) to see it bleed, or paste `sharing.sh/blood` into a chat.
 
@@ -78,7 +88,6 @@ GitHub [does not know Blood yet](https://github.com/github-linguist/linguist/pul
 | [sharing](sharing) | Answer requests. One file or folder per site fetches its previews |
 | [sharing/page](sharing/page), [cards](cards) | Write the page each chat app wants and draw the PNG cards |
 | [worker](worker), [server](server) | The two hosts: Cloudflare and your own machine |
-| [discord](discord) | The Discord bot, which shortens links with the same parser |
 | [assets](assets), [extension](extension) | The link builder, its service worker and the right-click extension |
 | [tests](tests), [scripts](scripts) | What every site answers and what each app should show, checks on the finished site, deploys and the sources of the pictures |
 

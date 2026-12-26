@@ -31,6 +31,18 @@ python3 scripts/verify.py --url https://share.example
 
 The extension always uses sharing.sh.
 
+### Discord bot
+
+The Worker answers Discord’s commands at `/discord` and refuses requests that Discord did not sign. For a bot of your own:
+
+1. Create an app in the [Discord Developer Portal](https://discord.com/developers/applications).
+2. Put its public key in [wrangler.toml](../wrangler.toml), its ID in `INSTALL` in [discord.blood](../sharing/discord.blood) and your address in [discord.sh](../scripts/discord.sh). Deploy.
+3. Register the [commands](../scripts/discord.json) with the app’s bot token. Repeat this only when the commands change.
+
+```sh
+DISCORD_TOKEN=... scripts/discord.sh
+```
+
 ## What a request costs
 
 - **Files and local redirects are free.** Cloudflare serves the [static files](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/), and the [service worker](redirects.md) answers clicks in the browser.

@@ -1,6 +1,6 @@
 /build/
 /.blood/
-.wrangler/
+/.wrangler/
 /.dev.vars*
 /node_modules
 /assets/parser.wasm.js

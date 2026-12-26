@@ -69,7 +69,7 @@ export function inspect() {
 }
 `
 
-export async function site(t, { browser, web = () => new Response(null, { status: 503 }), patch = {} } = {}) {
+export async function site(t, { browser, env = {}, web = () => new Response(null, { status: 503 }), patch = {} } = {}) {
   const calls = []
   const names = ['index', 'sandbox', 'post', 'widget']
   const sources = Object.fromEntries(names.map(name => [name + '.js', built(name + '.js').toString()]))
@@ -82,7 +82,7 @@ export async function site(t, { browser, web = () => new Response(null, { status
         name: 'site',
         compatibilityDate: '2026-10-01',
         exports: { PublicPost: { type: 'durable-object', storage: 'sqlite' } },
-        env: { POSTS: { type: 'durable-object', worker: 'site', exportName: 'PublicPost' } },
+        env: { ...env, POSTS: { type: 'durable-object', worker: 'site', exportName: 'PublicPost' } },
         manifest: {
           mainModule: 'test.js',
           modules: {

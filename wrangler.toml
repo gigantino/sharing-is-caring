@@ -18,6 +18,9 @@ fallthrough = false
 [assets]
 directory = "./assets"
 
+[vars]
+DISCORD_PUBLIC_KEY = "eeb99624dc71e351262ac1a70d36102a7e5970dec9723bb542f933c2075efacc"
+
 [limits]
 cpu_ms = 500
 subrequests = 50

@@ -1,0 +1,108 @@
+namespace play
+
+priv const POST: str = "https://x.com/jack/status/20"
+
+priv fn interact(body: str) -> Vec<u8> needs { Stage } {
+    let sent = sharing.Visit { method: "POST", origin: "$ORIGIN", path: "/discord", agent: "", body: std.bytes.of_str(body) }
+    let found = sharing.command(sent)
+    assert found.status == 200
+    found.body.clone()
+}
+
+priv fn slash(name: str, options: [(str, str)]) -> str {
+    let choices = ["{\"name\":\"${pair.0}\",\"type\":3,\"value\":${json.quoted(pair.1)}}" for pair in options]
+    "{\"type\":2,\"data\":{\"name\":\"$name\",\"options\":[${std.text.join(choices, ",")}]}}"
+}
+
+priv fn fix(content: str) -> str {
+    let messages = "{\"9\":{\"id\":\"9\",\"content\":${json.quoted(content)}}}"
+    "{\"type\":2,\"data\":{\"name\":\"Fix links\",\"target_id\":\"9\",\"resolved\":{\"messages\":$messages}}}"
+}
+
+priv fn said(body: str) -> (str, bool) needs { Stage } {
+    let answer = interact(body)
+    let found = std.json.Cursor.new(answer)
+    assert json.count(found, ["type"]) == .Some(4)
+    assert json.items(found, ["data", "allowed_mentions", "parse"], 1).is_empty()
+    (json.text(found, ["data", "content"]) ?? "", json.count(found, ["data", "flags"]) == .Some(64))
+}
+
+priv fn suggested(typed: str, locale: str = "en-US") -> Vec<str> needs { Stage } {
+    let options = "[{\"name\":\"translate\",\"focused\":true,\"value\":\"$typed\"}]"
+    let answer = interact("{\"type\":4,\"locale\":\"$locale\",\"data\":{\"name\":\"share\",\"options\":$options}}")
+    let found = std.json.Cursor.new(answer)
+    assert json.count(found, ["type"]) == .Some(8)
+    let choices = json.items(found, ["data", "choices"], 99)
+    ["${json.text(choice, ["value"]) ?? ""} ${json.text(choice, ["name"]) ?? ""}" for choice in choices]
+}
+
+test "Discord's check is answered" {
+    provide { Desk.With(Case {}), Fakes } {
+        let answer = interact("{\"type\":1}")
+        assert json.count(std.json.Cursor.new(answer), ["type"]) == .Some(1)
+    }
+}
+
+test "a link is posted for everyone or shown to you alone" {
+    provide { Desk.With(Case {}), Fakes } {
+        let share = slash("share", [("link", "$POST?s=19"), ("note", "look @everyone"), ("translate", "it")])
+        assert said(share) == ("look @everyone\nhttps://sharing.sh/it/x/jack/20", false)
+        assert said(slash("short", [("link", " x.com/jack/status/20 ")])) == ("```\nhttps://sharing.sh/x/jack/20\n```", true)
+        for language in ["sv", "Swedish", " swedish "] {
+            assert said(slash("share", [("link", POST), ("translate", language.clone())])).0 == "https://sharing.sh/sv/x/jack/20"
+        }
+        assert said(slash("share", [("link", POST), ("translate", "Swedish, es")])).0 == "https://sharing.sh/sv,es/x/jack/20"
+        assert Desk.times("") == 0
+    }
+}
+
+test "Fix links posts every web link in a message once, five at most" {
+    provide { Desk.With(Case {}), Fakes } {
+        let text = "see ($POST), <https://youtu.be/jNQXAC9IVRw?si=a> **https://example.com** ||$POST|| me@a.test x.com/a/status/21"
+        assert said(fix(text)) == ("https://sharing.sh/x/jack/20\nhttps://sharing.sh/jNQXAC9IVRw", false)
+        let many = "${"https://example.com ".repeat(6)}${std.text.join(["https://x.com/jack/status/2$i" for i in 0..9], " ")}"
+        assert said(fix(many)).0.split("\n").len() == 5
+    }
+}
+
+test "only you see what went wrong" {
+    provide { Desk.With(Case {}), Fakes } {
+        for (body, wanted) in [
+            (fix("hello"), "There is no link in that message."),
+            (slash("share", [("link", "https://example.com")]), "We can't share that link yet."),
+            (slash("share", [("link", POST), ("translate", "Klingon")]), "That link can't be translated into klingon."),
+            (slash("share", [("link", "https://vm.tiktok.com/abc")]), "The site behind that short link did not answer."),
+            (slash("share", [("link", POST), ("note", std.text.repeat("å", 2_000))]), "That is too long for one Discord message."),
+        ] {
+            let (text, is_quiet) = said(body)
+            assert text.starts_with(wanted)
+            assert is_quiet
+        }
+        assert !said(slash("share", [("link", POST), ("note", std.text.repeat("å", 1_900))])).1
+    }
+}
+
+test "languages are found by their English name, their own name or their code" {
+    provide { Desk.With(Case {}), Fakes } {
+        assert suggested("ITA") == ["it Italian · Italiano"]
+        assert suggested("deut") == ["de German · Deutsch"]
+        assert suggested("sv") == ["sv Swedish · Svenska"]
+        assert suggested("english") == ["en English"]
+        let all = suggested("", "sv-SE")
+        assert all.len() == 25
+        assert all[0] == "sv Swedish · Svenska"
+        assert suggested("klingon").is_empty()
+        for line in (provide { std.sys.SystemFs } { std.sys.Fs.read_text("assets/languages.txt")? }).lines() {
+            assert suggested(words.cut(line, " ").0).len() >= 1
+        }
+    }
+}
+
+test "a visitor to /discord can add the bot, and nobody can send it commands without a signature" {
+    provide { Desk.With(Case {}), Fakes } {
+        let found = visit("click", "/discord")
+        assert found.status == 307
+        assert (found.header("Location") ?? "").starts_with("https://discord.com/oauth2/authorize?client_id=")
+        assert visit("curl", "/discord", .Some("{\"type\":1}")).status == 405
+    }
+}
