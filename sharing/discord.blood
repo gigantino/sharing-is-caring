@@ -77,16 +77,18 @@ priv fn is_web(link: str) -> bool { link.starts_with("https://") || link.starts_
 
 priv fn code(typed: str) -> str {
     let name = typed.trim().lower()
-    for (code, english) in ENGLISH { if english.lower() == name { return "$code" } }
+    for (code, english) in ENGLISH { if english.lower() == name || native(code).lower() == name { return "$code" } }
     name
 }
+
+priv fn native(code: str) -> str { (links.Language.parse(code) ?? return "").name }
 
 priv fn suggested(typed: str, own: str) -> Answer {
     let start = typed.trim().lower()
     let choices: Vec<str> = []
     for is_own in [true, false] {
         for (code, english) in ENGLISH {
-            let native = (links.Language.parse(code) ?? continue).name
+            let native = native(code)
             let fits = code == start || english.lower().starts_with(start) || native.lower().starts_with(start)
             if !fits || (code == own) != is_own || choices.len() == MOST_SUGGESTED { continue }
             let choice = json.Object.new()

@@ -10,7 +10,7 @@ For a shorter link, paste the original URL into the [link builder](https://shari
 
 ## Make a link in Discord
 
-[Add the bot](https://sharing.sh/discord) to your account or your server. `/share` posts a short link, `/short` shows it only to you, and **Fix links** under **Apps** on a message posts short versions of its links.
+[Add the bot](https://sharing.sh/discord) to your account or your server. `/share` posts a short link, `/short` shows it only to you, and **Fix links** under **Apps** on a message posts short versions of up to five of its links.
 
 ## Make a short link with the API
 

@@ -37,7 +37,7 @@ The Worker answers Discord’s commands at `/discord` and refuses requests that 
 
 1. Create an app in the [Discord Developer Portal](https://discord.com/developers/applications).
 2. Put its public key in [wrangler.toml](../wrangler.toml), its ID in `INSTALL` in [discord.blood](../sharing/discord.blood) and your address in [discord.sh](../scripts/discord.sh). Deploy.
-3. Register the [commands](../scripts/discord.json) with the app’s bot token. Repeat this only when the commands change.
+3. Connect the app and register the [commands](../scripts/discord.json) with its bot token. Repeat this only when the commands change.
 
 ```sh
 DISCORD_TOKEN=... scripts/discord.sh

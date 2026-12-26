@@ -60,8 +60,9 @@ test('every request says that it accepts any type', async t => {
 test('only Discord can send commands', async t => {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519')
   const value = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('hex')
+  const env = { DISCORD_PUBLIC_KEY: { type: 'text', value } }
   const { read, calls } = await site(t, {
-    env: { DISCORD_PUBLIC_KEY: { type: 'text', value } },
+    env,
     web: () => new Response(null, { status: 301, headers: { Location: 'https://www.tiktok.com/@a/video/6718335390845095173' } })
   })
   const body = link => JSON.stringify({ type: 2, data: { name: 'share', options: [{ type: 3, name: 'link', value: link }, { type: 3, name: 'note', value: 'Tänk 🩸' }] } })
@@ -77,6 +78,8 @@ test('only Discord can send commands', async t => {
   for (const headers of [{}, { ...good, 'X-Signature-Timestamp': '2' }, { ...good, 'X-Signature-Ed25519': 'zz' }, signed(post + ' ')]) {
     assert.equal((await send(post, headers)).status, 401)
   }
+  const full = await site(t, { env, patch: { 'sandbox.js': source => source.replace('isFull = () =>', 'isFull = () => true ||') } })
+  assert.equal((await full.read('/discord', good, { method: 'POST', body: post })).status, 503)
 })
 
 test('a stalled page ends at its time limit', async t => {

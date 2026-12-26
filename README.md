@@ -54,9 +54,9 @@ With this shortcut, `?s=19` is still visible in your message. The preview and re
 
 - `/share` posts a short link with its preview, with a note above it if you like.
 - `/short` gives you the short link without posting it.
-- **Fix links** posts short versions of the links in someone’s message. Right-click the message, or hold it on a phone, and choose **Apps**.
+- **Fix links** posts short versions of up to five links in someone’s message. Right-click the message, or hold it on a phone, and choose **Apps**.
 
-`/share` and `/short` can translate the preview. The bot only sees what you type into a command and the message you pick.
+`/share` and `/short` can translate the preview. The bot can’t read your chats. Discord sends it what you type into a command or the message you pick, along with details such as who asked and your language.
 
 ## How it works
 

@@ -23,6 +23,7 @@ priv fn said(body: str) -> (str, bool) needs { Stage } {
     let answer = interact(body)
     let found = std.json.Cursor.new(answer)
     assert json.count(found, ["type"]) == .Some(4)
+    assert json.at(found, ["data", "allowed_mentions", "parse"]).is_some()
     assert json.items(found, ["data", "allowed_mentions", "parse"], 1).is_empty()
     (json.text(found, ["data", "content"]) ?? "", json.count(found, ["data", "flags"]) == .Some(64))
 }
@@ -48,7 +49,7 @@ test "a link is posted for everyone or shown to you alone" {
         let share = slash("share", [("link", "$POST?s=19"), ("note", "look @everyone"), ("translate", "it")])
         assert said(share) == ("look @everyone\nhttps://sharing.sh/it/x/jack/20", false)
         assert said(slash("short", [("link", " x.com/jack/status/20 ")])) == ("```\nhttps://sharing.sh/x/jack/20\n```", true)
-        for language in ["sv", "Swedish", " swedish "] {
+        for language in ["sv", "Swedish", " swedish ", "Svenska"] {
             assert said(slash("share", [("link", POST), ("translate", language.clone())])).0 == "https://sharing.sh/sv/x/jack/20"
         }
         assert said(slash("share", [("link", POST), ("translate", "Swedish, es")])).0 == "https://sharing.sh/sv,es/x/jack/20"

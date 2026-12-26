@@ -54,7 +54,8 @@ export default {
       const input = visit.join('\n')
       if (request.method === 'POST' && pathname === '/discord') {
         const isSigned = await isFromDiscord(request, visit.at(-1), env).catch(() => false)
-        return isSigned ? await run('edge_command', open(input, job)) : new Response('Bad signature.', { status: 401 })
+        if (!isSigned) return new Response('Bad signature.', { status: 401 })
+        return isFull() ? unavailable() : await run('edge_command', open(input, job))
       }
       const link = () => open(input, job).call('edge_fallback')
       const sandbox = open(input, job)
