@@ -1,133 +1,119 @@
 namespace cards
 
-priv const TEXT_WIDTH: f64 = 900.0
-priv const OWNER: u64 = 176
-priv const FACE: u64 = 84
-priv const FACES: u64 = 3
-priv const FACE_STEP: f64 = 58.0
-priv const SMALL_FACE: u64 = 66
-priv const SMALL_STEP: f64 = 46.0
-priv const GRAPH: f64 = 268.0
-priv const BARS: f64 = 164.0
-priv const BAR_GAP: f64 = 6.0
-priv const SHARES: f64 = 20.0
-priv const NO_BARS: [u8; 52] = [0; 52]
+priv const SHEET: u32 = 0xffffff
+priv const INK: u32 = 0x24292f
+priv const SOFT: u32 = 0x59636e
+priv const LOGO: u32 = 0x8b9ab3
+priv const HEIGHT: f64 = 640.0
+priv const MARGIN: f64 = 84.0
+priv const TEXT_WIDTH: f64 = 868.0
+priv const FACE: u64 = 200
+priv const NAME: f64 = 112.0
+priv const FACTS: f64 = 440.0
+priv const STRIP: f64 = 24.0
 
-pub struct Cover {
-    priv owner: str
-    priv name: Block
-    priv text: Block
-}
+priv struct Fact { icon: Icon = .Star, language: Option<content.Language> = .None, value: str, label: str }
 
-pub fn cover(layout: Layout, story: content.Story, details: content.GitHub) -> Option<Cover> {
-    let path = story.title.split_once("/") ?? return .None
-    let name = fitted(path.after, WHITE, TEXT_WIDTH, [(84.0, 1), (72.0, 1), (60.0, 1), (50.0, 1)])
-    let text = fitted(story.text, LIGHT, TEXT_WIDTH, [(40.0, 4), (36.0, 5)])
-    let shown = Face.Sans.supports(story.title) && Face.Sans.supports(story.text) && !words.has_link(story.text)
-    if layout != .Full || details.context != "" || !shown || !name.whole || !text.whole { return .None }
-    .Some(Cover { owner: path.before.clone(), name, text })
-}
+priv struct Title { px: f64, head: str, tail: str = "", below: Option<Block> = .None }
 
-priv fn bright(color: u32) -> u32 {
-    let luminance = ((color >> 16 & 255) * 3 + (color >> 8 & 255) * 6 + (color & 255)) / 10
-    mix(color, 0xffffff, 155u32.saturating_sub(luminance).to_f64() / (256 - luminance).to_f64())
-}
-
-priv fn stat(metric: content.Metric, n: u64) -> Stat {
-    let icon: Icon = match metric {
-        .Stars => .Star,
-        .Forks => .Fork,
-        .Commits => .Commit,
-        _ => .People,
+priv fn caption(text: str) -> Option<str> {
+    let shown = ""
+    for ch in text.chars() {
+        if Face.Light.glyph(ch).is_some() || std.text.is_whitespace(ch) {
+            shown.push_scalar(ch)
+        } else if std.text.is_alphanumeric(ch) {
+            return .None
+        }
     }
-    let value = if n < 10_000 { words.exact(n) } else { words.compact(n) }
-    Stat { icon: .Some(icon), value, label: metric.label(n) }
+    .Some(words.on_one_line(shown))
 }
 
-priv fn Canvas.covered(mut c: Canvas, cover: Cover, repo: content.Repository, photo: [u8]) {
-    c.glow(1080.0, 420.0)
-    let facts: Vec<Item> = []
-    if repo.branch is .Some(name) { facts.push(Item { icon: .Some(.Branch), text: name.clone(), ink: c.accent }) }
-    if repo.license is .Some(name) { facts.push(Item { text: name.clone() }) }
-    let _ = c.header(c.opened(TOP), TOP, cover.owner, facts, TEXT_WIDTH)
-    c.portrait(c.right - OWNER.to_f64(), 48.0, photo, OWNER, 36.0, RULE)
-    c.block(PAD - 2.0, 188.0, cover.name)
-    c.block(PAD, 280.0, cover.text)
+priv fn facts(repo: content.Repository) -> Vec<Fact> {
+    let shown: Vec<Fact> = []
+    for (metric, n) in repo.highlights() {
+        let icon: Icon = match metric {
+            .Stars => .Star,
+            .Forks => .Fork,
+            .Commits => .Commit,
+            .Contributors => .People,
+        }
+        shown.push(Fact { icon, value: if n < 10_000 { words.exact(n) } else { words.compact(n) }, label: metric.label(n) })
+    }
+    if repo.languages.get_cloned(0) is .Some(most) {
+        shown.push(Fact { value: most.percentage(), label: most.name.clone(), language: .Some(most) })
+    }
+    shown
 }
 
-priv fn period(activity: content.Activity) -> str {
-    if activity.bars.is_empty() { return "No commit graph from GitHub" }
-    let .Some(days) = activity.span else { return "Commits over the past year" }
-    let (first, last) = (words.date(days.first), words.date(days.last))
-    let year = " ${words.after_last(last, " ")}"
-    if first == last { "Commits on $last" } else { "Commits from ${first.strip_suffix(year) ?? first} to $last" }
-}
-
-priv fn Canvas.graph(mut c: Canvas, top: f64, repo: content.Repository) {
-    let _ = c.text(PAD, top + 24.0, sans(36.0, LIGHT), period(repo.activity))
-    let bars: [u8] = if repo.activity.bars.is_empty() { NO_BARS } else { repo.activity.bars }
-    let step = (c.right - PAD + BAR_GAP) / bars.len().to_f64()
-    let floor = top + GRAPH - 36.0
-    for i in 0..bars.len() {
-        let share = bars[i].to_f64() / 100.0
-        let height = (share * BARS).max(8.0)
-        let ink = if share > 0.0 { c.accent } else { RULE }
-        c.round(PAD + i.to_f64() * step, floor - height, step - BAR_GAP, height, 4.0, ink)
+priv fn Canvas.facts(mut c: Canvas, facts: Vec<Fact>, end: f64) {
+    let (value, label) = (light(35.0, INK), light(28.0, SOFT))
+    let x = MARGIN
+    for fact in facts {
+        let width = 50.0 + value.width(fact.value).max(label.width(fact.label))
+        if x + width > end || !Face.Light.supports(fact.label) { continue }
+        if fact.language is .Some(language) {
+            if language.name != "Blood" || !c.mark(x - 2.0, FACTS, 38.0, "Blood") { c.dot(x + 17.0, FACTS, 13.0, language.color) }
+        } else {
+            c.icon(x, FACTS, 34.0, SOFT, fact.icon)
+        }
+        let _ = c.text(x + 50.0, FACTS, value, fact.value)
+        let _ = c.text(x + 50.0, FACTS + 43.0, label, fact.label)
+        x += width + 42.0
     }
 }
 
-priv fn Canvas.shares(mut c: Canvas, languages: Vec<content.Language>, top: f64) {
+priv fn Title.of(title: str) -> Title {
+    let (owner, name) = words.cut(title, "/")
+    let head = "$owner/"
+    for px in [78.0f64, 70.0, 62.0] {
+        if light(px, INK).width(head) + sans(px, INK).width(name) <= TEXT_WIDTH { return Title { px, head, tail: name } }
+    }
+    let px = for px in [62.0f64, 54.0, 46.0, 38.0] { if light(px, INK).width(head) <= TEXT_WIDTH { break px } } else { 26.0 }
+    let below = fitted(name, INK, TEXT_WIDTH, [(62.0, 1), (54.0, 1), (46.0, 2)])
+    Title { px, head: light(px, INK).fit(head, TEXT_WIDTH, false), below: .Some(below) }
+}
+
+priv fn Title.end(title: Title) -> f64 {
+    if title.below is .Some(name) { NAME + 72.0 + name.height() - name.step() } else { NAME }
+}
+
+priv fn Canvas.title(mut c: Canvas, title: Title) {
+    let x = c.text(MARGIN, NAME, light(title.px, INK), title.head)
+    let _ = c.text(x, NAME, sans(title.px, INK), title.tail)
+    if title.below is .Some(name) { c.block(MARGIN, NAME + 72.0, name) }
+}
+
+priv fn description(title: Title, text: str) -> Block {
+    let style = light(36.0, SOFT)
+    let shown = caption(text) ?? return Block { style, lines: [], whole: false }
+    wrap(pieces(shown, style, TEXT_WIDTH), style, TEXT_WIDTH, if title.end() > 212.0 { 1 } else { 3 })
+}
+
+pub fn tells_all(story: content.Story) -> bool {
+    !words.has_link(story.text) && description(Title.of(story.title), story.text).whole
+}
+
+priv fn Canvas.strip(mut c: Canvas, languages: Vec<content.Language>) {
     let total: u64 = 0
     for language in languages { total += language.tenths.to_u64() }
-    let scale = (c.right - PAD) / std.num.max(total, 1).to_f64()
-    let x = PAD
-    if languages.is_empty() { c.rect(PAD, top, c.right - PAD, SHARES, RULE) }
+    let x: f64 = 0.0
+    if total == 0 { c.rect(0.0, HEIGHT - STRIP, WIDTH, STRIP, LOGO) }
     for language in languages {
-        let end = x + language.tenths.to_f64() * scale
-        let gap = if end < c.right { ((end - x) / 5.0).min(4.0) } else { 0.0 }
-        c.rect(x, top, end - x - gap, SHARES, language.color)
-        x = end
-    }
-    c.path("M0 0H10A10 10 0 0 0 10 20H0Z", PAD, top, 1.0, PAPER)
-    c.path("M20 0H10A10 10 0 0 1 10 20H20Z", c.right - 20.0, top, 1.0, PAPER)
-}
-
-priv fn Canvas.languages(mut c: Canvas, left: f64, y: f64, languages: Vec<content.Language>) {
-    let name = sans(37.0, LIGHT)
-    let number = sans(36.0, GREY)
-    let x = left
-    for i in 0..languages.len() {
-        let language = languages[i]
-        let percent = language.percentage()
-        let more = languages.len() - i
-        let room = c.right - x - 50.0 - number.width(percent) - (if more > 1 { 100.0 } else { 0.0 })
-        if i > 0 && room < name.width(language.name) {
-            let _ = c.text(x, y, number, "+$more")
-            break
-        }
-        if language.name != "Blood" || !c.mark(x - 3.0, y, 32.0, "Blood") { c.dot(x + 12.0, y, 11.0, language.color) }
-        let end = c.text(x + 38.0, y, name, name.fit(language.name, room, false))
-        x = c.text(end + 12.0, y, number, percent) + 44.0
+        let width = language.tenths.to_f64() * WIDTH / std.num.max(total, 1).to_f64()
+        c.rect(x, HEIGHT - STRIP, width, STRIP, language.color)
+        x += width
     }
 }
 
-priv fn draw_repository(layout: Layout, cover: Option<Cover>, repo: content.Repository, avatars: Avatars) -> Canvas {
-    let top = if cover is .Some(h) { if h.text.lines.is_empty() { 262.0 } else { 278.0 + h.text.height() } } else { 0.0 }
-    let has_graph = cover.is_none()
-    let below = top + STATS + (if has_graph { GRAPH } else { 0.0 })
-    let c = Canvas.new(layout, below + SHARES + layout.footer(), bright(repo.color() ?? MINT))
-    if cover is .Some(h) { c.covered(h, repo, avatars.owner) }
-    let people = std.num.min(avatars.contributors.len(), FACES)
-    let is_beside = people > 0 && !has_graph
-    c.spread(top, c.right - PAD - (if is_beside { 224.0 } else { 0.0 }), [stat(m.0, m.1) for m in repo.highlights()])
-    if has_graph { c.graph(top + STATS, repo) }
-    let (side, step, y) = if is_beside { (FACE, FACE_STEP, top + 58.0) } else { (SMALL_FACE, SMALL_STEP, top + STATS - 9.0) }
-    for i in 0..people {
-        let x = c.right - side.to_f64() - i.to_f64() * step
-        c.portrait(x, y, avatars.contributors[people - 1 - i], side, side.to_f64() / 2.0, PAPER)
-    }
-    let left = c.signed()
-    c.shares(repo.languages, below)
-    c.languages(left, c.base(), repo.languages)
+priv fn draw_repository(story: content.Story, repo: content.Repository, owner: [u8]) -> Canvas {
+    let c = Canvas.new(.Full, HEIGHT, INK)
+    c.rect(0.0, 0.0, WIDTH, HEIGHT, SHEET)
+    c.portrait(WIDTH - MARGIN - FACE.to_f64(), 72.0, owner, FACE, 28.0, SHEET)
+    let title = Title.of(story.title)
+    c.title(title)
+    c.block(MARGIN, title.end() + 88.0, description(title, story.text))
+    c.facts(facts(repo), WIDTH - MARGIN - 76.0)
+    c.icon(WIDTH - MARGIN - 52.0, FACTS + 20.0, 52.0, LOGO, .Github)
+    c.strip(repo.languages)
     c
 }

@@ -2,11 +2,6 @@ namespace cards
 
 priv const MOST_PIXELS: u64 = 460 * 460
 
-pub struct Avatars {
-    pub owner: Vec<u8> = []
-    pub contributors: Vec<Vec<u8>> = []
-}
-
 pub fn Canvas.portrait(mut c: Canvas, x: f64, y: f64, photo: [u8], side: u64, radius: f64, rim: u32) {
     let caps = image.Caps { max_pixels: MOST_PIXELS }
     let drawn = (try {

@@ -43,7 +43,6 @@ pub struct Repository {
     pub stars: Option<u64> = .None
     pub forks: Option<u64> = .None
     pub contributors: Option<u64> = .None
-    pub avatar_ids: Vec<u64> = []
     pub commits: Option<u64> = .None
     pub issues: Option<u64> = .None
     pub pulls: Option<u64> = .None
@@ -54,14 +53,7 @@ pub struct Repository {
     pub license: Option<str> = .None
     pub readme_sections: Vec<Stat> = []
     pub languages: Vec<Language> = []
-    pub activity: Activity = Activity {}
 }
-
-@derive(bind.Pack, std.Json, Eq, Show)
-pub struct Activity { pub bars: Vec<u8> = [], pub span: Option<Span> = .None }
-
-@derive(bind.Pack, std.Json, Copy, Eq, Show)
-pub struct Span { pub first: i64, pub last: i64 }
 
 @derive(bind.Pack, std.Json, Eq, Show)
 pub struct Language {

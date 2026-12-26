@@ -72,55 +72,46 @@ priv fn pixel(c: Canvas, x: u64, y: u64) -> u32 {
     std.bytes.load_u32_le(c.paper.pixels, (y * c.paper.width + x) * 4)
 }
 
-test "only the logo sits below the alt badge" {
-    for share in [0u16, 1000] {
-        let c = draw_repository(.Gallery, .None, repository(if share > 0 { [("Rust", share)] } else { [] }), Avatars {})
-        for y in c.paper.height - 124..c.paper.height {
-            for x in 0..168u64 {
-                let is_covered = x >= 32 && x < 156 && y < c.paper.height - 34
-                assert is_covered || pixel(c, x, y) == packed(PAPER)
-            }
+priv fn card(repo: content.Repository, title: str = "o/r", text: str = "") -> Canvas {
+    draw_repository(content.Story { title: "$title", text: "$text" }, repo, [])
+}
+
+test "nothing but the language strip sits below the alt badge" {
+    let long = "Short links and rich chat previews for every place where people talk. ".repeat(5)
+    for title in ["o/r", "a-long-organisation-name/a-repository-with-a-very-long-name-that-goes-on-and-on"] {
+        let c = card(repository([("Rust", 1000)]), title, long)
+        for y in c.paper.height - 124..c.paper.height - STRIP.to_u64() {
+            for x in 0..168u64 { assert pixel(c, x, y) == packed(SHEET) }
         }
     }
 }
 
-test "a young repository gets a card as large as an old one" {
-    let old = repository([("Rust", 1000)])
-    old.activity.bars = Vec.filled(52, 50)
-    let young = content.Repository { commits: .Some(1) }
-    young.activity = content.Activity { bars: Vec.filled(52, 0), span: .Some(content.Span { first: 0, last: 0 }) }
-    let unknown = repository([("Rust", 1000)])
-    for repo in [old, young, unknown] { assert draw_repository(.Gallery, .None, repo, Avatars {}).height == 612.0 }
-}
-
-test "a graph names the days it shows" {
-    let day: i64 = 86_400
-    let bars: Vec<u8> = [1]
-    assert period(content.Activity {}) == "No commit graph from GitHub"
-    assert period(content.Activity { bars: bars.clone() }) == "Commits over the past year"
-    for (last, shown) in [
-        (day - 1, "Commits on 1 Jan 1970"),
-        (40 * day, "Commits from 1 Jan to 10 Feb 1970"),
-        (366 * day, "Commits from 1 Jan 1970 to 2 Jan 1971"),
-    ] {
-        assert period(content.Activity { bars: bars.clone(), span: .Some(content.Span { first: 0, last }) }) == shown
+test "a long name never runs into the picture of its owner" {
+    for title in ["the-very-long-organization-name-here/r", "${"w".repeat(39)}/${"m".repeat(100)}", "${"W".repeat(39)}/r", "a/${"long-".repeat(20)}"] {
+        let c = card(repository([]), title)
+        for y in 0..272u64 {
+            for x in (MARGIN + TEXT_WIDTH).to_u64() + 4..c.paper.width { assert pixel(c, x, y) == packed(SHEET) }
+        }
     }
 }
 
 test "the strip keeps every language share" {
     let shares: [i64; 5] = [500, 250, 100, 90, 60]
     let languages: Vec<(str, u16)> = [("Rust", 500), ("C", 250), ("Go", 100), ("R", 90), ("D", 60)]
-    let c = draw_repository(.Full, .None, repository(languages), Avatars {})
+    let c = card(repository(languages))
     let widths: [i64; 5] = [0; 5]
-    let total: i64 = 0
     for x in 0..c.paper.width {
-        for i in 0..5u64 {
-            if pixel(c, x, (STATS + GRAPH).to_u64() + 10) != packed(0xdea584 + i.to_u32()) { continue }
-            widths[i] += 1
-            total += 1
-        }
+        for i in 0..5u64 { if pixel(c, x, c.paper.height - 10) == packed(0xdea584 + i.to_u32()) { widths[i] += 1 } }
     }
-    for i in 0..5u64 { assert (1000 * widths[i] - shares[i] * total).abs() < 10 * total }
+    for i in 0..5u64 { assert (1000 * widths[i] - shares[i] * WIDTH.to_i64()).abs() < 1000 }
+}
+
+test "a card says what its letters can say" {
+    assert caption("🩸 Short links ✨ for chats ❤️") == .Some("Short links for chats")
+    assert caption("Привет, café") == .Some("Привет, café")
+    for text in ["新聞 reader", "𠀀 reader", "𠁁𠁂𠁃", "𝐀𝐁𝐂 library"] { assert caption(text) is .None }
+    for face in [Face.Sans, Face.Mono, Face.Light] { assert !face.supports("𐁁") && !face.supports("𠁁") }
+    assert caption("") == .Some("")
 }
 
 priv fn text_of(cells: Vec<Cell>) -> str {

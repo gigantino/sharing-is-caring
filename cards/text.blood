@@ -3,7 +3,7 @@ namespace cards
 pub const CELL: f64 = 0.6
 
 @derive(Copy, Eq, std.EnumTag)
-pub enum Face { Sans, Mono }
+pub enum Face { Sans, Mono, Light }
 
 @derive(Copy)
 pub struct Style { pub face: Face, pub px: f64, pub ink: u32 }
@@ -14,9 +14,11 @@ pub fn Block.step(block: Block) -> f64 { block.style.px + 12.0 }
 pub fn Block.height(block: Block) -> f64 { block.step() * block.lines.len().to_f64() }
 
 pub fn sans(px: f64, ink: u32) -> Style { Style { face: .Sans, px, ink } }
+pub fn light(px: f64, ink: u32) -> Style { Style { face: .Light, px, ink } }
 pub fn mono(px: f64, ink: u32) -> Style { Style { face: .Mono, px, ink } }
 
 pub fn Face.glyph(face: Face, ch: u32) -> Option<u64> {
+    if ch > 0xffff { return .None }
     let key = face.tag().to_u32() << 16 | ch
     (try GLYPHS[..].binary_search_by { glyph => glyph.0.cmp(key) }).ok()
 }

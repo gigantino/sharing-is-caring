@@ -110,8 +110,8 @@ priv fn card(v: Visit, mut stale: Option<links.Post>) -> Answer needs { Outside 
     let key = card_link.key(request.layout, v.origin, request.link)
     let saved = web.Cache.get("cards", key) ?? {
         let .Some(preview) = lookup(request.link.post, mut stale) else { return plain(404, "Post unavailable.") }
-        let avatars = provide { web.Upstream.Within(4_000) } { github.repository.avatars(request.layout, preview) }
-        let drawn = cards.draw(request.layout, request.link, preview, avatars)
+        let owner = provide { web.Upstream.Within(4_000) } { github.repository.owner_photo(preview) }
+        let drawn = cards.draw(request.layout, request.link, preview, owner)
         let .Some(body) = drawn else { return plain(404, "Image unavailable.") }
         let ttl_s = std.num.max(preview.keep_s, CARD_S)
         web.Cache.put("cards", key, body, ttl_s)

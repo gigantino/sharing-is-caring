@@ -49,14 +49,15 @@ preview https://gist.github.com/karpathy/a4166c7fe253700972fcbc77e4ea32c5
     karpathy · Gist · pg-pong.py · Lines 1–12 of 20 · 30 May 2016\nTraining a Neural Network
     import numpy as np
 
-# a repository says what it is and links its tabs and first chapter
+# a repository says what it is and links its tabs
 saved github.json
 preview https://github.com/rust-lang/rust
-    ## [rust](https://github.com/rust-lang/rust)\n-# rust-lang · GitHub · Apache-2.0 · MIT\nEmpowering everyone to build reliable and efficient software.\n
+    -# GitHub · Apache-2.0 · MIT\n**[rust-lang/rust](https://github.com/rust-lang/rust)**\n[https://sharing.sh/card/v6/gh/rust-lang/rust.png
     rust-lang/rust\nEmpowering everyone
     122K stars · 16.2K forks · 7.2K contributors · 1.6K watchers · Apache-2.0 · MIT · Rust 90.8% · HTML 6.2%
     160 releases · 352.9K commits · 5K+ open issues · 1.6K open PRs
-    \n[160 releases](https://github.com/rust-lang/rust/releases) · [5K+ issues](https://github.com/rust-lang/rust/issues) · [1.6K PRs](https://github.com/rust-lang/rust/pulls) · [Quick Start](https://github.com/rust-lang/rust#quick-start)
+    \n[160 releases](https://github.com/rust-lang/rust/releases) · [5K+ issues](https://github.com/rust-lang/rust/issues) · [1.6K PRs](https://github.com/rust-lang/rust/pulls)
+    !#quick-start
 
 # a pull request asks four small fragments and links its parts
 saved github.json
