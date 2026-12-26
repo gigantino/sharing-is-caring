@@ -1,0 +1,57 @@
+namespace discord
+
+priv const MOST_LINKS: u64 = 5
+priv const NO_LINK: str = "There is no link in that message."
+
+@export("question")
+pub fn on_question(interaction: [u8], mut out: [u8]) -> u32 {
+    write((try { question(Command.read(interaction)?) }).ok() ?? "", mut out)
+}
+
+@export("answer")
+pub fn on_answer(interaction: [u8], told: [u8], mut out: [u8]) -> u32 {
+    write((try { answer(Command.read(interaction)?, told) }).ok() ?? "", mut out)
+}
+
+priv fn write(text: str, mut out: [u8]) -> u32 {
+    assert text.len() <= out.len()
+    out.copy_from(text).to_u32()
+}
+
+pub fn question(command: Command) -> str {
+    match command {
+        .Share { links, language, .. } | .Short { links, language } => ask(links, language),
+        .Fix { links } => ask(links, ""),
+        .Ping | .Suggest { .. } => "",
+    }
+}
+
+pub fn answer(command: Command, told: [u8]) -> str {
+    match command {
+        .Ping => PONG,
+        .Suggest { typed } => suggestions(typed),
+        .Share { links, language, note } => {
+            let short = shorten(links, language, told) catch { why => return whisper(why.message) }
+            post(words.joined([note.clone(), short], "\n"))
+        }
+        .Short { links, language } => {
+            let short = shorten(links, language, told) catch { why => return whisper(why.message) }
+            whisper("```\n$short\n```")
+        }
+        .Fix { links } => {
+            if links.is_empty() { return whisper(NO_LINK) }
+            post(shorten(links, "", told) catch { why => return whisper(why.message) })
+        }
+    }
+}
+
+pub fn find_links(text: str) -> Vec<str> {
+    let found: Vec<str> = []
+    for span in words.links(text) {
+        let link = text[span.from..span.to]
+        let is_web = link.starts_with("https://") || link.starts_with("http://")
+        if is_web && !found.any({ known => known == link }) { found.push("$link") }
+        if found.len() == MOST_LINKS { break }
+    }
+    found
+}

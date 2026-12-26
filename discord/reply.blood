@@ -1,0 +1,35 @@
+namespace discord
+
+priv const PONG: str = "{\"type\":1}"
+priv const ONLY_FOR_THEM: u64 = 64
+
+@derive(std.Json)
+priv struct Message { type: u64 = 4, data: Words }
+
+@derive(std.Json)
+priv struct Completion { type: u64 = 8, data: Suggestions }
+
+@derive(std.Json)
+priv struct Words { content: str, flags: u64, allowed_mentions: Mentions = Mentions {} }
+
+@derive(std.Json)
+priv struct Mentions { parse: Vec<str> = [] }
+
+@derive(std.Json)
+priv struct Suggestions { choices: Vec<Suggestion> }
+
+@derive(std.Json)
+priv struct Suggestion { name: str, value: str }
+
+priv fn post(content: str) -> str { message(content, 0) }
+
+priv fn whisper(content: str) -> str { message(content, ONLY_FOR_THEM) }
+
+priv fn message(content: str, flags: u64) -> str {
+    std.json.encode(Message { data: Words { content: content.clone(), flags } })
+}
+
+priv fn suggestions(typed: str) -> str {
+    let choices = [Suggestion { name: "$name", value: "$code" } for (code, name) in languages(typed)]
+    std.json.encode(Completion { data: Suggestions { choices } })
+}

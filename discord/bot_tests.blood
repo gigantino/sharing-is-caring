@@ -1,0 +1,61 @@
+namespace discord
+
+priv const POST: str = "https://x.com/jack/status/20"
+
+priv fn slash(name: str, options: [(str, str)]) -> str {
+    let choices = [Choice { name: pair.0.clone(), value: pair.1.clone() } for pair in options]
+    std.json.encode(Interaction { type: 2, data: Data { name: "$name", options: choices } })
+}
+
+priv fn fix(content: str) -> str {
+    let messages: Map<str, Posted> = Map.new()
+    messages.insert("9", Posted { content: "$content" })
+    std.json.encode(Interaction { type: 2, data: Data { name: "Fix links", target_id: "9", resolved: Resolved { messages } } })
+}
+
+priv fn said(interaction: str, told: str = "") -> (str, bool) fails { std.json.Bad, NotFound } {
+    let reply = std.json.decode<Message>(answer(Command.read(interaction)?, told))?
+    assert reply.data.allowed_mentions.parse.is_empty()
+    (reply.data.content, reply.data.flags == ONLY_FOR_THEM)
+}
+
+priv fn asked(interaction: str) -> str fails { std.json.Bad, NotFound } { question(Command.read(interaction)?) }
+
+test "Discord's check is answered" {
+    assert answer(Command.read(r#"{"type":1}"#)?, "") == r#"{"type":1}"#
+}
+
+test "a known link is shortened without asking sharing.sh" {
+    let share = slash("share", [("link", "$POST?s=19"), ("note", "look"), ("translate", "it")])
+    assert asked(share)? == ""
+    assert said(share)? == ("look\nhttps://sharing.sh/it/x/jack/20", false)
+    assert said(slash("short", [("link", " x.com/jack/status/20 ")]))? == ("```\nhttps://sharing.sh/x/jack/20\n```", true)
+}
+
+test "sharing.sh is asked about the links that only it can read" {
+    let mixed = slash("share", [("link", "https://vm.tiktok.com/a $POST https://example.com")])
+    assert asked(mixed)? == r#"{"urls":["https://vm.tiktok.com/a","https://example.com"],"languages":[]}"#
+    let told = r#"{"links":[{"url":"https://sharing.sh/tt/1","site":"TikTok"},{"error":{"code":"x","message":"No."}}]}"#
+    assert said(mixed, told)? == ("https://sharing.sh/tt/1\nhttps://sharing.sh/x/jack/20", false)
+}
+
+test "trouble is only shown to the person who asked" {
+    let share = slash("share", [("link", "https://example.com")])
+    assert said(share, r#"{"links":[{"error":{"message":"No.","hint":"Try X."}}]}"#)? == ("No. Try X.", true)
+    assert said(share, r#"{"error":{"message":"Too many.","hint":"For programs."}}"#)? == ("Too many.", true)
+    for silence in ["", "<html>", "{}"] { assert said(share, silence)? == (SILENCE, true) }
+    assert said(fix("hello"))? == (NO_LINK, true)
+}
+
+test "Fix links reads each web link in a message once" {
+    let found = find_links("see ($POST), <https://a.test/b> **https://a.test/c** ||$POST|| me@a.test a.test/d")
+    assert found == ["$POST", "https://a.test/b", "https://a.test/c"]
+    assert said(fix("look: $POST"))? == ("https://sharing.sh/x/jack/20", false)
+}
+
+test "languages are suggested by name or code" {
+    assert languages("ITA") == [("it", "Italian")]
+    assert languages("sv") == [("sv", "Swedish")]
+    assert languages("").len() == MOST_SUGGESTIONS
+    for (code, _) in LANGUAGES { assert links.Language.parse(code)?.code == code }
+}

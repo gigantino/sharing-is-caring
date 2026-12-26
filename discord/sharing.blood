@@ -1,0 +1,47 @@
+namespace discord
+
+priv const SITE: str = "https://sharing.sh"
+priv const SILENCE: str = "sharing.sh did not answer. Try again."
+
+@derive(std.Json)
+priv struct Question { urls: Vec<str>, languages: Vec<str> }
+
+@derive(std.Json)
+priv struct Told { links: Vec<Found> = [], error: Option<Trouble> = .None }
+
+@derive(std.Json)
+priv struct Found { url: str = "", error: Option<Trouble> = .None }
+
+@derive(std.Json)
+priv struct Trouble { message: str, hint: str = "" }
+
+priv fn ask(raw: [str], language: str) -> str {
+    let urls = [link.clone() for link in raw if parsed(link, language).is_none()]
+    if urls.is_empty() { return "" }
+    std.json.encode(Question { urls, languages: if language == "" { [] } else { [language.clone()] } })
+}
+
+priv fn shorten(raw: [str], language: str, answer: [u8]) -> str fails { Trouble } {
+    let told = std.json.decode_bytes<Told>(answer) ?? Told {}
+    let short: Vec<str> = []
+    let asked: u64 = 0
+    for link in raw {
+        if parsed(link, language) is .Some(url) {
+            short.push(url.clone())
+            continue
+        }
+        if asked < told.links.len() && told.links[asked].url != "" { short.push(told.links[asked].url.clone()) }
+        asked += 1
+    }
+    if !short.is_empty() { return std.text.join(short, "\n") }
+    if told.error is .Some(why) { fail Trouble { message: why.message.clone() } }
+    if told.links.is_empty() { fail Trouble { message: SILENCE } }
+    let .Some(why) = told.links[0].error else { fail Trouble { message: SILENCE } }
+    fail Trouble { message: words.joined([why.message.clone(), why.hint.clone()], " ") }
+}
+
+priv fn parsed(raw: str, language: str) -> Option<str> {
+    let input = if language == "" { raw.clone() } else { "/$language/${raw.strip_prefix("/") ?? raw}" }
+    let link = links.Link.parse(input) ?? return .None
+    .Some("$SITE${link.share_path}")
+}

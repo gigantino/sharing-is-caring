@@ -1,0 +1,6 @@
+Package {
+    name: "discord"
+    caps: []
+    deps: [Dep { name: "links" }, Dep { name: "words" }]
+    ffi: Ffi { symbols: ["question", "answer"] }
+}
