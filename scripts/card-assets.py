@@ -151,7 +151,10 @@ def art():
 
 
 outlines = bytearray()
-fonts = [*glyphs(0, "Inter", {"opsz": 20, "wght": 595}, outlines), *glyphs(1, "JetBrainsMono", {"wght": 500}, outlines)]
+fonts = [
+    *glyphs(0, "Inter", {"opsz": 20, "wght": 595}, outlines), *glyphs(1, "JetBrainsMono", {"wght": 500}, outlines),
+    *glyphs(2, "Inter", {"opsz": 20, "wght": 400}, outlines),
+]
 blob = "".join(f"\\x{byte:02x}" for byte in outlines)
 save("fonts", table("GLYPHS", "(u32, u32, u32)", fonts), f'pub const OUTLINES: [u8; {len(outlines)}] = b"{blob}"')
 names = f"@derive(Copy, Eq, std.EnumTag)\npub enum Icon {{ {', '.join(ICONS)} }}"

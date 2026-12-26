@@ -1,18 +1,11 @@
 namespace github.repository
 
 priv const OWNER_SIDE: u64 = 200
-priv const FACE_SIDE: u64 = 64
 
-pub fn avatars(layout: cards.Layout, preview: content.Preview) -> cards.Avatars needs { web.Upstream } {
-    let .GitHub(details) = preview.extra else { return cards.Avatars {} }
-    let .Some(repo) = details.repository else { return cards.Avatars {} }
-    let gets = [github.avatar(id, FACE_SIDE) for id in repo.avatar_ids]
-    let is_covered = cards.cover(layout, preview.story, details).is_some()
-    if is_covered { gets.push(github.avatar(avatar_id(preview.story.avatar ?? "") ?? 0, OWNER_SIDE)) }
-    let replies = web.Upstream.send_all(gets)
-    let photos = [if reply is .Ok(photo) { photo.body.clone() } else { [] } for reply in replies]
-    let owner: Vec<u8> = if is_covered { photos.pop() ?? [] } else { [] }
-    cards.Avatars { owner, contributors: photos.filter { photo => !photo.is_empty() } }
+pub fn owner_photo(preview: content.Preview) -> Vec<u8> needs { web.Upstream } {
+    if !(preview.extra is .GitHub(details)) || details.repository.is_none() { return [] }
+    let id = avatar_id(preview.story.avatar ?? "") ?? return []
+    (web.send(github.avatar(id, OWNER_SIDE)) ?? return []).body
 }
 
 pub fn avatar_id(url: str) -> Option<u64> {

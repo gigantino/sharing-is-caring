@@ -10,13 +10,13 @@ test "useful chapters come first and fit one line" {
     let tool: Vec<(str, u64)> = [
         ("Tool", 1), ("Features", 2), ("Quick start", 3), ("Try it", 2), ("TRY IT", 2), ("Install", 2),
     ]
-    assert chapters(tool) == "Try it, Install, Features"
-    let dull: Vec<(str, u64)> = [("License", 2), ("TOOL", 2), ("a)", 2), ("Deep", 4), ("Usage", 3), ("安装", 2)]
-    assert chapters(dull) == "安装, Usage"
+    assert chapters(tool) == "Try it, Install, Quick start"
+    let dull: Vec<(str, u64)> = [("License", 2), ("TOOL", 2), ("a)", 2), ("Deep", 4), ("Usage", 3), ("How it works", 2)]
+    assert chapters(dull) == "Usage"
     let long: Vec<(str, u64)> = [
-        ("A chapter that no line has room for at all, sorry", 2), ("Press / 新聞 ✨", 2), ("Short", 2),
+        ("Install it in a way that no line has room for at all", 2), ("Install / 新聞 ✨", 2), ("Demo", 2),
     ]
-    assert chapters(long) == "Short"
+    assert chapters(long) == "Demo"
     let plain: Vec<(str, u64)> = [("🔪 First steps", 2)]
     assert chapters(plain) == "README"
 }
@@ -83,12 +83,6 @@ test "patterns match the way .gitattributes writes them" {
     for (pattern, path) in [("*.blood", "a.bloody"), ("pkg/**", "a/pkg/b.c"), ("a.c", "ba.c"), ("a?.c", "a.c")] {
         assert !covers(rules("$pattern linguist-vendored")[0], path)
     }
-}
-
-test "the commit graph becomes heights, and a week with commits is never empty" {
-    let graph = "<polyline points=\"0,1.0 3,1.04 6,15.0 9,29.0 \" stroke=\"#8cc665\">"
-    assert heights(graph) == [0, 1, 50, 100]
-    assert heights("<p>Nothing yet</p>").is_empty()
 }
 
 test "a photo needs an account number" {

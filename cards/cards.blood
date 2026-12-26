@@ -22,7 +22,7 @@ priv fn shows_github(link: links.Link, kind: links.GitHub, story: content.Story,
     !(kind is .Repository | .File | .Directory | .Gist) && (kind != .Profile || Face.Sans.supports(story.text))
 }
 
-pub fn draw(layout: Layout, link: links.Link, preview: content.Preview, avatars: Avatars) -> Option<Vec<u8>> {
+pub fn draw(layout: Layout, link: links.Link, preview: content.Preview, owner: [u8]) -> Option<Vec<u8>> {
     if !can_draw(link, preview) { return .None }
     let story = preview.story
     let canvas = match (preview.extra, link.post) {
@@ -30,7 +30,7 @@ pub fn draw(layout: Layout, link: links.Link, preview: content.Preview, avatars:
         (.GitHub(details), .GitHub(kind, path)) => {
             let anchor = path[(path.find("#") ?? path.len())..]
             if details.repository is .Some(repo) {
-                draw_repository(layout, cover(layout, story, details), repo, avatars)
+                draw_repository(story, repo, owner)
             } else if details.code is .Some(.Directory { names }) {
                 draw_directory(layout, story, details, names)
             } else if details.code.is_some() {

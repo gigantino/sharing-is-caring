@@ -1,15 +1,8 @@
 namespace github.repository
 
-priv const WEEKS_MS: u64 = 1_200
-priv const TALLEST: f64 = 29.0
-priv const ACTIVE_WEEKS: u64 = 4
 priv const GREY: u32 = 0xededed
 priv const SECTIONS: u64 = 3
 priv const SECTIONS_WIDTH: u64 = 45
-priv const DULL: [str; 13] = [
-    "readme", "contents", "table of contents", "about", "license", "licence", "credits", "contribute", "contributing",
-    "contributors", "contributions", "acknowledgments", "acknowledgements",
-]
 priv const USEFUL: [str; 11] = [
     "getting started", "quickstart", "quick start", "try", "install", "download", "usage", "how to use", "demo", "doc",
     "example",
@@ -17,10 +10,7 @@ priv const USEFUL: [str; 11] = [
 
 pub fn fetch(repo: str) -> content.Preview needs { web.Upstream } fails { web.Refused } {
     let sidebar = "$repo/_sidebar"
-    let weeks = web.Get { ms: WEEKS_MS, ..github.fragment("$repo/graphs/participation?w=155&h=28&type=sparkline") }
-    let sides = [
-        github.fragment("$sidebar/contributors"), github.fragment("$sidebar/languages"), github.html(repo), weeks,
-    ]
+    let sides = [github.fragment("$sidebar/contributors"), github.fragment("$sidebar/languages"), github.html(repo)]
     let answers = github.load_all(github.fragment("$sidebar/about"), sides)?
     let about = std.json.Cursor.new(answers.texts[0])
     let people = std.json.Cursor.new(answers.texts[1])
@@ -30,14 +20,8 @@ pub fn fetch(repo: str) -> content.Preview needs { web.Upstream } fails { web.Re
     let title = "$owner/$name"
     let files = embedded(shown, "overviewFiles")
     let reported = languages(std.json.Cursor.new(answers.texts[2]))
-    let weekly = heights(answers.texts[4])
-    let tip = json.text(embedded(shown, "refInfo"), ["currentOid"]) ?? ""
-    let is_quiet = tip != "" && !weekly.is_empty() && weekly.filter({ share => share > 0 }).len() < ACTIVE_WEEKS
     let hides_blood = lacks_blood(shown, reported)
-    let asks = if hides_blood { blood_files(title) } else { [] }
-    if is_quiet { asks.push(history(title, tip)) }
-    let replies = web.Upstream.send_all(asks)
-    let past: Option<content.Activity> = if is_quiet { activity(replies.pop() ?? .Err(.Offline)) } else { .None }
+    let replies = if hides_blood { web.Upstream.send_all(blood_files(title)) } else { [] }
     let shares: Option<Vec<content.Language>> = if hides_blood { with_blood(replies, reported) } else { .Some(reported.clone()) }
     let is_archived = json.flag(about, ["repo", "isArchived"]) ?? false
     let details = content.GitHub {
@@ -50,7 +34,6 @@ pub fn fetch(repo: str) -> content.Preview needs { web.Upstream } fails { web.Re
             releases: json.count(about, ["sections", "releases", "releaseCount"])
             tags: json.count(about, ["sections", "releases", "tagCount"])
             contributors: json.count(people, ["contributorCount"])
-            avatar_ids: portraits(people)
             languages: shares.clone() ?? reported.clone()
             commits: github.number(json.text(embedded(shown, "commitCount"), []) ?? "")
             branch: json.text(embedded(shown, "refInfo"), ["name"])
@@ -58,35 +41,19 @@ pub fn fetch(repo: str) -> content.Preview needs { web.Upstream } fails { web.Re
             pulls: open(shown, "pull-requests")
             license: license(files)
             readme_sections: sections(files, name)
-            activity: past.clone() ?? content.Activity { bars: weekly }
         })
     }
     let id = json.count(about, ["repo", "ownerId"]) ?? 0
     let author = github.Author { avatar: "https://avatars.githubusercontent.com/u/$id?s=192&v=4" }
     let found = github.preview(details, title, json.text(about, ["description"]) ?? "", author, .None)
     if artwork(shown) is .Some(picture) { found.story.media.push(picture) }
-    answers.told(found).partial(shares.is_none() || is_quiet && past.is_none())
-}
-
-priv fn portraits(people: std.json.Cursor) -> Vec<u64> {
-    let ids: Vec<u64> = []
-    for person in json.items(people, ["contributors"], 3) {
-        if avatar_id(json.text(person, ["avatarUrl"]) ?? "") is .Some(id) { ids.push(id) }
-    }
-    ids
+    answers.told(found).partial(shares.is_none())
 }
 
 priv fn embedded(shown: [u8], key: str) -> std.json.Cursor {
     let mark = "\"$key\":"
     let at = std.bytes.find(shown, 0, shown.len(), mark)
     std.json.Cursor.new(shown[std.num.min(at + mark.len(), shown.len())..])
-}
-
-priv fn heights(graph: str) -> Vec<u8> {
-    let points = words.split(github.between(graph, "points=\"", "\""))
-    [
-        ((std.num.parse_f64(words.cut(point, ",").1) ?? 1.0) - 1.0).clamp(0.0, TALLEST - 1.0) for point in points
-    ].map { height => (height * 100.0 / (TALLEST - 1.0)).ceil().to_u8() }
 }
 
 priv fn open(shown: str, tab: str) -> Option<u64> {
@@ -138,11 +105,10 @@ priv fn sections(files: std.json.Cursor, repo: str) -> Vec<content.Stat> {
             let value = words.encoded(json.text(entry, ["anchor"]) ?? "")
             let level = json.count(entry, ["level"]) ?? 0
             let lower = std.text.lower(label)
-            let is_dull = lower == std.text.lower(repo) || DULL.any({ dull => lower == dull })
+            let is_useful = USEFUL.any({ useful => lower.starts_with(useful) }) && lower != std.text.lower(repo)
             let is_known = found.any({ other => other.1.label.eq_ignore_ascii_case(label) })
-            if is_dull || is_known || value == "" || !words.is_label(label) || !(level is 2 | 3) { continue }
-            let is_useful = USEFUL.any({ useful => lower.starts_with(useful) })
-            found.push((level * 2 + (if is_useful { 0 } else { 1 }), content.Stat { label, value }))
+            if !is_useful || is_known || value == "" || !words.is_label(label) || !(level is 2 | 3) { continue }
+            found.push((level, content.Stat { label, value }))
         }
     }
     found.sort_by { a, b => a.0.cmp(b.0) }

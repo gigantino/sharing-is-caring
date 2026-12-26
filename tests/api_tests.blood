@@ -130,7 +130,7 @@ test "the web page gets its preview as HTML, programs as JSON" {
     provide { Desk.With(case), Fakes } {
         let shown = visit("click", "/preview", .Some("https://github.com/rust-lang/rust"), "text/html")
         assert (shown.status, shown.header("Content-Type") ?? "") == (200, "text/html; charset=utf-8")
-        for part in ["<article class=\"discord\"", "<h3><a href=\"https://github.com/rust-lang/rust\"", "<img src=\"https://sharing.sh/card/v6/discord/gh/rust-lang/rust.png?r=", ">160 releases</a>"] {
+        for part in ["<article class=\"discord\"", "<a href=\"https://github.com/rust-lang/rust\"", "<img src=\"https://sharing.sh/card/v6/gh/rust-lang/rust.png?r=", ">160 releases</a>"] {
             assert shown.text().contains(part)
         }
         for accept in ["", "*/*"] {

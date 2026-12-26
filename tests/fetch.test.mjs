@@ -11,9 +11,8 @@ const embed = url => url.pathname.endsWith('/embed/captioned/')
 
 test('a repository card draws within the stack', async t => {
   const pages = JSON.parse(fixture('github.json'))
-  const faces = ['1', '2', '9919', '583231', '810438', '1024025'].map(name => fixture('avatars/' + name))
   const { read, memory } = await site(t, { web: ({ host, pathname, search }) =>
-    new Response(host === 'avatars.githubusercontent.com' ? faces.push(faces.shift()) && faces[0] : pages[host + pathname + search] ?? 'Unknown') })
+    new Response(host === 'avatars.githubusercontent.com' ? fixture('avatars/2') : pages[host + pathname + search] ?? 'Unknown') })
   await read('/x/20', {})
   await memory()
   const { status, headers } = await read('/card/v6/gh/rust-lang/rust.png')

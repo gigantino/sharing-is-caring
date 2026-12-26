@@ -1,6 +1,7 @@
 namespace page.github
 
 priv const MOST_BUTTONS: u64 = 4
+priv const COVER_BUTTONS: u64 = 3
 priv const FEW_BUTTONS: u64 = 2
 priv const BESIDE_AVATAR: u64 = 400
 priv const MOST_LANGUAGES: u64 = 3
@@ -21,6 +22,7 @@ pub fn render(r: page.Reading, preview: content.Preview, details: content.GitHub
     let .GitHub(kind, _) = r.link.post else { return "" }
     let story = preview.story
     let can_draw = story.media.is_empty() && cards.can_draw(r.link, preview)
+    let layout: cards.Layout = if details.repository.is_some() { .Full } else { r.layout() }
     let sheet = Sheet {
         kind
         link: r.link.clone()
@@ -28,7 +30,7 @@ pub fn render(r: page.Reading, preview: content.Preview, details: content.GitHub
         details: details.clone()
         snippet: cards.Snippet.of(r.link, story, details)
         accent: cards.theme(kind, details, story.title)
-        card: if can_draw { card_link.address(r.layout(), r.origin, r.link, preview) } else { .None }
+        card: if can_draw { card_link.address(layout, r.origin, r.link, preview) } else { .None }
     }
     let face = story.handle.clone() ?? story.title.clone()
     let is_slack = r.crawler is .Slack
@@ -136,7 +138,8 @@ priv fn Sheet.component(s: Sheet) -> Option<str> {
 }
 
 priv fn Sheet.draw(s: Sheet, text: str, budget: u64) -> str {
-    let speaks = s.card.is_some() && s.details.repository is .None
+    let is_cover = s.card.is_some() && s.details.repository.is_some()
+    let speaks = s.card.is_some() && !is_cover
     let picture = s.gallery(budget)
     let parts: Vec<str> = []
     if speaks {
@@ -147,6 +150,12 @@ priv fn Sheet.draw(s: Sheet, text: str, budget: u64) -> str {
         if s.kind != .Profile { page.show(mut parts, text) }
         let has_byline = s.details.code.is_some() || s.author() == ""
         if has_byline { page.show(mut parts, page.small(words.dotted([words.markdown(s.author()), s.day()]))) }
+    } else if is_cover {
+        let license = if s.details.repository is .Some(repo) { repo.license.clone() ?? "" } else { "" }
+        page.show(mut parts, page.small(words.dotted([words.first([s.details.context.clone(), "GitHub"]), words.markdown(license)])))
+        page.show(mut parts, "**${link(s.story.title, s.link.original)}**")
+        if !cards.tells_all(s.story) { page.show(mut parts, text) }
+        parts.push(picture)
     } else {
         let is_short = text.len() <= BESIDE_AVATAR
         parts.push(s.heading(if is_short { text } else { "" }))
@@ -157,7 +166,7 @@ priv fn Sheet.draw(s: Sheet, text: str, budget: u64) -> str {
         if s.card.is_none() { page.show(mut parts, page.small(words.markdown(facts))) }
     }
     let links = s.links(speaks)
-    links.truncate(MOST_BUTTONS)
+    links.truncate(if is_cover { COVER_BUTTONS } else { MOST_BUTTONS })
     let buttons = page.buttons(links)
     if buttons != "" { parts.push(buttons) }
     page.component(parts, s.accent)
@@ -171,10 +180,9 @@ priv fn Sheet.gallery(s: Sheet, budget: u64) -> str {
 priv fn Sheet.heading(s: Sheet, text: str) -> str {
     let (owner, name) = words.cut(s.story.title, "/")
     let is_repository = s.details.repository.is_some() && name != ""
-    let license = if s.details.repository is .Some(repo) && s.card.is_some() { repo.license.clone() ?? "" } else { "" }
     let context = if s.has_name() && s.details.context != "" { s.details.context.clone() } else { "GitHub" }
     let byline: Vec<str> = if is_repository {
-        [words.markdown(owner), context, words.markdown(license)]
+        [words.markdown(owner), context]
     } else {
         [if s.has_name() { words.markdown(s.details.context) } else { "" }, s.state(), words.markdown(s.author()), s.day()]
     }

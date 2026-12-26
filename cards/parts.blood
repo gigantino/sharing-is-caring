@@ -61,8 +61,6 @@ pub fn Canvas.items(
     x
 }
 
-pub const STATS: f64 = 200.0
-
 pub fn Canvas.header(mut c: Canvas, left: f64, y: f64, name: str, items: Vec<Item>, end: f64) -> f64 {
     let room = if items.is_empty() { end - left } else { (end - left) * 0.65 }
     c.items(c.trail(left, y, sans(33.0, LIGHT), name, room), y, sans(31.0, GREY), items, end)
@@ -94,32 +92,10 @@ pub fn Canvas.columns(mut c: Canvas, top: f64, width: f64, stats: Vec<Stat>) {
     }
 }
 
-pub fn Canvas.spread(mut c: Canvas, top: f64, width: f64, stats: Vec<Stat>) {
-    if top > 0.0 { c.rect(PAD, top, c.right - PAD, 2.0, RULE) }
-    if stats.is_empty() { return }
-    let gaps = std.num.max(stats.len() - 1, 1).to_f64()
-    for (px, _) in VALUES {
-        let style = sans(px, WHITE)
-        let widths = [style.width(stat.value).max(LABEL_SHIFT + sans(LABEL, LIGHT).width(stat.label)) for stat in stats]
-        let used: f64 = 0.0
-        for each in widths { used += each }
-        if used + gaps * CLOSEST > width && px > SMALLEST { continue }
-        let gap = ((width - used) / gaps).min(WIDEST)
-        let x = PAD
-        for i in 0..stats.len() {
-            c.column(x, top, stats[i], Block { style, lines: [stats[i].value.clone()], whole: true })
-            x += widths[i] + gap
-        }
-        return
-    }
-}
-
 priv const VALUES: [(f64, u64); 5] = [(76.0, 1), (64.0, 1), (54.0, 1), (44.0, 1), (SMALLEST, 1)]
 priv const SMALLEST: f64 = 36.0
 priv const LABEL: f64 = 37.0
 priv const LABEL_SHIFT: f64 = 50.0
-priv const CLOSEST: f64 = 34.0
-priv const WIDEST: f64 = 130.0
 
 priv fn Canvas.column(mut c: Canvas, x: f64, top: f64, stat: Stat, value: Block) {
     c.block(x, top + 80.0, value)

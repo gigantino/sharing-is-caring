@@ -47,7 +47,7 @@ test "selected lines link their raw text, blame and history" {
     ]))
 }
 
-test "a repository names its owner, describes itself and offers four buttons" {
+test "a repository looks like GitHub’s own embed, with buttons for its tabs" {
     let repo = content.Repository { stars: .Some(3), releases: .Some(2), commits: .Some(9), issues: .Some(1), pulls: .Some(4) }
     repo.license = .Some("MIT")
     repo.languages.push(content.Language { name: "C", tenths: 1000, color: 0x555555 })
@@ -56,11 +56,19 @@ test "a repository names its owner, describes itself and offers four buttons" {
     let story = content.Story { title: "a/b", text: "What it *does* 🩸", avatar: .Some("https://s.test/a.png") }
     let shown = seen("/gh/a/b", story, details)?
     let base = "https://github.com/a/b"
-    assert shown.contains("## [b]($base)\\n-# a · GitHub · MIT\\nWhat it \\\\*does\\\\* 🩸")
+    assert shown.contains("-# GitHub · MIT")
+    assert shown.contains("**[a/b]($base)**")
+    assert !shown.contains("\\\\*does")
+    let foreign = seen("/gh/a/b", content.Story { title: "a/b", text: "新聞 *reader*" }, details)?
+    let linked = seen("/gh/a/b", content.Story { title: "a/b", text: "Read https://example.org/docs" }, details)?
+    assert linked.contains("Read \\u003chttps://example.org/docs>")
+    let long = seen("/gh/a/b", content.Story { title: "a/b", text: "A long story. ".repeat(20) }, details)?
+    assert long.contains("{\"content\":\"A long story.")
+    assert foreign.contains("新聞 \\\\*reader\\\\*")
     assert shown.contains(page.buttons([
-        ("2 releases", "$base/releases"), ("1 issue", "$base/issues"), ("4 PRs", "$base/pulls"), ("Install", "$base#at-Install"),
+        ("2 releases", "$base/releases"), ("1 issue", "$base/issues"), ("4 PRs", "$base/pulls"),
     ]))
-    assert !shown.contains("Usage")
+    assert !shown.contains("Install")
 }
 
 test "a repository with little to open links to its commits" {
